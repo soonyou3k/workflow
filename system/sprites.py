@@ -9,7 +9,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'dashboard
 SRC = os.path.join(ROOT, 'src'); OUT = ROOT
 IDS = ['han-doyun','seo-jimin','jeong-taeo','park-junho','lee-haeun','choi-yuna','kim-seoyeon','yoon-jaemin']
 FILES = {d: d + '.webp' for d in ('back', 'front', 'left', 'right')}
-FW, FH, FOOT, S = 80, 112, 108, 0.19
+FW, FH, FOOT, TALL = 80, 112, 108, 104  # 칸 크기, 발 위치, 캐릭터 키(그림마다 크기가 달라 장마다 맞춘다)
 def seam(im, c, half=80):
     # 위에서 아래로 불투명한 칸을 가장 적게 지나는 세로 경로(겹친 곳에서는 짙은 테두리를 따라간다)
     x0 = c - half; part = im[:, x0:x0 + 2 * half].astype(float)
@@ -26,9 +26,10 @@ def seam(im, c, half=80):
 sheet = {}
 for d, f in FILES.items():
     im = np.array(Image.open(f'{SRC}/{f}').convert('RGBA'))
+    im[im[:, :, 3] < 40] = 0  # 바탕의 옅은 얼룩
     a = im[:, :, 3]; H, Wd = a.shape
     cuts = [np.zeros(H, int)] + [seam(im, k * 250) for k in range(1, 8)] + [np.full(H, Wd, int)]
-    frames = []
+    frames = []; parts = []
     for i in range(8):
         xs = np.arange(Wd)[None, :]
         m = (xs >= cuts[i][:, None]) & (xs < cuts[i + 1][:, None])
@@ -36,6 +37,9 @@ for d, f in FILES.items():
         op = part[:, :, 3] > 128; ys, xs2 = np.where(op)
         bot = ys.max(); low = op[int(bot - (bot - ys.min()) * .35):bot + 1]
         cx = np.where(low.any(0))[0]; cx = (cx.min() + cx.max()) / 2
+        parts.append((part, bot, cx, bot - ys.min()))
+    S = TALL / float(np.median([q[3] for q in parts]))
+    for part, bot, cx, _ in parts:
         crop = Image.fromarray(part).crop((int(cx - FW / 2 / S), int(bot - FOOT / S), int(cx + FW / 2 / S), int(bot + (FH - FOOT) / S)))
         sm = crop.resize((FW, FH), Image.LANCZOS)
         arr = np.array(sm); al = arr[:, :, 3]
