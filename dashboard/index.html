@@ -51,7 +51,6 @@ button{font:inherit;color:inherit}
 .bub.talk{background:var(--gold)}
 .hit{position:absolute;background:none;border:0;padding:0;cursor:pointer}
 .hit:focus-visible{outline:2px solid var(--gold)}
-.rel{position:absolute;transform:translate(-50%,-50%);font-size:11px;padding:0 4px;border:1px solid #000;color:#000;pointer-events:none;line-height:15px}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:11px;color:var(--dim)}
 .legend span::before{content:"";display:inline-block;width:9px;height:9px;margin-right:4px;background:var(--c);box-shadow:0 0 0 1px #000;vertical-align:-1px}
 /* 파티 창 */
@@ -91,6 +90,7 @@ button{font:inherit;color:inherit}
 .meter{display:grid;grid-template-columns:44px 1fr 28px;gap:6px;align-items:center;font-size:12px;margin:4px 0}
 .meter .bar{height:8px}.meter span:last-child{text-align:right}
 .goal{background:#0f1328;border:2px solid #000;padding:6px 8px;margin:8px 0;font-size:12px}
+.rels{display:flex;flex-direction:column;gap:2px}.rels .meter{grid-template-columns:52px 1fr 26px}
 .info{display:flex;flex-direction:column}.info>h2{padding-right:56px}
 .who2{display:grid;grid-template-columns:44px 1fr;gap:8px;align-items:center;padding-right:52px}
 .who2 canvas{width:44px;height:52px;image-rendering:pixelated;background:#0d1124;box-shadow:0 0 0 2px #000}
@@ -108,8 +108,7 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
 .dots i:nth-child(2){animation-delay:.33s}.dots i:nth-child(3){animation-delay:.66s}
 @keyframes blink{50%{opacity:.2}}
 .sys{align-self:center;color:#7f88b8;font-size:11px;background:#141a33;padding:1px 10px;border:1px solid #000}
-.relbtn{margin-left:auto;background:#0f1328;border:2px solid #000;padding:2px 8px;cursor:pointer;font-size:11px;min-height:26px;color:var(--ink)}
-.relbtn[aria-pressed=true]{background:var(--gold);color:#1d1400}
+
 .x{position:absolute;top:8px;right:10px;background:#0f1328;border:2px solid #000;cursor:pointer;padding:0 6px;min-height:26px}
 .foot{grid-area:foot;color:var(--dim);font-size:11px;text-align:center}
 .err{grid-column:1/-1;background:#4a1620;border:2px solid #000;padding:8px 12px}
@@ -161,7 +160,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const cut=(s,n)=>{const a=[...String(s||'')];return a.length>n?a.slice(0,n-1).join('')+'…':a.join('')};
 const relColor=v=>v>=70?'#7bd389':v>=55?'#c6e07a':v>=45?'#e8e3c8':v>=30?'#f0a868':'#ef6b5b';
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let D=null,sel=null,showRel=false,qtab='진행 중',ltab='업무 기록',people=[];
+let D=null,sel=null,qtab='진행 중',ltab='업무 기록',people=[];
 const cv=document.getElementById('cv'),c=cv.getContext('2d'),ov=document.getElementById('ov');
 
 function R(x,y,w,h,col){c.fillStyle=col;c.fillRect(x,y,w,h)}
@@ -303,22 +302,16 @@ function draw(){
     if(atSeat&&!p.place.meet&&working)items.push({y:p.place.y+6.5,f:()=>{const a=reduce?0:(t%4<2?1:0);R(p.pos.x-5,p.pos.y-5-a,2,1,'#f3c9a0');R(p.pos.x+3,p.pos.y-5-(1-a),2,1,'#f3c9a0')}});
   }
   items.sort((a,b)=>a.y-b.y).forEach(i=>i.f());
-  // 친밀도 보기: 모든 직원 사이의 선
-  if(showRel)for(const [a,b] of relPairs()){const v=pairOf(a.name,b.name),col=relColor(v);
-    const x0=a.pos.x,y0=a.pos.y-12,x1=b.pos.x,y1=b.pos.y-12,n=Math.hypot(x1-x0,y1-y0)/3|0;
-    for(let i=0;i<n;i+=2){const k=i/n;R(Math.round(x0+(x1-x0)*k),Math.round(y0+(y1-y0)*k),v===50?1:2,v===50?1:2,col)}}
   // 고른 직원: 머리 위 화살표
   if(sel){const s=people.find(p=>p.id===sel);if(s){
     const ay=s.pos.y-30+(reduce?0:t%6<3?-1:0);R(s.pos.x-3,ay,7,2,'#f2c45c');R(s.pos.x-2,ay+2,5,1,'#f2c45c');R(s.pos.x-1,ay+3,3,1,'#f2c45c');R(s.pos.x,ay+4,1,1,'#f2c45c')}}
   if(phaseOf(D.generated)==='밤'){c.fillStyle='rgba(20,24,60,.16)';c.fillRect(0,46,213,134)}
 }
-function relPairs(){const out=[];for(let i=0;i<people.length;i++)for(let j=i+1;j<people.length;j++)if(pairOf(people[i].name,people[j].name)!=null)out.push([people[i],people[j]]);return out}
 function pairOf(a,b){const P=D.pairs||{};return P[a+'|'+b]??P[b+'|'+a]??null}
 
 // 장면 위 글자(이름표, 말풍선, 누르는 자리)
 function buildOverlay(){
-  ov.innerHTML=people.map(p=>`<div class="tag" data-t="${esc(p.id)}"><span class="bub" hidden><i></i></span><span class="plate"><em>${esc(p.rank)}</em><span>${esc(p.name)}</span></span></div><button class="hit" data-id="${esc(p.id)}" aria-label="${esc(p.rank+' '+p.name)} 업무 대화 보기"></button>`).join('')+
-    `<div id="rels"></div>`;
+  ov.innerHTML=people.map(p=>`<div class="tag" data-t="${esc(p.id)}"><span class="bub" hidden><i></i></span><span class="plate"><em>${esc(p.rank)}</em><span>${esc(p.name)}</span></span></div><button class="hit" data-id="${esc(p.id)}" aria-label="${esc(p.rank+' '+p.name)} 업무 대화 보기"></button>`).join('');
   ov.querySelectorAll('.hit').forEach(b=>b.onclick=()=>select(b.dataset.id));
   place();
 }
@@ -330,10 +323,6 @@ function place(){
     const b=tag.querySelector('.bub');const walking=p.path&&p.path.length;
     const txt=walking?(p.place.meet?'회의실로 이동':'자리로 복귀'):p.place.meet?(talker===p.name?'발언 중':''):p.state!=='대기'?cut(p.task,13):'';
     b.hidden=!txt;b.firstChild.textContent=txt;tag.querySelector('em').hidden=!!p.place.meet&&!walking;b.classList.toggle('talk',talker===p.name&&!!p.place.meet)}
-  const rl=document.getElementById('rels');if(!rl)return;
-  if(!showRel){rl.innerHTML='';return}
-  rl.innerHTML=relPairs().filter(([a,b])=>pairOf(a.name,b.name)!==50).map(([a,b])=>{const v=pairOf(a.name,b.name);
-    return`<span class="rel" style="left:${(a.pos.x+b.pos.x)/6.4}%;top:${(a.pos.y+b.pos.y-24)/3.6}%;background:${relColor(v)}">${v}</span>`}).join('');
 }
 
 // 화면 각 창
@@ -343,8 +332,7 @@ function hud(){
   document.getElementById('quest').innerHTML=STAGES.map((s,i)=>`<div class="node ${i<si?'done':i===si?'now':''}"><i></i>${esc(s)}</div>`).join('');
   document.getElementById('phase').textContent=`${phaseOf(D.generated)} · ${D.stage}`;
   document.getElementById('gen').textContent=`갱신 ${D.generated}`;
-  document.getElementById('legend').innerHTML=Object.entries(SC).map(([k,v])=>`<span style="--c:${v}">${k}${k==='대기'?'':' 중'}</span>`).join('')+'<span style="--c:#e2dccb">책상 위 서류: 마친 작업 수</span>'+`<button class="relbtn" aria-pressed="${showRel}">친밀도 ${showRel?'숨기기':'보기'}</button>`+(showRel?'<span style="--c:#8a90a6">가는 선은 50(초기값), 숫자는 50이 아닌 관계만</span>':'');
-  document.querySelector('.relbtn').onclick=()=>{showRel=!showRel;hud();place()};
+  document.getElementById('legend').innerHTML=Object.entries(SC).map(([k,v])=>`<span style="--c:${v}">${k}${k==='대기'?'':' 중'}</span>`).join('')+'<span style="--c:#e2dccb">책상 위 서류: 마친 작업 수</span>';
 }
 function portrait(cnv,p,big){const g=cnv.getContext('2d');g.clearRect(0,0,cnv.width,cnv.height);if(big){g.fillStyle='#1c2448';g.fillRect(0,cnv.height-5,cnv.width,5)}
   person(g,p.L,cnv.width/2,big?22:20,{pose:'sit',blink:false})}
@@ -388,6 +376,7 @@ function info(){
   const hist=[...(p.history||[])].sort((x,y)=>String(x.time).localeCompare(String(y.time)));
   const said=(D.minutes||[]).filter(x=>x.name===p.name);
   const working=p.state!=='대기';
+  const rels=people.filter(q=>q!==p).map(q=>({q,v:pairOf(p.name,q.name)})).filter(r=>r.v!=null).sort((a,b)=>b.v-a.v);
   let msgs=hist.length?hist.map(h=>`<div class="msg"><canvas width="12" height="11"></canvas><div class="b">${esc(h.text)}<small>${esc(h.time)}${h.file?' · '+esc(h.file):''}</small></div></div>`).join('')
     :'<span class="sys">아직 마친 작업이 없습니다</span>';
   if(said.length)msgs+=`<span class="sys">회의: ${esc(D.meeting||'')}</span>`+said.map(x=>`<div class="msg meet"><canvas width="12" height="11"></canvas><div class="b">${esc(x.text)}<small>${esc(x.no)}번 발언 · 회의록 원문</small></div></div>`).join('');
@@ -397,8 +386,9 @@ function info(){
    <div class="who2"><canvas width="16" height="19"></canvas><div><b>${esc(p.rank)} ${esc(p.name)}</b><span style="color:var(--dim);font-size:12px">${esc(p.role||'팀원')} · ${esc(p.state)} · 마친 작업 ${p.papers}건</span>
      <div class="meter"><span>열정</span><span class="bar" style="--c:#ef7b5b"><b style="width:${s.열정??0}%"></b></span><span>${s.열정??'-'}</span></div>
      <div class="meter"><span>행복</span><span class="bar" style="--c:#7bd389"><b style="width:${s.행복도??0}%"></b></span><span>${s.행복도??'-'}</span></div></div></div>
-   <details class="hr"><summary>인사 정보와 목표</summary><dl class="kv"><dt>성별·나이</dt><dd>${esc(p.gender)} · 만 ${esc(p.age)}세</dd><dt>연차</dt><dd>${p.employment==='비정규직'?'계약 1년':esc(p.year)+'년차'}</dd><dt>고용 형태</dt><dd>${esc(p.employment)}</dd><dt>연봉</dt><dd>${p.salary!=null?Number(p.salary).toLocaleString('ko-KR')+'만 원':'-'}</dd><dt>입사일</dt><dd>${esc(p.joined)}</dd>${p.contractEnd?`<dt>계약 만료</dt><dd>${esc(p.contractEnd)}</dd>`:''}</dl>
-     <div class="goal"><span style="color:var(--gold)">목표</span> ${esc(g.내용||'-')}<div class="meter"><span>달성</span><span class="bar" style="--c:#f2c45c"><b style="width:${g.달성도??0}%"></b></span><span>${g.달성도??0}%</span></div><span style="color:var(--dim);font-size:11px">${esc(g.기준||'')}</span></div></details>
+   <details class="hr"><summary>인사 정보, 목표, 친밀도</summary><dl class="kv"><dt>성별·나이</dt><dd>${esc(p.gender)} · 만 ${esc(p.age)}세</dd><dt>연차</dt><dd>${p.employment==='비정규직'?'계약 1년':esc(p.year)+'년차'}</dd><dt>고용 형태</dt><dd>${esc(p.employment)}</dd><dt>연봉</dt><dd>${p.salary!=null?Number(p.salary).toLocaleString('ko-KR')+'만 원':'-'}</dd><dt>입사일</dt><dd>${esc(p.joined)}</dd>${p.contractEnd?`<dt>계약 만료</dt><dd>${esc(p.contractEnd)}</dd>`:''}</dl>
+     <div class="goal"><span style="color:var(--gold)">목표</span> ${esc(g.내용||'-')}<div class="meter"><span>달성</span><span class="bar" style="--c:#f2c45c"><b style="width:${g.달성도??0}%"></b></span><span>${g.달성도??0}%</span></div><span style="color:var(--dim);font-size:11px">${esc(g.기준||'')}</span></div>
+     <div class="rels"><span style="color:var(--gold)">친밀도</span>${rels.map(r=>`<div class="meter"><span>${esc(r.q.name)}</span><span class="bar" style="--c:${relColor(r.v)}"><b style="width:${r.v}%"></b></span><span>${r.v}</span></div>`).join('')}</div></details>
    <div class="msgs" aria-live="polite">${msgs}</div>`;
   el.querySelector('.x').onclick=()=>select(null);portrait(el.querySelector('.who2 canvas'),p,1);
   el.querySelectorAll('.msg canvas').forEach(cn=>portrait(cn,p));
