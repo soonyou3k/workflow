@@ -4,7 +4,8 @@
 // 메인 세션(팀장)과 그 밖의 에이전트는 우체통을 읽을 수 없고,
 // 각자 기획 단계에서는 직원 작업 폴더를 읽을 수 없다.
 // 우체통은 HTML 상황판(아티팩트)의 저장 공간 mailbox/ 에 있다. 직원은 자기 글을 새로 쓰기만 하고,
-// 팀장과 그 밖의 에이전트는 mailbox/ 를 읽거나 쓸 수 없다.
+// 팀장과 그 밖의 에이전트는 mailbox/ 를 읽거나 쓸 수 없다. 우체통 파일(company/mailbox/)은 쓰지 않는다.
+// 팀장과 그 밖의 에이전트는 직원 에이전트의 대화 기록(저장소 밖)도 읽을 수 없다.
 
 export type Who =
   | { kind: 'lead' }
@@ -65,6 +66,19 @@ const covers = (r: string, dir: string) => r === '' || isUnder(dir, r)
 
 const WORK = /^projects\/[^/]+\/work\/([^/]+)(\/|$)/
 
+// 에이전트 대화 기록: Claude Code가 저장소 밖에 남기는 직원 에이전트의 대화 기록과 백그라운드 작업 출력.
+// 직원이 우체통에 쓴 글과 각자 기획 단계의 작업 내용이 그대로 남으므로 팀장과 그 밖의 에이전트는 늘 읽지 못한다.
+const TRANSCRIPT = /\/\.claude\/projects(\/|$)|\/subagents(\/|$)|^\/tmp\/claude-[^/]+\/[^/]+\/[^/]+\/tasks(\/|$)/
+// 검색 범위가 대화 기록 위치를 품는가(그 위 폴더에서 훑는 경우)
+const coversTranscript = (abs: string) =>
+  abs === '/' ||
+  /^\/(root|home|tmp)$/.test(abs) ||
+  /^\/home\/[^/]+$/.test(abs) ||
+  /\/\.claude$/.test(abs) ||
+  /^\/tmp\/claude-[^/]+(\/[^/]+){0,2}$/.test(abs)
+// 명령줄과 검색 패턴에서 대화 기록을 가리키는 조각
+const TRANSCRIPT_TEXT = /\.claude\/projects|\.claude\b.*\bprojects\b|subagents|\.jsonl\b|\.output\b|\/tasks\//
+
 type Op = 'read' | 'search' | 'write' | 'edit'
 
 function opOf(tool: string): Op | null {
@@ -98,7 +112,7 @@ function patternEscapes(input: Record<string, unknown>): boolean {
   return pattern.startsWith('/') || pattern.split('/').includes('..') || pattern.startsWith('~')
 }
 
-const STAFF_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'SendMessage', 'SubagentHandback', 'ToolSearch', DB_WRITE])
+const STAFF_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'SubagentHandback', 'ToolSearch', DB_WRITE])
 
 export async function judge(
   who: Who,
@@ -158,15 +172,8 @@ async function judgeStaff(
     return OK
   }
 
-  // 우체통: 자기 이름이 붙은 새 파일만
-  if (isUnder(r, MAILBOX)) {
-    if (op !== 'write') return no('우체통 파일은 고칠 수 없습니다.')
-    if (!/^company\/mailbox\/[^/]+\.md$/.test(r) || !r.endsWith(`-${me}.md`)) {
-      return no(`우체통 파일 이름은 <YYYYMMDD-HHMM>-${me}.md 여야 합니다.`)
-    }
-    if (await ctx.exists(abs)) return no('이미 있는 우체통 파일은 덮어쓸 수 없습니다.')
-    return OK
-  }
+  // 우체통은 파일로 쓰지 않는다(HTML 상황판 저장 공간에만 쓴다)
+  if (isUnder(r, MAILBOX)) return no('우체통은 파일로 쓰지 않습니다. HTML 상황판 저장 공간에 새 글로 씁니다.')
 
   return no('허용된 영역 밖에는 쓸 수 없습니다.')
 }
@@ -201,6 +208,7 @@ async function judgeOthers(
   if (tool === 'Bash' || tool === 'Monitor') {
     const cmd = String(input.command ?? '')
     if (/(^|[\s'"=:/])mailbox(\/|[\s'"]|$)/.test(cmd)) return no('우체통은 부장 전용입니다(명령줄 접근 차단).')
+    if (TRANSCRIPT_TEXT.test(cmd)) return no('에이전트 대화 기록은 볼 수 없습니다(명령줄 접근 차단).')
     if (individual && /\/work\//.test(cmd)) return no('각자 기획 단계에는 직원 작업 폴더를 볼 수 없습니다(명령줄 접근 차단).')
     return OK
   }
@@ -208,7 +216,16 @@ async function judgeOthers(
   const op = opOf(tool)
   if (op === null) return OK
   const raw = targetOf(tool, input)
-  const r = rel(normalize(raw ?? ctx.cwd, ctx.cwd), ctx.root)
+  const abs = normalize(raw ?? ctx.cwd, ctx.cwd)
+  if (TRANSCRIPT.test(abs)) return no('에이전트 대화 기록은 볼 수 없습니다.')
+  if (op === 'search') {
+    if (coversTranscript(abs)) return no('에이전트 대화 기록이 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
+    const pats = [tool === 'Glob' ? input.pattern : undefined, input.glob].filter((x): x is string => typeof x === 'string')
+    if (pats.some(x => TRANSCRIPT_TEXT.test(x) || x.startsWith('/') || x.startsWith('~'))) {
+      return no('검색 패턴으로 다른 경로를 가리킬 수 없습니다.')
+    }
+  }
+  const r = rel(abs, ctx.root)
   if (r === null) {
     // 저장소 밖에서 저장소 전체를 훑는 검색도 막는다
     const base = raw === undefined ? '' : normalize(raw, ctx.cwd)

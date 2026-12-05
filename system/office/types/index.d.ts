@@ -1,4 +1,4 @@
-export type View = 'office' | 'staff' | 'mailbox'
+export type View = 'office' | 'staff'
 
 declare module 'claude-code' {
   interface PluginState {

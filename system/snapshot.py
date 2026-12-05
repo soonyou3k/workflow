@@ -5,7 +5,7 @@
 
     python3 system/snapshot.py        # dashboard/data.json 생성
 
-우체통(company/mailbox/)은 읽지 않는다. 우체통은 상황판 패널에서 부장만 본다.
+우체통은 읽지 않는다. 우체통은 HTML 상황판 저장 공간(mailbox/)에 있고 부장 화면에만 그려진다.
 """
 import json
 import os

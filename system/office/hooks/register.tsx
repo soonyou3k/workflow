@@ -3,7 +3,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { View } from '../types'
-import { COLUMNS, findRoot, kst, label, loadOffice, readJson, readText, type Member, type Office } from './data'
+import { COLUMNS, findRoot, label, loadOffice, readJson, readText, type Member, type Office } from './data'
 import { judge, type Who } from './gate'
 import { lookOf, officePixelSvg, relColor, STATE_COLOR } from './pixel'
 
@@ -16,9 +16,6 @@ const view = atom({ plugin: 'office', key: 'view' } as const, 'office' as View)
 const selected = atom({ plugin: 'office', key: 'selected' } as const, null as string | null)
 const tick = atom({ plugin: 'office', key: 'tick' } as const, 0)
 
-const WORK_BUTTONS = ['내부회의', '보고'] as const
-const HR_GENERAL = ['채용 공고', '면접'] as const
-const HR_TARGET = ['업무평가', '정규직 전환', '승진', '포상', '연봉협상', '징계', '감봉', '해고'] as const
 
 const WRITES = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash'])
 
@@ -51,35 +48,12 @@ async function bump($: EngineInterface) {
   await update($, tick, n => n + 1)
 }
 
-// ── 버튼 요청: 기록을 남기고 팀장에게 바로 전달 ──
-async function request($: EngineInterface, kind: string, target: Member | null) {
-  const r = await getRoot($)
-  const now = kst(await $.clock.now())
-  const file = `${now.stamp}-${kind.replace(/\s/g, '')}${target ? `-${target.name}` : ''}.md`
-  const who = target ? ` (대상: ${label(target)})` : ''
-  await $.fs.write(
-    `${r}/company/requests/${file}`,
-    `# 상황판 요청: ${kind}\n\n- 요청 시각: ${now.text} (KST)\n- 요청자: 부장\n- 대상: ${target ? label(target) : '-'}\n- 처리 상태: 접수\n`,
-  )
-  await $.prompt.submit({
-    text:
-      `[상황판 요청] ${kind}${who}\n` +
-      `- 요청 기록: company/requests/${file}\n` +
-      `- 처리 기준: CLAUDE.md, system/README.md '버튼 처리 절차'`,
-    consent: `부장이 상황판에서 [${kind}] 버튼을 눌렀습니다${who}.`,
-  })
-  $.ui.toast(`[${kind}] 요청을 팀장에게 보냈습니다.`)
-  await bump($)
-}
-
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const ran = await next(e)
     for (const [name, description] of [
       ['상황판', '스토리기획팀 상황판을 엽니다'],
       ['office', '스토리기획팀 상황판을 엽니다'],
-      ['내부회의', '[내부회의] 버튼과 같습니다'],
-      ['보고', '[보고] 버튼과 같습니다'],
     ] as const) {
       try {
         await $.command.register({ name, description })
@@ -87,7 +61,7 @@ export const register: Register = on => {
         // 이름 규칙에 맞지 않으면 건너뛴다
       }
     }
-    // 보는 화면, 버튼, 우체통은 HTML 상황판으로 옮겼다. 패널은 /상황판 으로만 연다.
+    // 보는 화면, 버튼, 우체통은 HTML 상황판으로 옮겼다. 이 패널은 /상황판 으로만 열리는 보기 전용 화면이다.
     return ran
   })
 
@@ -95,10 +69,6 @@ export const register: Register = on => {
     if (e.command === '상황판' || e.command === 'office') {
       await $.ui.open({ id: PANE, title: TITLE })
       return { text: '상황판을 열었습니다.' }
-    }
-    if (e.command === '내부회의' || e.command === '보고') {
-      await request($, e.command, null)
-      return { text: `[${e.command}] 요청을 팀장에게 보냈습니다.` }
     }
     return next(e)
   })
@@ -154,9 +124,6 @@ export const register: Register = on => {
       </Button>
     )
 
-    if (v === 'mailbox') {
-      return <Box flexDirection="column">{await mailboxView($, r, E, back)}</Box>
-    }
     if (v === 'staff' && selMember) {
       return <Box flexDirection="column">{await staffView($, o, selMember, E, back)}</Box>
     }
@@ -200,43 +167,8 @@ export const register: Register = on => {
         )
       : null
 
-    const targetPress = (kind: string) => async () => {
-      if (!selMember) {
-        $.ui.toast('먼저 직원을 고르십시오.')
-        return
-      }
-      await request($, kind, selMember)
-    }
-
-    const buttons = (
-      <Box flexDirection="column" borderStyle="round" paddingX={1}>
-        <Box flexDirection="row" flexWrap="wrap">
-          <Text bold>업무 </Text>
-          {WORK_BUTTONS.map(k => (
-            <Button key={`w-${k}`} variant="primary" onPress={() => request($, k, null)}>
-              {k}
-            </Button>
-          ))}
-          <Text bold>  소통 </Text>
-          <Button key="mailbox" onPress={() => update($, view, () => 'mailbox' as View)}>
-            우체통
-          </Button>
-        </Box>
-        <Box flexDirection="row" flexWrap="wrap">
-          <Text bold>인사 </Text>
-          {HR_GENERAL.map(k => (
-            <Button key={`g-${k}`} onPress={() => request($, k, null)}>
-              {k}
-            </Button>
-          ))}
-          {HR_TARGET.map(k => (
-            <Button key={`t-${k}`} onPress={targetPress(k)} dimColor={!selMember}>
-              {k}
-            </Button>
-          ))}
-        </Box>
-        <Text dimColor>{selMember ? `대상: ${label(selMember)}` : '직원 대상 인사 버튼은 직원을 먼저 고른 뒤 누릅니다.'}</Text>
-      </Box>
+    const notice = (
+      <Text dimColor>버튼과 우체통은 HTML 상황판에 있습니다. 이 패널은 보기 전용입니다.</Text>
     )
 
     return (
@@ -254,7 +186,7 @@ export const register: Register = on => {
           </Box>
         </Box>
         {o.current.meeting ? minutesView(o, E) : null}
-        {buttons}
+        {notice}
       </Box>
     )
   })
@@ -421,49 +353,6 @@ async function staffView($: EngineInterface, o: Office, m: Member, E: any, back:
         <Markdown text={`### 최근 수치 변동\n\n| 일시 | 대상 | 항목 | 변경 | 사건 | 근거 |\n|---|---|---|---|---|---|\n${lines.join('\n')}`} />
       )}
       <Markdown text={log} />
-    </Box>
-  )
-}
-
-async function mailboxView($: EngineInterface, root: string, E: any, back: unknown) {
-  const { Box, Text, Button, Markdown } = E
-  const dir = `${root}/company/mailbox`
-  let files: string[] = []
-  try {
-    files = (await $.fs.list(dir))
-      .filter(f => f.kind === 'file' && f.name.endsWith('.md'))
-      .map(f => f.name)
-      .sort()
-      .reverse()
-  } catch {
-    files = []
-  }
-  const letters: { f: string; t: string }[] = []
-  for (const f of files) letters.push({ f, t: (await readText($, `${dir}/${f}`)) ?? '' })
-
-  const disclose = (f: string, t: string) => async () => {
-    await $.prompt.submit({
-      text: `[상황판 요청] 우체통 공개\n- 부장이 아래 우체통 글을 팀에 공개하기로 했습니다. 공개 범위는 부장에게 확인하십시오.\n- 파일: company/mailbox/${f}\n\n${t}`,
-      consent: `부장이 우체통 글 ${f}을 공개하기로 했습니다.`,
-    })
-    $.ui.toast('공개 요청을 팀장에게 보냈습니다.')
-  }
-
-  return (
-    <Box flexDirection="column">
-      {back}
-      <Text bold size="heading">우체통 (부장 전용)</Text>
-      <Text dimColor>이 화면은 부장 화면에만 표시되며 팀장과 직원에게 전달되지 않습니다.</Text>
-      {letters.length === 0 && <Text dimColor>받은 글이 없습니다.</Text>}
-      {letters.map(({ f, t }) => (
-        <Box key={`letter-${f}`} flexDirection="column">
-          <Text bold>{f}</Text>
-          <Markdown text={t} />
-          <Button key={`open-${f}`} onPress={disclose(f, t)}>
-            팀에 공개
-          </Button>
-        </Box>
-      ))}
     </Box>
   )
 }
