@@ -677,7 +677,9 @@ async function initCaps(){
 let live={},liveMin=[];
 function applyLive(){
   let ch=false;const newer=x=>x&&x.at&&String(x.at)>=String(D.generated||'');
-  for(const m of D.members){const x=live[m.id];if(!newer(x))continue;
+  // 직원 상태는 상황판 자료를 만든 시각이 아니라 그 직원 상태 파일의 갱신 시각(updated)과 비교한다.
+  // 자료를 새로 올려도 그 안의 상태 파일이 저장 공간보다 오래됐으면 저장 공간 쪽이 앞선다(2026-12-06 박준호 휴게 공간 표시 오류 재발 방지)
+  for(const m of D.members){const x=live[m.id];if(!x||!x.at||String(x.at)<String(m.updated||''))continue;
     for(const k of ['state','task','updated'])if(x[k]!=null&&m[k]!==x[k]){m[k]=x[k];ch=true}}
   const t=live.team;if(newer(t))for(const k of ['project','stage','meeting'])if(k in t&&D[k]!==t[k]){D[k]=t[k];ch=true}
   if(newer(t)&&'meeting_title' in t&&D.meetingTitle!==t.meeting_title){D.meetingTitle=t.meeting_title;ch=true}

@@ -157,6 +157,15 @@ def main():
         "archive": archive_of(current),
         "statLog": stat_log(),
     }
+    # 회의 중인데 '회의 중'이 아닌 직원이 있으면 게시 전에 알린다(2026-12-06 회의 참석자 누락 표시 오류 재발 방지)
+    if current.get("meeting"):
+        missing = [f"{m['rank']} {m['name']}({m['state']})" for m in members
+                   if m["role"] != "과장" and m["state"] != "회의 중"]
+        if missing:
+            print("경고: 회의 중인데 상태가 '회의 중'이 아닌 직원:", ", ".join(missing), file=sys.stderr)
+            print("      참석자라면 상태 파일과 저장 공간 status/를 함께 고친 뒤 다시 만드십시오. 그대로 쓰려면 --force", file=sys.stderr)
+            if "--force" not in sys.argv:
+                return 2
     os.makedirs(path("dashboard"), exist_ok=True)
     out = path("dashboard", "data.json")
     with open(out, "w", encoding="utf-8") as f:
