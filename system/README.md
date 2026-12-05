@@ -64,12 +64,13 @@ system/
   sprites.py                      직원 캐릭터 그림을 잘라 dashboard/sprites/*.png를 만든다
   maps.py                         맵 그림 세 장을 바탕과 앞쪽 조각으로 나눠 dashboard/maps/를 만든다
   plates.py                       이름표 그림을 직원별 한 장씩 잘라 dashboard/plates/를 만든다
+  sit_sprites.py                  앉은 자세 그림 네 장을 잘라 dashboard/sprites/sit-*.png와 sit.js를 만든다
 dashboard/
   index.html                      HTML 상황판(게임 화면). claude.ai 아티팩트로 올린다
   chars.js                        캐릭터 그리기(그림 파일이 있으면 그것, 없으면 코드로 그린 캐릭터)
   office.js                       맵 세 개(회의실 ← 사무실 → 휴게 공간)의 자리, 걷는 길, 포탈과 장면 그리기
   maps/                           맵 그림(바탕 *.webp, 앞쪽 조각 *-fg.png, 조각 위치 pieces.js). src/는 부장이 준 원본
-  sprites/                        직원 캐릭터 그림(앞, 뒤, 왼쪽, 오른쪽). src/는 부장이 준 원본
+  sprites/                        직원 캐릭터 그림(앞, 뒤, 왼쪽, 오른쪽, 앉은 자세 sit-*). src/는 부장이 준 원본
   plates/                         직원 이름표 그림(p0~p7). src/는 부장이 준 원본
   data.json                       snapshot.py가 만든 자료. 우체통은 넣지 않는다
 ```
@@ -184,6 +185,7 @@ dashboard/
     - 이름표와 말풍선(지금 하는 일)은 머리 위, 등을 보이고 앉은 직원은 의자 아래에 붙는다. 갱신 뒤 자리가 바뀐 직원은 포탈을 지나 걸어서 옮긴다.
     - 이름표는 부장이 준 그림(`dashboard/plates/`)이다. 직원별 배정은 `index.html`의 `PLATE`에 있고, 글자 7px, 높이 13px이다. 고른 직원은 이름 앞에 직급이 붙고 테두리가 금색으로 빛난다. 그림을 바꾸면 `src/`의 원본을 바꾸고 `python3 system/plates.py`를 실행한다.
     - 캐릭터 그림은 `dashboard/sprites/`(부장이 준 그림을 `system/sprites.py`로 자른 것). 그림이 없는 직원은 코드로 그린 캐릭터로 나온다. 그림을 바꾸면 `src/`의 원본을 바꾸고 `python3 system/sprites.py`를 실행한다.
+    - 앉은 자세 그림은 `dashboard/sprites/sit-{front,back,left,right}.png`와 `sit.js`(부장이 준 그림을 `system/sit_sprites.py`로 자른 것)다. 자리마다 기준점(`office.js` 자리 정의의 `sit`, 원본 맵 좌표)에 맞춰 앉힌다. 앞모습은 발끝, 뒷모습은 엉덩이 아랫선(다리는 지워 의자 뒤로 숨긴다), 옆모습은 무릎 앞끝과 허벅지 아랫면이 기준이다. 회의실 양 끝 자리는 탁자와 겹치는 다리만 잘라 낸다. 앉은 그림이 없는 직원은 서 있는 그림의 윗부분만 그린다. 그림을 바꾸면 `src/sit-*.webp`를 바꾸고 `python3 system/sit_sprites.py`를 실행한다.
   - 장면 아래 명령 줄: 업무 [내부회의] [보고], 인사 [채용 공고] [면접] [업무평가]~[해고], 소통 [우체통]. 직원 대상 버튼은 직원을 고른 뒤에만 눌린다. 그 아래에 처리 중인 요청(전달됨, 대기)과 상태. 처리를 마친 요청은 기록 창 '업무 기록'에 `[요청]` 줄로 시간순으로 들어간다.
   - 왼쪽 팀원 창: 직원별 상태, 열정·행복도 막대
   - 오른쪽 퀘스트 창: 작업보드(`board.json`)를 진행 중, 검토, 할 일, 완료 탭으로
@@ -193,7 +195,7 @@ dashboard/
   - 우체통 창: 새 글 수가 버튼에 뜬다. 글마다 [팀에 공개], [삭제].
 - **갱신 방법(팀장)**: 작업 단위가 끝날 때마다, 그리고 회의를 열고 닫을 때 다음을 한다.
   1. `python3 system/snapshot.py`
-  2. claude-artifacts의 `publish_files`로 `dashboard/data.json`만 올린다(`as: "data.json"`, slug는 위, base_version은 마지막 게시 결과의 version). 화면 코드를 고쳤을 때만 `index.html`, `chars.js`, `office.js`, `sprites/*.png`, `maps/`, `plates/*.png`(원본 `src/` 제외)도 올린다. 기능 선언을 바꿀 때는 `declare_capabilities`를 먼저 하고 코드를 올린다.
+  2. claude-artifacts의 `publish_files`로 `dashboard/data.json`만 올린다(`as: "data.json"`, slug는 위, base_version은 마지막 게시 결과의 version). 화면 코드를 고쳤을 때만 `index.html`, `chars.js`, `office.js`, `sprites/*.png`, `sprites/sit.js`, `maps/`, `plates/*.png`(원본 `src/` 제외)도 올린다. 기능 선언을 바꿀 때는 `declare_capabilities`를 먼저 하고 코드를 올린다.
   3. 열려 있는 화면은 새 판으로 저절로 넘어간다.
 - 사무실 화면은 팀장이 올린 시점의 자료를 보여 준다. 직원이 파일을 쓰는 즉시 바뀌지는 않는다.
 

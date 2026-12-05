@@ -43,30 +43,54 @@
     if (a.fg) { a.fg.onload = done; a.fg.src = `maps/${m}-fg.png` }
   }
 
+  // 앉은 그림(sprites/sit-<자세>.png, 칸 크기와 기준점은 sprites/sit.js). 그림이 없는 직원은 선 그림의 윗몸만 그린다
+  const SITI = {};
+  for (const pose of ['front', 'back', 'left', 'right']) { const im = new Image(); im.onload = () => { SITI[pose] = im }; im.src = `sprites/sit-${pose}.png` }
+  const sitInfo = (id, pose) => { const M = window.SIT, i = M ? M.ids.indexOf(id) : -1; return i >= 0 && SITI[pose] ? { i, m: M[pose], im: SITI[pose] } : null };
+  // 회의실 양 끝 자리: 방석 높이(y632) 아래에서 탁자와 겹치는 곳(다리)은 그리지 않는다
+  function tableClip() {
+    g.beginPath(); g.rect(0, 0, W, H);
+    const half = y => { let r = 333 * Math.sqrt(Math.max(0, 1 - ((y - 599) / 82) ** 2)); if (y >= 640 && y < 718) r = Math.max(r, 322 * Math.sqrt(Math.max(0, 1 - ((y - 625) / 80) ** 2))); return r };
+    const ys = []; for (let y = 632; y <= 718; y += 2) ys.push(y);
+    ys.forEach((y, k) => { const x = I(838.5 - half(y)); k ? g.lineTo(x, I(y)) : g.moveTo(x, I(y)) });
+    for (const y of ys.slice().reverse()) g.lineTo(I(838.5 + half(y)), I(y));
+    g.closePath(); g.clip('evenodd');
+  }
+  function seated(id, s, o) {
+    const q = sitInfo(id, s.o);
+    if (!q) { upper(id, s.x, s.top, s.rows, o); return }
+    const { i, m, im } = q;
+    if (s.clip) { g.save(); tableClip() }
+    g.drawImage(im, i * m.cw, 0, m.cw, m.ch, s.ax - m.ax / 2, s.ay - m.ay / 2, m.cw / 2, m.ch / 2);
+    if (s.clip) g.restore();
+  }
+
   // ── 자리 ──
-  // 앉는 자리: x, 그림 위끝 top, 잘라 낼 아랫선 cut, 앞뒤 기준선 z, 걸어 들어와 멈추는 곳 stop, 보는 쪽 o(front, back, left, right)
+  // 앉는 자리: x, 앉은 그림의 기준점 sit [x, y], 앞뒤 기준선 z, 걸어 들어와 멈추는 곳 stop, 보는 쪽 o(front, back, left, right)
+  //   기준점: 앞모습은 발끝, 뒷모습은 엉덩이 아랫선, 옆모습은 무릎 앞끝과 허벅지 아랫면(system/sit_sprites.py)
+  //   top, cut: 앉은 그림이 없는 직원은 선 그림을 top부터 cut까지 윗몸만 그린다
   // 선 자리: stand, x, y(발 위치)
   // path: 맵의 큰 길에서 그 자리까지 걷는 길(첫 점은 큰 길 위)
   function spot(s) {
     const o = { ...s, x: I(s.x), map: s.map };
     if (s.stand) { o.y = I(s.y); o.z = I(s.y); o.Y = o.y }
-    else { o.top = I(s.top); o.rows = I(s.cut) - I(s.top); o.z = I(s.z); o.Y = I(s.stop); if (s.tag) o.tag = I(s.tag) }
+    else { o.top = I(s.top); o.rows = I(s.cut) - I(s.top); o.z = I(s.z); o.Y = I(s.stop); if (s.tag) o.tag = I(s.tag); o.ax = I(s.sit[0]); o.ay = I(s.sit[1]) }
     o.path = [...s.path, [s.x, s.stand ? s.y : s.stop]].map(([x, y]) => ({ x: I(x), y: I(y) }));
     return o;
   }
   // 사무실: 위쪽 큰 길 y400, 섬 아래 길 y730, 세로 통로 x685·x1170, 팀장 자리 뒤 y372
   const OFF_TOP = 400, OFF_LOW = 730, OFF_COR = [685, 1170];
-  const offFront = x => ({ x, top: 402, cut: 489, z: 470, stop: 455, o: 'front', path: [[x, OFF_TOP]] });
-  const offBack = x => { const c = OFF_COR.reduce((a, b) => Math.abs(b - x) < Math.abs(a - x) ? b : a); return { x, top: 539, cut: 643.5, z: 704, stop: 708, tag: 691.5, o: 'back', path: [[c, OFF_TOP], [c, OFF_LOW], [x, OFF_LOW]] } };
+  const offFront = x => ({ x, sit: [x, 524], top: 402, cut: 489, z: 470, stop: 455, o: 'front', path: [[x, OFF_TOP]] });
+  const offBack = x => { const c = OFF_COR.reduce((a, b) => Math.abs(b - x) < Math.abs(a - x) ? b : a); return { x, sit: [x, 665], top: 539, cut: 643.5, z: 704, stop: 708, tag: 691.5, o: 'back', path: [[c, OFF_TOP], [c, OFF_LOW], [x, OFF_LOW]] } };
   const SEATS = {
     r1: offFront(332), r2: offFront(508), r4: offFront(863), s1: offFront(1018),
     r5: offBack(335), r3: offBack(519), i1: offBack(873), i2: offBack(1043),
-    lead: { x: 1388, top: 356, cut: 443, z: 440, stop: 430, o: 'front', path: [[1170, OFF_TOP], [1170, 372], [1388, 372]] },
+    lead: { x: 1388, sit: [1388, 468], top: 356, cut: 443, z: 440, stop: 430, o: 'front', path: [[1170, OFF_TOP], [1170, 372], [1388, 372]] },
   };
   for (const [k, s] of Object.entries(SEATS)) SEATS[k] = spot({ ...s, map: 'office' });
   // 자리별 모니터(일하는 사람의 상태 색으로 켠다)
   const MONS = {
-    r1: [315, 469, 384, 516], r2: [439, 469, 499, 516], r4: [851, 470, 904, 516], s1: [965, 470, 1016, 516],
+    r1: [319, 469, 383, 516], r2: [443, 469, 504, 516], r4: [853, 470, 916, 516], s1: [968, 470, 1031, 516],
     r5: [314, 541, 385, 588], r3: [451, 541, 511, 588], i1: [849, 541, 903, 588], i2: [971, 541, 1041, 588], lead: [1402, 422, 1490, 478],
   };
   for (const k in MONS) MONS[k] = MONS[k].map(I);
@@ -74,12 +98,12 @@
 
   // 회의실: 큰 길 y410, 왼쪽 통로 x390, 오른쪽 통로 x1290, 탁자 앞 길 y825. 0번(가운데 안쪽)은 팀장 자리
   const MT = 410, ML = 390, MR = 1290, MB = 825;
-  const far = x => ({ x, top: 429, cut: 533, z: 470, stop: 455, o: 'front', path: [[x, MT]] });
-  const near = (x, c) => ({ x, top: 595, cut: 699, z: 790, stop: 812, tag: 746, o: 'back', path: [[c, MT], [c, MB], [x, MB]] });
+  const far = x => ({ x, sit: [x, x === 837 ? 541 : 556], top: 429, cut: 533, z: 470, stop: 455, o: 'front', path: [[x, MT]] });
+  const near = (x, c) => ({ x, sit: [x, 722], top: 595, cut: 699, z: 790, stop: 812, tag: 746, o: 'back', path: [[c, MT], [c, MB], [x, MB]] });
   const MEET = [
     far(837), far(649), far(1027),
-    { x: 495, top: 540, cut: 632, z: 600, stop: 640, o: 'right', path: [[ML, MT], [ML, 640]] },
-    { x: 1182, top: 540, cut: 632, z: 600, stop: 640, o: 'left', path: [[MR, MT], [MR, 640]] },
+    { x: 495, sit: [511, 636], clip: 1, top: 540, cut: 632, z: 720, stop: 640, o: 'right', path: [[ML, MT], [ML, 640]] },
+    { x: 1182, sit: [1166, 636], clip: 1, top: 540, cut: 632, z: 720, stop: 640, o: 'left', path: [[MR, MT], [MR, 640]] },
     near(645, ML), near(837, ML), near(1032, MR),
   ].map(s => spot({ ...s, map: 'meet' }));
   const PRESENT = spot({ map: 'meet', stand: 1, x: 600, y: 440, path: [[600, MT]] });
@@ -88,13 +112,13 @@
 
   // 휴게 공간: 큰 길 y405, 세로 통로 x500(왼쪽)·x1300(오른쪽), 깔개 앞 길 y740, 바 의자 앞 길 y680
   const LT = 405;
-  const sofa = x => ({ x, top: 452, cut: 556, z: 600, stop: 618, o: 'front', path: [[500, LT], [500, 740], [735, 740], [735, 618]] });
-  const stool = x => ({ x, top: 415, cut: 519, z: 545, stop: 640, tag: 600, o: 'back', path: [[500, LT], [500, 680], [x, 680]] });
+  const sofa = x => ({ x, sit: [x - 2, 576], top: 452, cut: 556, z: 600, stop: 618, o: 'front', path: [[500, LT], [500, 740], [735, 740], [735, 618]] });
+  const stool = x => ({ x, sit: [x - 1, 537], top: 415, cut: 519, z: 545, stop: 640, tag: 600, o: 'back', path: [[500, LT], [500, 680], [x, 680]] });
   const REST = [
     sofa(784), sofa(892), sofa(998), stool(177), stool(280),
     { stand: 1, cup: 1, x: 575, y: 412, path: [[575, LT]] },
-    { x: 645, top: 544, cut: 636, z: 660, stop: 740, o: 'right', path: [[500, LT], [500, 740]] },
-    { x: 1140, top: 544, cut: 636, z: 660, stop: 740, o: 'left', path: [[1300, LT], [1300, 740]] },
+    { x: 645, sit: [706, 646], top: 544, cut: 636, z: 660, stop: 740, o: 'right', path: [[500, LT], [500, 740]] },
+    { x: 1140, sit: [1076, 646], top: 544, cut: 636, z: 660, stop: 740, o: 'left', path: [[1300, LT], [1300, 740]] },
     { stand: 1, x: 1220, y: 410, path: [[1220, LT]] },
     { stand: 1, cup: 1, x: 488, y: 414, path: [[500, LT]] },
     stool(382),
@@ -175,8 +199,9 @@
     const sit = (p, s) => {
       if (s.stand) { add(s.z, () => { Chars.draw(g, p.id, s.x, s.y, look(p)); if (s.cup) cupAt(s.x + 8, s.y - 15) }); tags.push({ id: p.id, x: s.x, y: s.y - 52 }); return }
       const o = s.o === 'back' ? { back: true } : s.o === 'front' ? look(p) : { dir: s.o };
-      add(s.z, () => upper(p.id, s.x, s.top, s.rows, o));
-      tags.push(s.o === 'back' ? { id: p.id, x: s.x, y: s.tag, below: 1, hy: s.top + 2 } : { id: p.id, x: s.x, y: s.top + 2 });
+      add(s.z, () => seated(p.id, s, o));
+      const q = sitInfo(p.id, s.o), hx = q ? s.ax + q.m.hx[q.i] / 2 : s.x, hy = q ? s.ay + q.m.top[q.i] / 2 + 2 : s.top + 2;
+      tags.push(s.o === 'back' ? { id: p.id, x: hx, y: s.tag, below: 1, hy } : { id: p.id, x: hx, y: hy });
     };
     for (const p of here) {
       if (map === 'office' && SEATS[p.seat]) {
