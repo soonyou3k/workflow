@@ -283,7 +283,9 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{Office.cl
 
 // ── 자리 정하기: 회의 중이면 회의실, 일하는 중이면 자기 책상, 대기면 휴게 공간 ──
 const inMeeting=p=>!!D.meeting&&(p.state==='회의 중'||p.role==='팀장');
+// 질문 답변 중(status/team의 hold)에는 아무도 자리를 옮기지 않는다. 직원은 하던 자리에서 기다린다
 function spots(list){
+  if(D.hold&&people.length){const keep={};for(const p of people)if(valid(p.spot))keep[p.id]=p.spot;if(list.every(m=>keep[m.id]))return keep}
   const out={},taken=new Set(),n=Office.REST.length;
   const meet=list.filter(inMeeting),boss=meet.find(q=>q.role==='팀장');
   meet.filter(q=>q!==boss).forEach((q,i)=>out[q.id]={map:'meet',meet:(i+1)%Office.MEET.length});
@@ -410,8 +412,9 @@ function place(){
     tag.style.left=g.x/LW*100+'%';tag.style.top=g.y/LH*100+'%';
     hit.style.left=(g.x-16)/LW*100+'%';hit.style.top=(g.hy-2)/LH*100+'%';hit.style.width=32/LW*100+'%';hit.style.height=(w?54:44)/LH*100+'%';
     const talking=!w&&p.spot.map==='meet'&&talker===p.name,prep=!w&&p.spot.map==='meet'&&!talking&&speakers().includes(p.name);
-    const txt=w?(p.spot.map==='meet'?'회의실로 이동':p.spot.map==='office'?'자리로 이동':'휴게 공간으로'):talking?talkText():prep?'발언 준비 중…':p.spot.map==='meet'?'':p.state!=='대기'?cut(p.task,7):'';
-    b.hidden=!txt;if(b.firstChild.textContent!==txt)b.firstChild.textContent=txt;b.classList.toggle('talk',talking);b.classList.toggle('prep',prep);
+    const hold=!w&&!!D.hold;
+    const txt=w?(p.spot.map==='meet'?'회의실로 이동':p.spot.map==='office'?'자리로 이동':'휴게 공간으로'):hold?(p.role==='팀장'?'부장님 질문에 답하는 중':'잠시 대기'):talking?talkText():prep?'발언 준비 중…':p.spot.map==='meet'?'':p.state!=='대기'?cut(p.task,7):'';
+    b.hidden=!txt;if(b.firstChild.textContent!==txt)b.firstChild.textContent=txt;b.classList.toggle('talk',talking&&!hold);b.classList.toggle('prep',prep&&!hold);
     tag.style.translate='0 0';plateBg(tag.querySelector('.plate'));placed.push(tag)}
   // 겹치는 이름표는 위(아래 붙는 이름표는 아래)로 비켜 놓는다
   const boxes=[];
@@ -425,7 +428,7 @@ function place(){
 
 // 화면 각 창
 function hud(){
-  document.getElementById('proj').textContent=D.project?`업무: ${D.project}`+(D.meeting?` · 회의 중: ${mName()}`:''):D.meeting?`회의 중: ${mName()}`:'진행 중인 업무 없음';
+  document.getElementById('proj').textContent=D.hold?'질문 답변 중 · 모두 잠시 대기':D.project?`업무: ${D.project}`+(D.meeting?` · 회의 중: ${mName()}`:''):D.meeting?`회의 중: ${mName()}`:'진행 중인 업무 없음';
   const si=STAGES.indexOf(D.stage);
   document.getElementById('quest').innerHTML=STAGES.map((s,i)=>`<div class="node ${i<si?'done':i===si?'now':''}"><i></i>${esc(s)}</div>`).join('');
   document.getElementById('phase').textContent=`${phaseOf(D.generated)} · ${D.stage}`;
@@ -531,10 +534,10 @@ function select(id){sel=sel===id?null:id;if(sel)ctab='업무 대화';const p=peo
 
 
 // ── 버튼(요청)과 우체통 ──
-const WORK=['업무 지시','내부회의 요구','중간 보고 요구'],HRG=['채용 공고','면접'],HRT=['업무평가','정규직 전환','승진','포상','연봉협상','징계','감봉','해고'];
+const WORK=['업무 지시','질문','내부회의 요구','중간 보고 요구'],HRG=['채용 공고','면접'],HRT=['업무평가','정규직 전환','승진','포상','연봉협상','징계','감봉','해고'];
 // 버튼 이름 → 요청 종류(팀장이 받는 이름). 버튼 이름과 종류가 다른 것만 적는다
 const KIND={'내부회의 요구':'내부회의','중간 보고 요구':'중간 보고'};
-const KID={'업무 지시':'order','내부회의':'meeting','중간 보고':'report','보고':'report','중단·종결':'close','채용 공고':'posting','면접':'interview','업무평가':'evaluation','정규직 전환':'conversion','승진':'promotion','포상':'award','연봉협상':'salary','징계':'discipline','감봉':'paycut','해고':'dismissal'};
+const KID={'업무 지시':'order','질문':'question','내부회의':'meeting','중간 보고':'report','보고':'report','중단·종결':'close','채용 공고':'posting','면접':'interview','업무평가':'evaluation','정규직 전환':'conversion','승진':'promotion','포상':'award','연봉협상':'salary','징계':'discipline','감봉':'paycut','해고':'dismissal'};
 let db=null,cm=null,owner=true,mail=[],reqs=[],seen=new Set();
 const pending=r=>!r.status||['전달됨','대기','처리 중'].includes(r.status);
 try{seen=new Set(JSON.parse(localStorage.getItem('office-mail-seen')||'[]'))}catch(e){}
@@ -580,7 +583,7 @@ function works(){
   rl.innerHTML=`<h3>진행 중인 업무 ${list.filter(w=>!w.step).length}</h3>`+(list.length?list.map(w=>`<div class="wk${openWork===w.ref?' open':''}${w.depth?' kid':''}${w.step?' step':''}" style="--d:${w.depth}" data-ref="${esc(w.ref)}">
     <button class="wh"${w.step?' disabled':` aria-expanded="${openWork===w.ref}"`}>${w.depth?'<span class="lk" aria-hidden="true">└</span>':''}<b>${esc(w.title)}</b><small>${esc(w.sub)}</small><i style="background:${stCol(w.status)}">${esc(stView(w.status))}</i></button>
     ${w.parent&&!w.step?`<div class="wsub">'${esc(w.parent)}'에 딸린 요청</div>`:''}
-    ${w.step?'':`<div class="wa"${openWork===w.ref?'':' hidden'}><button class="kb" data-a="업무 지시">추가 지시</button><button class="kb" data-a="내부회의">내부회의 요구</button><button class="kb" data-a="중간 보고">중간 보고 요구</button><button class="kb warn" data-a="중단·종결">중단·종결</button></div>`}</div>`).join('')
+    ${w.step?'':`<div class="wa"${openWork===w.ref?'':' hidden'}><button class="kb" data-a="업무 지시">추가 지시</button><button class="kb" data-a="질문">질문</button><button class="kb" data-a="내부회의">내부회의 요구</button><button class="kb" data-a="중간 보고">중간 보고 요구</button><button class="kb warn" data-a="중단·종결">중단·종결</button></div>`}</div>`).join('')
     :'<p class="empty" style="margin:0">진행 중인 업무가 없습니다. [업무 지시]로 새 업무를 맡기면 여기에 보입니다.</p>');
   rl.querySelectorAll('.wk:not(.step)').forEach(el=>{const w=list.find(x=>x.ref===el.dataset.ref);
     el.querySelector('.wh').onclick=()=>{openWork=openWork===w.ref?null:w.ref;works()};
@@ -588,27 +591,30 @@ function works(){
 }
 // kind: 요청 종류, t: 대상 직원(인사), w: 대상 업무(진행 중인 업무 목록에서 고른 것)
 function askRequest(kind,t,w){
-  const dlg=document.getElementById('dlg'),order=kind==='업무 지시',close=kind==='중단·종결',list=workList().filter(x=>!x.step);
+  const dlg=document.getElementById('dlg'),order=kind==='업무 지시',close=kind==='중단·종결',ask=kind==='질문',list=workList().filter(x=>!x.step);
   const label=Object.keys(KIND).find(k=>KIND[k]===kind)||kind;
   const opts=list.map(x=>`<option value="${esc(x.ref)}"${w&&w.ref===x.ref?' selected':''}>${esc(x.title)}</option>`).join('');
   const intro=order?'팀장(과장 한도윤)에게 업무를 지시합니다. 팀장이 받는 즉시 수행하고, 직원들은 상황판에서 바로 움직입니다.'
+    :ask?'진행 중인 업무에 대해 팀장(과장 한도윤)에게 묻습니다. 팀장은 받는 즉시 하던 일을 멈추고 답합니다. 그동안 직원들은 하던 작업 단위만 멈추고 지금 있는 자리에서 기다립니다(휴게 공간으로 가지 않습니다). 답은 이 화면의 댓글 답글과 보고함으로 옵니다.'
     :close?`진행 중인 업무를 중단하고 종결합니다. 팀장이 받는 즉시 직원들의 작업을 멈추고, 업무를 닫은 뒤 결과를 보고합니다.`
     :'팀장(과장 한도윤)에게 요청을 보냅니다. 팀장이 받는 즉시 처리합니다. 전할 말이 있으면 적어 주십시오.';
-  dlg.innerHTML=`<h2>[${esc(label)}]</h2><p>${t?`대상: ${esc(t.rank)} ${esc(t.name)}<br>`:''}${w&&!order?`대상 업무: ${esc(w.title)}<br>`:''}${intro}</p>
+  dlg.innerHTML=`<h2>[${esc(label)}]</h2><p>${t?`대상: ${esc(t.rank)} ${esc(t.name)}<br>`:''}${w&&!order&&!ask?`대상 업무: ${esc(w.title)}<br>`:''}${intro}</p>
     ${order?`<div class="opt" role="radiogroup" aria-label="지시 종류"><label><input type="radio" name="mode" value="새 업무"${w?'':' checked'}>새 업무 지시</label>
       <label><input type="radio" name="mode" value="추가 요구"${w?' checked':''}${list.length?'':' disabled'}>진행 중인 업무에 추가 요구${list.length?'':' (진행 중인 업무가 없습니다)'}</label>
       <select id="wsel" aria-label="추가 요구할 업무"${w?'':' disabled'}>${opts}</select></div>`:''}
+    ${ask?`<div class="opt"><label for="wsel" style="font-size:12px;color:var(--dim)">어느 업무에 대한 질문인지</label><select id="wsel" aria-label="질문할 업무"><option value="">특정 업무 없음(전반)</option>${opts}</select></div>`:''}
     ${close?`<div class="opt" role="radiogroup" aria-label="종결 방식"><label><input type="radio" name="how" value="정리 후 종결" checked>지금까지 결과를 정리해 보고하고 종결</label><label><input type="radio" name="how" value="즉시 종결">정리 없이 즉시 종결</label></div>`:''}
-    <label for="memo" style="font-size:12px;color:var(--dim)">${order?'지시 내용':close?'사유(선택)':'메모(선택)'}</label><textarea id="memo" maxlength="1500"></textarea>
+    <label for="memo" style="font-size:12px;color:var(--dim)">${order?'지시 내용':ask?'질문 내용':close?'사유(선택)':'메모(선택)'}</label><textarea id="memo" maxlength="1500"></textarea>
     <div class="row"><button class="kb" id="cx">취소</button><button class="kb${close?' warn':''}" id="go"${close?'':' style="background:#8a6a1f"'}>${close?'중단·종결':'보내기'}</button></div>`;
   document.getElementById('modal').hidden=false;dlg.querySelector('#memo').focus();
   if(order)dlg.querySelectorAll('[name=mode]').forEach(r=>r.onchange=()=>{dlg.querySelector('#wsel').disabled=dlg.querySelector('[name=mode]:checked').value!=='추가 요구'});
   dlg.querySelector('#cx').onclick=closeModal;
-  dlg.querySelector('#go').onclick=async e=>{const memo=dlg.querySelector('#memo').value.trim();if(order&&!memo){toast('지시 내용을 적어 주십시오.');return}
+  dlg.querySelector('#go').onclick=async e=>{const memo=dlg.querySelector('#memo').value.trim();if(order&&!memo){toast('지시 내용을 적어 주십시오.');return}if(ask&&!memo){toast('질문 내용을 적어 주십시오.');return}
     let mode=null,work=w||null;
     if(order){mode=dlg.querySelector('[name=mode]:checked').value;work=mode==='추가 요구'?list.find(x=>x.ref===dlg.querySelector('#wsel').value)||null:null;
       if(mode==='추가 요구'&&!work){toast('추가 요구할 업무를 골라 주십시오.');return}}
     if(close)mode=dlg.querySelector('[name=how]:checked').value;
+    if(ask){const v=dlg.querySelector('#wsel').value;work=v?list.find(x=>x.ref===v)||null:null}
     e.currentTarget.disabled=true;await sendRequest(kind,t,memo,{mode,work});closeModal()};
 }
 async function toClaude(text){
@@ -620,7 +626,7 @@ async function toClaude(text){
 async function sendRequest(kind,t,memo,o={}){
   const now=kstNow(),id=`${now.id}-${KID[kind]||'etc'}`,w=o.work;
   const wref=w?(w.ref==='project'?`업무 ${w.title}`:`요청 번호 ${w.ref}`):'';
-  const text=`[상황판 요청] ${kind}${o.mode?`(${o.mode})`:''}${t?` (대상: ${t.rank} ${t.name})`:''}${w?`\n대상 업무: ${w.title} (${wref})`:''}${memo?`\n${kind==='업무 지시'?'지시 내용':kind==='중단·종결'?'사유':'메모'}: ${memo}`:''}\n요청 번호: ${id}`;
+  const text=`[상황판 요청] ${kind}${o.mode?`(${o.mode})`:''}${t?` (대상: ${t.rank} ${t.name})`:''}${w?`\n대상 업무: ${w.title} (${wref})`:''}${memo?`\n${kind==='업무 지시'?'지시 내용':kind==='질문'?'질문 내용':kind==='중단·종결'?'사유':'메모'}: ${memo}`:''}\n요청 번호: ${id}`;
   const r=await toClaude(text);
   if(db){try{await db.doc('requests/'+id).set({kind,mode:o.mode||null,work:w?{ref:w.ref,title:w.title}:null,target:t?`${t.rank} ${t.name}`:null,memo:memo||'',time:now.text,status:r==='sent'?'전달됨':'대기',via:r==='sent'?'댓글':'저장'})}catch(e){}}
   if(r==='sent')toast(`[${kind}] 요청을 팀장에게 보냈습니다. 처리 결과는 댓글 답글로 남습니다.`);
@@ -675,6 +681,8 @@ function applyLive(){
     for(const k of ['state','task','updated'])if(x[k]!=null&&m[k]!==x[k]){m[k]=x[k];ch=true}}
   const t=live.team;if(newer(t))for(const k of ['project','stage','meeting'])if(k in t&&D[k]!==t[k]){D[k]=t[k];ch=true}
   if(newer(t)&&'meeting_title' in t&&D.meetingTitle!==t.meeting_title){D.meetingTitle=t.meeting_title;ch=true}
+  // 질문 답변 중 표시: status/team.hold = {request, at}. 답을 마치면 팀장이 지운다
+  const hd=t&&t.hold?t.hold:null;if(JSON.stringify(D.hold||null)!==JSON.stringify(hd)){D.hold=hd;ch=true}
   // 회의 발언: 저장 공간 minutes/에 올라온 발언을 지금 회의의 회의록 뒤에 붙인다(게시를 기다리지 않는다)
   if(D.meeting){const have=new Set((D.minutes||[]).map(x=>+x.no)),add=liveMin.filter(x=>x.meeting===D.meeting&&!have.has(+x.no));
     if(add.length){D.minutes=[...(D.minutes||[]),...add.map(x=>({no:String(x.no).padStart(2,'0'),rank:x.rank,name:x.name,text:x.text}))].sort((a,b)=>+a.no-+b.no);ch=true}}
