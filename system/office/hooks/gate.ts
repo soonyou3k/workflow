@@ -15,6 +15,9 @@
 // - 과장 세션은 시스템을 고칠 수 없다: system/ 와 상황판 코드·그림(dashboard/, data.json 제외) 쓰기,
 //   상황판 페이지 코드 올리기와 기능 선언.
 // - 두 세션 모두 설치된 장치(.claude/dev-mods/)를 고치거나 역할을 바꿔 다시 설치할 수 없다.
+// 역할 분리 차단은 무조건 막지 않는다. 업무에 필요하면 채팅으로 수정 방안을 보고해 검토받고,
+// 실행할 때 뜨는 허가 창에서 부장이 허가하면 그 한 건만 통과한다(부장 지시, 2026-12-06).
+// 우체통, 메모장, 대화 기록, 직원 작업 폴더, 직원 쪽 규칙, 설치본 고치기와 역할 바꾸기는 허가로도 열지 않는다.
 // 명령줄(Bash)은 문자열 검사 수준이라 완전한 봉쇄가 아니다. 빈틈은 규칙으로 지킨다.
 
 export type Who =
@@ -22,7 +25,8 @@ export type Who =
   | { kind: 'staff'; name: string; rank: string; id: string }
   | { kind: 'other'; type: string }
 
-export type Verdict = { allow: true } | { allow: false; reason: string }
+// askable: 부장 허가로 열 수 있는 차단(역할 분리). 그 밖의 차단은 무조건 막는다
+export type Verdict = { allow: true } | { allow: false; reason: string; askable?: true }
 
 export type Role = 'lead' | 'system'
 
@@ -59,6 +63,8 @@ function dbPaths(input: Record<string, unknown>): unknown[] {
 
 const OK: Verdict = { allow: true }
 const no = (reason: string): Verdict => ({ allow: false, reason })
+// 역할 분리 차단: 부장이 허가 창에서 [이번 한 번 허가]를 누르면 그 한 건만 통과한다(부장 지시, 2026-12-06)
+const ask = (reason: string): Verdict => ({ allow: false, reason, askable: true })
 
 // 경로 정규화: 절대 경로로 만들고 . 과 .. 을 푼다
 export function normalize(p: string, cwd: string): string {
@@ -140,9 +146,10 @@ export async function judge(
   ctx: Ctx,
 ): Promise<Verdict> {
   if (who.kind === 'staff') return judgeStaff(who, tool, input, ctx)
-  const byRole = judgeRole(tool, input, ctx)
-  if (!byRole.allow) return byRole
-  return judgeOthers(who, tool, input, ctx)
+  // 무조건 막는 차단을 먼저 본다. 그것에 걸리면 허가 창을 띄우지 않는다
+  const base = await judgeOthers(who, tool, input, ctx)
+  if (!base.allow) return base
+  return judgeRole(tool, input, ctx)
 }
 
 // ── 세션 역할에 따른 분리 ──
@@ -185,39 +192,39 @@ function judgeRole(tool: string, input: Record<string, unknown>, ctx: Ctx): Verd
 
   if (role === 'system') {
     if (SPAWN.has(tool) && String(input.subagent_type ?? '').startsWith('office:')) {
-      return no('시스템 세션은 직원 에이전트를 띄울 수 없습니다(과장 업무).')
+      return ask('시스템 세션은 직원 에이전트를 띄울 수 없습니다(과장 업무).')
     }
     if (FILE_WRITES.has(tool)) {
       const raw = targetOf(tool, input)
       const r = raw === undefined ? null : rel(normalize(raw, ctx.cwd), ctx.root)
       if (r !== null && (isUnder(r, 'company') || isUnder(r, 'projects'))) {
-        return no('시스템 세션은 회사 기록(company/)과 업무 폴더(projects/)에 쓸 수 없습니다(과장 업무).')
+        return ask('시스템 세션은 회사 기록(company/)과 업무 폴더(projects/)에 쓸 수 없습니다(과장 업무).')
       }
     }
     const op = opOf(tool)
     if (op === 'read' || op === 'search') {
       const raw = targetOf(tool, input)
       const r = rel(normalize(raw ?? ctx.cwd, ctx.cwd), ctx.root)
-      if (r === AGENTS_FILE) return no('직원 연락처는 과장 전용입니다.')
+      if (r === AGENTS_FILE) return ask('직원 연락처는 과장 전용입니다.')
       if (op === 'search' && r !== null && covers(r, AGENTS_FILE)) {
-        return no('과장 전용 직원 연락처가 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
+        return ask('과장 전용 직원 연락처가 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
       }
     }
     if ((tool === 'Bash' || tool === 'Monitor') && /agents\.json/.test(String(input.command ?? ''))) {
-      return no('직원 연락처는 과장 전용입니다(명령줄 접근 차단).')
+      return ask('직원 연락처는 과장 전용입니다(명령줄 접근 차단).')
     }
     if (DB_MUTATE.test(tool) && dbPaths(input).some(p => typeof p === 'string' && LEAD_DB.test(p))) {
-      return no('시스템 세션은 상황판 저장 공간의 요청, 직원 상태, 회의록을 쓸 수 없습니다(과장 업무).')
+      return ask('시스템 세션은 상황판 저장 공간의 요청, 직원 상태, 회의록을 쓸 수 없습니다(과장 업무).')
     }
     if (onDashboard && [`${ART}watch`, `${ART}reply_comment`, `${ART}resolve_comment`].includes(tool)) {
-      return no('상황판 버튼 요청은 과장 세션이 받고 답합니다.')
+      return ask('상황판 버튼 요청은 과장 세션이 받고 답합니다.')
     }
     if (onDashboard && tool === `${ART}publish_files`) {
       const files = Array.isArray(input.files) ? (input.files as { as?: unknown }[]) : []
-      if (files.some(f => f?.as === 'data.json')) return no('상황판 자료(data.json)는 과장 세션이 올립니다.')
+      if (files.some(f => f?.as === 'data.json')) return ask('상황판 자료(data.json)는 과장 세션이 올립니다.')
     }
     if (onDashboard && tool === `${ART}edit_version` && input.path === 'data.json') {
-      return no('상황판 자료(data.json)는 과장 세션이 올립니다.')
+      return ask('상황판 자료(data.json)는 과장 세션이 올립니다.')
     }
     return OK
   }
@@ -227,24 +234,24 @@ function judgeRole(tool: string, input: Record<string, unknown>, ctx: Ctx): Verd
     const raw = targetOf(tool, input)
     const r = raw === undefined ? null : rel(normalize(raw, ctx.cwd), ctx.root)
     if (r !== null && (isUnder(r, 'system') || (isUnder(r, 'dashboard') && r !== 'dashboard/data.json'))) {
-      return no('시스템 파일과 상황판 코드는 시스템팀 시스템 구축 담당이 고칩니다.')
+      return ask('시스템 파일과 상황판 코드는 시스템팀 시스템 구축 담당이 고칩니다.')
     }
   }
   if ((tool === 'Bash' || tool === 'Monitor') && SYSTEM_WRITE_CMD.test(String(input.command ?? ''))) {
-    return no('시스템 파일과 상황판 코드는 시스템팀 시스템 구축 담당이 고칩니다(명령줄 접근 차단).')
+    return ask('시스템 파일과 상황판 코드는 시스템팀 시스템 구축 담당이 고칩니다(명령줄 접근 차단).')
   }
   if (onDashboard) {
     if (tool === `${ART}publish_version` || tool === `${ART}declare_capabilities`) {
-      return no('상황판 페이지 코드와 기능 선언은 시스템팀 시스템 구축 담당이 올립니다.')
+      return ask('상황판 페이지 코드와 기능 선언은 시스템팀 시스템 구축 담당이 올립니다.')
     }
     if (tool === `${ART}edit_version` && input.path !== 'data.json') {
-      return no('상황판 페이지 코드는 시스템팀 시스템 구축 담당이 올립니다.')
+      return ask('상황판 페이지 코드는 시스템팀 시스템 구축 담당이 올립니다.')
     }
     if (tool === `${ART}publish_files`) {
       const files = Array.isArray(input.files) ? (input.files as { as?: unknown }[]) : []
       const removes = Array.isArray(input.remove) && input.remove.length > 0
       if (removes || input.mode === 'replace' || files.some(f => f?.as !== 'data.json')) {
-        return no('과장 세션은 상황판 자료(data.json)만 올립니다. 화면 코드는 시스템팀 시스템 구축 담당이 올립니다.')
+        return ask('과장 세션은 상황판 자료(data.json)만 올립니다. 화면 코드는 시스템팀 시스템 구축 담당이 올립니다.')
       }
     }
   }

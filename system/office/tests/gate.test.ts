@@ -251,3 +251,30 @@ test('두 세션 모두: 설치본을 고치거나 역할을 바꿀 수 없다',
   // 역할을 지정하지 않은 장치(이전 설치본과 시험)는 과장 세션으로 본다
   expect(await allowed(lead, 'Bash', { command: 'bash system/install-mod.sh system' })).toBe(false)
 })
+
+test('허가 창: 역할 분리 차단만 부장 허가로 열 수 있다', async () => {
+  const kind = async (who: Who, tool: string, input: Record<string, unknown>, c: Ctx) => {
+    const r = await judge(who, tool, input, c)
+    return r.allow ? 'allow' : r.askable ? 'ask' : 'deny'
+  }
+  // 역할 분리: 허가 창
+  expect(await kind(lead, 'Write', { file_path: '/r/company/current.json' }, sys())).toBe('ask')
+  expect(await kind(lead, 'Read', { file_path: '/r/company/agents.json' }, sys())).toBe('ask')
+  expect(await kind(other, 'Agent', { subagent_type: 'office:seo-jimin', prompt: 'x' }, sys())).toBe('ask')
+  expect(await kind(lead, 'Edit', { file_path: '/r/system/office/hooks/gate.ts' }, lc())).toBe('ask')
+  expect(await kind(lead, `${A}publish_version`, { slug: SLUG, content: 'x' }, lc())).toBe('ask')
+  // 무조건 막음: 우체통, 메모장, 대화 기록, 각자 기획 단계의 직원 작업 폴더, 설치본, 역할 바꾸기, 직원 쪽 규칙
+  for (const c of [sys('각자 기획'), lc('각자 기획')]) {
+    expect(await kind(lead, `${A}db_list`, { slug: SLUG, collection: 'mailbox' }, c)).toBe('deny')
+    expect(await kind(lead, `${A}db_get`, { slug: SLUG, path: 'memos/m1' }, c)).toBe('deny')
+    expect(await kind(lead, 'Read', { file_path: TR }, c)).toBe('deny')
+    expect(await kind(lead, 'Read', { file_path: '/r/projects/p/work/서지민/01.md' }, c)).toBe('deny')
+    expect(await kind(lead, 'Edit', { file_path: '/root/.claude/dev-mods/x/office/hooks/role.ts' }, c)).toBe('deny')
+    expect(await kind(lead, 'Write', { file_path: '/r/company/mailbox/a.md' }, c)).toBe('deny')
+  }
+  // 시스템 세션의 한도윤 작업 폴더(각자 기획)도 직원 작업 폴더 원칙이라 무조건 막는다
+  expect(await kind(lead, 'Read', { file_path: '/r/projects/p/work/한도윤/01.md' }, sys('각자 기획'))).toBe('deny')
+  expect(await kind(lead, 'Bash', { command: 'bash system/install-mod.sh' }, sys())).toBe('deny')
+  expect(await kind(jimin, 'Read', { file_path: '/r/projects/p/work/정태오/01.md' }, lc())).toBe('deny')
+  expect(await kind(jimin, 'Bash', { command: 'ls' }, lc())).toBe('deny')
+})

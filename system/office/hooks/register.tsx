@@ -45,6 +45,56 @@ async function whoOf($: EngineInterface, agentId: string | undefined): Promise<W
   return m ? { kind: 'staff', name: m.name, rank: m.rank, id: m.id } : { kind: 'staff', name: '\u0000', rank: '\u0000', id: '\u0000' }
 }
 
+// ── 부장 허가(역할 분리 차단에만) ──
+const PERMIT = '이번 한 번 허가'
+const PERMIT_LOG = 'system/허가기록.md'
+
+function kst(): string {
+  return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ')
+}
+
+// 허가 창과 기록에 보일 대상 한 줄
+function targetLine(tool: string, input: Record<string, unknown>): string {
+  const pick = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined)
+  const files = Array.isArray(input.files) ? (input.files as { as?: unknown }[]).map(f => String(f?.as ?? '')).join(', ') : undefined
+  const ops = Array.isArray(input.ops) ? (input.ops as { path?: unknown }[]).map(o => String(o?.path ?? '')).join(', ') : undefined
+  const t =
+    pick(input.file_path) ?? pick(input.notebook_path) ?? pick(input.command) ?? pick(input.subagent_type) ??
+    files ?? ops ?? pick(input.collection) ?? pick(input.path) ?? pick(input.slug) ?? '(대상 없음)'
+  const one = t.replace(/\s+/g, ' ').trim()
+  return one.length > 160 ? `${one.slice(0, 160)}…` : one
+}
+
+async function logPermit($: EngineInterface, r: string, line: string) {
+  const path = `${r}/${PERMIT_LOG}`
+  try {
+    const head = '# 허가 기록\n작성: 차단 장치(자동 기록)\n\n역할 분리로 막히는 호출에 부장 허가 창을 띄운 결과다(부장 지시, 2026-12-06). 장치가 자동으로 남기며 손으로 고치지 않는다.\n\n| 시각(KST) | 세션 | 누가 | 도구 | 대상 | 사유 | 결과 |\n|---|---|---|---|---|---|---|\n'
+    const prev = (await readText($, path)) ?? head
+    await $.fs.write(path, `${prev.endsWith('\n') ? prev : `${prev}\n`}${line}\n`)
+  } catch {
+    $.ui.log('허가 기록을 남기지 못했습니다.')
+  }
+}
+
+// 부장에게 허가 창을 띄운다. [이번 한 번 허가]를 누를 때만 참이다. 닫거나 답이 없으면 거짓
+async function permit($: EngineInterface, r: string, who: Who, tool: string, input: Record<string, unknown>, reason: string): Promise<boolean> {
+  const session = ROLE === 'system' ? '시스템 세션(시스템팀 시스템 구축 담당)' : '과장 세션(스토리기획팀 과장 한도윤)'
+  const by = who.kind === 'lead' ? '메인' : who.kind === 'other' ? `에이전트 ${who.type}` : '직원'
+  const target = targetLine(tool, input)
+  const question = `[허가 요청] ${session} · ${by}\n${reason}\n도구: ${tool}\n대상: ${target}\n채팅에서 보고드린 수정이 맞으면 허가해 주십시오. 허가하시겠습니까?`
+  let answer = ''
+  try {
+    answer = await $.ui.ask(question, { options: [PERMIT, '거부'], header: '허가 요청' })
+  } catch {
+    answer = ''
+  }
+  const ok = answer === PERMIT
+  const cell = (x: string) => x.replace(/\|/g, '\\|').replace(/\n/g, ' ')
+  const result = ok ? '허가' : answer === '' ? '응답 없음(거부)' : '거부'
+  await logPermit($, r, `| ${kst()} | ${ROLE === 'system' ? '시스템 세션' : '과장 세션'} | ${cell(by)} | ${cell(tool)} | ${cell(target)} | ${cell(reason)} | ${result} |`)
+  return ok
+}
+
 async function bump($: EngineInterface) {
   await update($, tick, n => n + 1)
 }
@@ -96,7 +146,13 @@ export const register: Register = on => {
       slug: dash.slug,
       exists: p => $.fs.exists(p),
     })
-    if (!verdict.allow) return { deny: `[접근 차단] ${verdict.reason}` }
+    if (!verdict.allow) {
+      // 역할 분리 차단만 부장 허가 창을 띄운다. 그 밖의 차단은 무조건 막는다
+      if (!verdict.askable) return { deny: `[접근 차단] ${verdict.reason}` }
+      if (!(await permit($, r, who, e.tool, input, verdict.reason))) {
+        return { deny: `[접근 차단] ${verdict.reason} 부장님이 허가하지 않았습니다.` }
+      }
+    }
     const ran = await next(e)
     if (WRITES.has(e.tool)) await bump($)
     return ran
