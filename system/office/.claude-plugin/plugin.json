@@ -1,0 +1,6 @@
+{
+  "name": "office",
+  "version": "0.1.0",
+  "description": "스토리기획팀 상황판(사무실 배치도)과 직원 접근 차단 장치",
+  "types": "./types/index.d.ts"
+}

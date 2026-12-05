@@ -1,0 +1,85 @@
+// 접근 차단 규칙 시험. 작성: 시스템 구축 담당(과장 한도윤)
+import { expect, test } from 'claude-code/testing'
+
+import { judge, type Ctx, type Who } from '../hooks/gate'
+
+const R = '/r'
+const jimin: Who = { kind: 'staff', name: '서지민', rank: '대리' }
+const lead: Who = { kind: 'lead' }
+const other: Who = { kind: 'other', type: 'Explore' }
+
+function ctx(stage: string, existing: string[] = []): Ctx {
+  return { root: R, cwd: R, stage, exists: async p => existing.includes(p) }
+}
+
+async function allowed(who: Who, tool: string, input: Record<string, unknown>, c = ctx('각자 기획')) {
+  return (await judge(who, tool, input, c)).allow
+}
+
+test('직원: 자기 작업 폴더만 읽고 쓴다', async () => {
+  expect(await allowed(jimin, 'Read', { file_path: '/r/projects/p/work/서지민/01.md' })).toBe(true)
+  expect(await allowed(jimin, 'Write', { file_path: 'projects/p/work/서지민/02.md' })).toBe(true)
+  expect(await allowed(jimin, 'Read', { file_path: '/r/projects/p/work/정태오/01.md' })).toBe(false)
+  expect(await allowed(jimin, 'Read', { file_path: '/r/projects/p/work/서지민/../정태오/01.md' })).toBe(false)
+  expect(await allowed(jimin, 'Edit', { file_path: '/r/projects/p/work/정태오/01.md' })).toBe(false)
+})
+
+test('직원: 검색은 경로를 지정해야 하고 밖으로 나갈 수 없다', async () => {
+  expect(await allowed(jimin, 'Grep', { pattern: '세계관' })).toBe(false)
+  expect(await allowed(jimin, 'Grep', { pattern: '세계관', path: '/r' })).toBe(false)
+  expect(await allowed(jimin, 'Grep', { pattern: '세계관', path: '/r/projects/p/work' })).toBe(false)
+  expect(await allowed(jimin, 'Grep', { pattern: '세계관', path: '/r/projects/p/work/서지민' })).toBe(true)
+  expect(await allowed(jimin, 'Glob', { pattern: '../정태오/*', path: '/r/projects/p/work/서지민' })).toBe(false)
+  expect(await allowed(jimin, 'Glob', { pattern: '/r/projects/**', path: '/r/projects/p/work/서지민' })).toBe(false)
+  expect(await allowed(jimin, 'Glob', { pattern: '**/*.md', path: '/r/projects/p/minutes' })).toBe(true)
+})
+
+test('직원: 우체통은 자기 이름의 새 파일 쓰기만', async () => {
+  expect(await allowed(jimin, 'Read', { file_path: '/r/company/mailbox/20261205-1200-서지민.md' })).toBe(false)
+  expect(await allowed(jimin, 'Write', { file_path: '/r/company/mailbox/20261205-1200-서지민.md' })).toBe(true)
+  expect(await allowed(jimin, 'Write', { file_path: '/r/company/mailbox/20261205-1200-정태오.md' })).toBe(false)
+  expect(await allowed(jimin, 'Edit', { file_path: '/r/company/mailbox/20261205-1200-서지민.md' })).toBe(false)
+  const c = ctx('각자 기획', ['/r/company/mailbox/20261205-1200-서지민.md'])
+  expect(await allowed(jimin, 'Write', { file_path: '/r/company/mailbox/20261205-1200-서지민.md' }, c)).toBe(false)
+})
+
+test('직원: 회의록은 자기 발언 파일을 새로 만드는 것만', async () => {
+  const f = '/r/projects/p/minutes/01-아이디어회의/03-대리-서지민.md'
+  expect(await allowed(jimin, 'Write', { file_path: f })).toBe(true)
+  expect(await allowed(jimin, 'Read', { file_path: '/r/projects/p/minutes/01-아이디어회의/02-주임-정태오.md' })).toBe(true)
+  expect(await allowed(jimin, 'Write', { file_path: '/r/projects/p/minutes/01-아이디어회의/04-주임-정태오.md' })).toBe(false)
+  expect(await allowed(jimin, 'Edit', { file_path: f })).toBe(false)
+  expect(await allowed(jimin, 'Write', { file_path: f }, ctx('아이디어 회의', [f]))).toBe(false)
+})
+
+test('직원: 그 밖의 회사 자료와 명령줄은 막힌다', async () => {
+  expect(await allowed(jimin, 'Read', { file_path: '/r/company/stats.json' })).toBe(false)
+  expect(await allowed(jimin, 'Read', { file_path: '/r/company/staff/정태오.md' })).toBe(false)
+  expect(await allowed(jimin, 'Read', { file_path: '/r/company/staff/서지민.md' })).toBe(true)
+  expect(await allowed(jimin, 'Write', { file_path: '/r/company/status/서지민.json' })).toBe(true)
+  expect(await allowed(jimin, 'Write', { file_path: '/r/company/status/정태오.json' })).toBe(false)
+  expect(await allowed(jimin, 'Read', { file_path: '/etc/passwd' })).toBe(false)
+  expect(await allowed(jimin, 'Bash', { command: 'ls' })).toBe(false)
+  expect(await allowed(jimin, 'Agent', { prompt: 'x' })).toBe(false)
+  expect(await allowed(jimin, 'WebSearch', { query: '메이플스토리 스토리 구조' })).toBe(true)
+})
+
+test('팀장: 우체통은 읽을 수 없다', async () => {
+  expect(await allowed(lead, 'Read', { file_path: '/r/company/mailbox/a.md' })).toBe(false)
+  expect(await allowed(lead, 'Bash', { command: 'cat company/mailbox/a.md' })).toBe(false)
+  expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/r' })).toBe(false)
+  expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/r/company' })).toBe(false)
+  expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/' })).toBe(false)
+  expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/r/projects/p/minutes' })).toBe(true)
+  expect(await allowed(lead, 'Read', { file_path: '/r/company/stats.json' })).toBe(true)
+})
+
+test('팀장과 그 밖의 에이전트: 각자 기획 단계에만 직원 작업 폴더가 막힌다', async () => {
+  const f = { file_path: '/r/projects/p/work/서지민/01.md' }
+  expect(await allowed(lead, 'Read', f)).toBe(false)
+  expect(await allowed(lead, 'Read', { file_path: '/r/projects/p/work/한도윤/01.md' })).toBe(true)
+  expect(await allowed(lead, 'Bash', { command: 'cat projects/p/work/서지민/01.md' })).toBe(false)
+  expect(await allowed(other, 'Read', f)).toBe(false)
+  expect(await allowed(lead, 'Read', f, ctx('아이디어 회의'))).toBe(true)
+  expect(await allowed(other, 'Read', { file_path: '/r/company/mailbox/a.md' }, ctx('아이디어 회의'))).toBe(false)
+})
