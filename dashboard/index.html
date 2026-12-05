@@ -45,7 +45,7 @@ html,body{height:100%}body{overflow:hidden}
 .stage canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
 .tag{position:absolute;transform:translate(-50%,-100%);pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:calc(2px*var(--u));transition:none}
 .plate{--b:calc(3px*var(--u)) calc(10px*var(--u));border:solid transparent;border-width:var(--b);background:no-repeat border-box 0 0/100% 100%;margin:0 calc(-2px*var(--u));padding:0;font-size:calc(7px*var(--u));line-height:1;display:flex;align-items:center;justify-content:center;gap:calc(2px*var(--u));height:calc(13px*var(--u));box-sizing:border-box;white-space:nowrap;color:#fff;text-shadow:0 1px 0 #000}
-.plate>*{position:relative;top:calc(var(--ty,.045)*1em)}
+.plate>*{position:relative;top:calc(var(--ty,.045)*1em);left:calc(var(--tx,0)*1em)}
 .bub{background:#fffbea;color:#26201a;border:calc(1.5px*var(--u)) solid #000;padding:calc(1px*var(--u)) calc(5px*var(--u));font-size:calc(9px*var(--u));line-height:calc(13px*var(--u));white-space:nowrap;position:relative;overflow:hidden;text-overflow:ellipsis}
 .bub{overflow:visible}.bub>i{display:block;font-style:normal;overflow:hidden;text-overflow:ellipsis}.bub::after{content:"";position:absolute;left:50%;bottom:calc(-6px*var(--u));margin-left:calc(-3px*var(--u));border:calc(3px*var(--u)) solid transparent;border-top-color:#000}
 .bub.talk{background:var(--gold)}
@@ -237,7 +237,11 @@ Chars.useSheets(SPRITE_IDS,{front:'sprites/front.png',back:'sprites/back.png',le
 function plateTy(){try{const g=document.createElement('canvas').getContext('2d');g.font='100px Galmuri11';
   const m=g.measureText('김서연한도윤정태오박준호이하은최유나윤재민서지민'),fA=m.fontBoundingBoxAscent,fD=m.fontBoundingBoxDescent;
   if(!(fA>0))return;const base=(100-(fA+fD))/2+fA,ink=base-(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2;
-  document.getElementById('app').style.setProperty('--ty',((50-ink)/100).toFixed(3))}catch(e){}}
+  document.getElementById('app').style.setProperty('--ty',((50-ink)/100).toFixed(3));plateTx()}catch(e){}}
+// 가로 가운데 맞춤: 이 글꼴은 글자 오른쪽에 빈칸이 있다(받침 없는 세로획 끝 글자는 더 넓다). 이름마다 실제 글자 폭을 재서 빈칸의 절반만큼 오른쪽으로 민다(--tx)
+function plateTx(){try{const g=document.createElement('canvas').getContext('2d');g.font='100px Galmuri11';
+  ov.querySelectorAll('.plate>span').forEach(e=>{const m=g.measureText(e.textContent);if(!(m.width>0))return;
+    e.style.setProperty('--tx',((m.width-m.actualBoundingBoxRight-m.actualBoundingBoxLeft)/200).toFixed(3))})}catch(e){}}
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{Office.clearCache();plateTy();if(D)place()});
 
 // ── 자리 정하기: 회의 중이면 회의실, 일하는 중이면 자기 책상, 대기면 휴게 공간 ──
@@ -326,7 +330,7 @@ function mapTabs(){
 function buildOverlay(){
   ov.innerHTML=people.map(p=>`<div class="tag" data-t="${esc(p.id)}"><span class="bub" hidden><i></i></span><span class="plate" data-pl="${PLATE[p.id]??0}"><span>${esc(p.name)}</span></span></div><button class="hit" data-id="${esc(p.id)}" aria-label="${esc(p.rank+' '+p.name)} 업무 대화 보기"></button>`).join('');
   ov.querySelectorAll('.hit').forEach(b=>b.onclick=()=>select(b.dataset.id));
-  place();
+  plateTx();place();
 }
 // 이름표 그림: 왼쪽 끝, 가운데, 오른쪽 끝 조각을 화면 픽셀 크기의 그림 한 장으로 미리 그려 붙인다.
 // (CSS border-image로 조각을 따로 그리면 조각 경계가 픽셀 사이에 걸려 옅은 세로줄이 생긴다)
