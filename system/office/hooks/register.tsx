@@ -130,7 +130,7 @@ export const register: Register = on => {
 
     const header = (
       <Box flexDirection="row" flexWrap="wrap">
-        <Text bold>{o.current.project ? `과제: ${o.current.project}` : '진행 중인 과제 없음'}</Text>
+        <Text bold>{o.current.project ? `업무: ${o.current.project}` : '진행 중인 업무 없음'}</Text>
         <Text dimColor>{`  ·  단계: ${o.current.stage}${o.current.meeting ? `  ·  회의: ${o.current.meeting}` : ''}`}</Text>
       </Box>
     )
@@ -210,7 +210,7 @@ function boardView(o: Office, E: any) {
     <Box flexDirection="column">
       <Text bold>작업보드</Text>
       {o.cards.length === 0 && (
-        <Text dimColor>{o.current.project ? '등록된 업무 카드가 없습니다.' : '과제가 시작되면 업무 카드가 여기에 쌓입니다.'}</Text>
+        <Text dimColor>{o.current.project ? '등록된 업무 카드가 없습니다.' : '업무가 시작되면 업무 카드가 여기에 쌓입니다.'}</Text>
       )}
       {o.cards.length > 0 && (
         <Box flexDirection="row">

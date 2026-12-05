@@ -213,7 +213,7 @@ function room(o: Office): string {
   p.push(
     `<rect x="${bx}" y="12" width="${bw}" height="72" fill="#5a5a5a"/>`,
     `<rect x="${bx + 4}" y="16" width="${bw - 8}" height="64" fill="#fbfbf7"/>`,
-    `<text x="${bx + 12}" y="32" font-size="11" fill="#333" ${FONT}>업무 흐름 · ${esc(cut(o.current.project ?? '과제 없음', 14))}</text>`,
+    `<text x="${bx + 12}" y="32" font-size="11" fill="#333" ${FONT}>업무 흐름 · ${esc(cut(o.current.project ?? '진행 중인 업무 없음', 14))}</text>`,
   )
   const cur = STAGES.indexOf(o.current.stage as (typeof STAGES)[number])
   const sw = (bw - 24) / STAGES.length
