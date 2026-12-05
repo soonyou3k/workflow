@@ -229,6 +229,7 @@ write(
 
 # 직원 에이전트 정의
 TEMPLATE = (ROOT / "system/agent-template.md").read_text()
+DASHBOARD = json.loads((ROOT / "company/dashboard.json").read_text()).get("slug", "") if (ROOT / "company/dashboard.json").exists() else ""
 AGENT_DIR = ROOT / "system/office/agents"
 for m in roster:
     if not m["agent"]:
@@ -247,6 +248,7 @@ for m in roster:
         .replace("{{employment}}", m["employment"])
         .replace("{{duty}}", RANK_DUTY[m["rank"]])
         .replace("{{role}}", role)
+        .replace("{{dashboard}}", DASHBOARD)
     )
     path = AGENT_DIR / f"{slug}.md"
     path.parent.mkdir(parents=True, exist_ok=True)

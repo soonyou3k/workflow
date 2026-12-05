@@ -4,7 +4,7 @@ import { expect, test } from 'claude-code/testing'
 import { judge, type Ctx, type Who } from '../hooks/gate'
 
 const R = '/r'
-const jimin: Who = { kind: 'staff', name: '서지민', rank: '대리' }
+const jimin: Who = { kind: 'staff', name: '서지민', rank: '대리', id: 'seo-jimin' }
 const lead: Who = { kind: 'lead' }
 const other: Who = { kind: 'other', type: 'Explore' }
 
@@ -75,6 +75,34 @@ test('팀장: 우체통은 읽을 수 없다', async () => {
   expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/' })).toBe(false)
   expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/r/projects/p/minutes' })).toBe(true)
   expect(await allowed(lead, 'Read', { file_path: '/r/company/stats.json' })).toBe(true)
+})
+
+const SLUG = 'dash-slug'
+const W = 'mcp__claude-artifacts__db_write'
+const one = (path: string, extra: Record<string, unknown> = {}) => ({ slug: SLUG, ops: [{ op: 'set', path, data: { text: 'x' }, ...extra }] })
+
+test('직원: 상황판 저장 공간 우체통은 자기 아이디의 새 글 쓰기만', async () => {
+  const c = { ...ctx('각자 기획'), slug: SLUG }
+  expect(await allowed(jimin, W, one('mailbox/20261205-1830-seo-jimin'), c)).toBe(true)
+  expect(await allowed(jimin, W, one('mailbox/20261205-1830-jeong-taeo'), c)).toBe(false)
+  expect(await allowed(jimin, W, one('mailbox/20261205-1830-seo-jimin', { ifVersion: 3 }), c)).toBe(false)
+  expect(await allowed(jimin, W, { slug: SLUG, ops: [{ op: 'delete', path: 'mailbox/20261205-1830-seo-jimin' }] }, c)).toBe(false)
+  expect(await allowed(jimin, W, { ...one('mailbox/20261205-1830-seo-jimin'), slug: 'other' }, c)).toBe(false)
+  expect(await allowed(jimin, W, one('status/seo-jimin'), c)).toBe(false)
+  expect(await allowed(jimin, 'mcp__claude-artifacts__db_list', { slug: SLUG, collection: 'mailbox' }, c)).toBe(false)
+  expect(await allowed(jimin, 'mcp__claude-artifacts__db_get', { slug: SLUG, path: 'mailbox/20261205-1830-seo-jimin' }, c)).toBe(false)
+  expect(await allowed(jimin, 'ToolSearch', { query: 'select:mcp__claude-artifacts__db_write' }, c)).toBe(true)
+})
+
+test('팀장: 상황판 저장 공간의 우체통은 읽지도 쓰지도 못한다', async () => {
+  expect(await allowed(lead, 'mcp__claude-artifacts__db_list', { slug: SLUG, collection: 'mailbox' })).toBe(false)
+  expect(await allowed(lead, 'mcp__claude-artifacts__db_list', { slug: SLUG, collection: '/mailbox/' })).toBe(false)
+  expect(await allowed(lead, 'mcp__claude-artifacts__db_query', { slug: SLUG, collection: 'mailbox', where: {} })).toBe(false)
+  expect(await allowed(lead, 'mcp__claude-artifacts__db_get', { slug: SLUG, path: 'mailbox/20261205-1830-seo-jimin' })).toBe(false)
+  expect(await allowed(lead, W, one('mailbox/20261205-1830-seo-jimin'))).toBe(false)
+  expect(await allowed(lead, W, { slug: SLUG, ops: [{ op: 'delete', path: 'mailbox/x' }] })).toBe(false)
+  expect(await allowed(lead, 'mcp__claude-artifacts__db_list', { slug: SLUG, collection: 'requests' })).toBe(true)
+  expect(await allowed(other, 'mcp__claude-artifacts__db_get', { slug: SLUG, path: 'mailbox/a' })).toBe(false)
 })
 
 test('팀장과 그 밖의 에이전트: 각자 기획 단계에만 직원 작업 폴더가 막힌다', async () => {

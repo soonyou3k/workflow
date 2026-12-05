@@ -44,7 +44,7 @@ async function whoOf($: EngineInterface, agentId: string | undefined): Promise<W
   const roster = await readJson<{ members: Member[] }>($, `${r}/company/roster.json`, { members: [] })
   const m = roster.members.find(x => x.agent === type)
   // 명단에 없는 직원 에이전트는 아무것도 할 수 없게 한다
-  return m ? { kind: 'staff', name: m.name, rank: m.rank } : { kind: 'staff', name: '\u0000', rank: '\u0000' }
+  return m ? { kind: 'staff', name: m.name, rank: m.rank, id: m.id } : { kind: 'staff', name: '\u0000', rank: '\u0000', id: '\u0000' }
 }
 
 async function bump($: EngineInterface) {
@@ -87,7 +87,7 @@ export const register: Register = on => {
         // 이름 규칙에 맞지 않으면 건너뛴다
       }
     }
-    void $.ui.open({ id: PANE, title: TITLE })
+    // 보는 화면, 버튼, 우체통은 HTML 상황판으로 옮겼다. 패널은 /상황판 으로만 연다.
     return ran
   })
 
@@ -115,11 +115,13 @@ export const register: Register = on => {
     const r = await getRoot($)
     const who = await whoOf($, e.agentId)
     const cur = await readJson<{ stage?: string }>($, `${r}/company/current.json`, {})
+    const dash = await readJson<{ slug?: string }>($, `${r}/company/dashboard.json`, {})
     const cwd = await $.session.cwd()
     const verdict = await judge(who, e.tool, input, {
       root: r,
       cwd,
       stage: cur.stage ?? '대기',
+      slug: dash.slug,
       exists: p => $.fs.exists(p),
     })
     if (!verdict.allow) return { deny: `[접근 차단] ${verdict.reason}` }

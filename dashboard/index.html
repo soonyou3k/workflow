@@ -112,6 +112,29 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
 .x{position:absolute;top:8px;right:10px;background:#0f1328;border:2px solid #000;cursor:pointer;padding:0 6px;min-height:26px}
 .foot{grid-area:foot;color:var(--dim);font-size:11px;text-align:center}
 .err{grid-column:1/-1;background:#4a1620;border:2px solid #000;padding:8px 12px}
+
+/* 명령 줄(버튼)과 우체통 */
+.cmd{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:10px;padding-top:10px;border-top:2px solid #0a0c18;align-items:flex-start}
+.grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.grp>span{font-size:11px;color:var(--gold);margin-right:2px}
+.kb{background:#2a3260;border:2px solid #000;box-shadow:inset 0 -3px 0 #161b38,inset 0 2px 0 #3d4785;padding:4px 9px 6px;font-size:12px;cursor:pointer;min-height:32px;color:var(--ink)}
+.kb:hover:not(:disabled){background:#35408a}.kb:active:not(:disabled){box-shadow:inset 0 2px 0 #161b38;padding:6px 9px 4px}
+.kb:disabled{opacity:.4;cursor:not-allowed}.kb:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.kb.mb{background:#6a2a3a;box-shadow:inset 0 -3px 0 #3a1520,inset 0 2px 0 #8a4050}.kb.mb b{background:var(--gold);color:#000;padding:0 5px;margin-left:4px}
+.tgt{flex-basis:100%;margin:0;font-size:11px;color:var(--dim)}
+.reqs{margin-top:8px;display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--dim)}
+.reqs i{font-style:normal;padding:0 4px;color:#000;margin-left:4px}
+.modal{position:fixed;inset:0;background:#05060dcc;display:grid;place-items:center;padding:16px;z-index:10}
+.modal[hidden]{display:none}
+.dlg{width:min(640px,100%);max-height:86vh;overflow:auto}.dlg>h2{padding-right:60px}
+.dlg textarea{width:100%;min-height:80px;background:#0a0d1c;color:var(--ink);border:2px solid #000;font:16px/1.5 Galmuri11,sans-serif;padding:8px}
+.row{display:flex;gap:6px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap}
+.letter{background:#f4ead2;color:#2b2216;border:2px solid #000;padding:10px 12px;margin-bottom:8px;box-shadow:inset 0 -3px 0 #d8c69c}
+.letter h3{margin:0 0 2px;font-size:13px}.letter p{margin:6px 0;white-space:pre-wrap;font-size:13px}
+.letter small{color:#6a5a40;font-size:11px}.letter .kb{font-size:11px;min-height:28px}
+.letter.new h3::after{content:" 새 글";color:#c0392b}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#fffbea;color:#26201a;border:2px solid #000;padding:8px 14px;z-index:11;max-width:min(560px,92vw);font-size:12px}
+.toast[hidden]{display:none}
 @media(max-width:1100px){.wrap{grid-template-columns:minmax(0,1fr) 300px;grid-template-areas:"hud hud" "scene scene" "party quest" "log info" "foot foot"}
   .party{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}.party h2{grid-column:1/-1}}
 @media(max-width:960px){.quest{order:3;flex-basis:100%}.clock{margin-left:auto}}
@@ -132,11 +155,13 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
   <section class="win scene">
     <div class="stage" id="stage"><canvas id="cv" width="320" height="180" aria-label="사무실 장면"></canvas><div id="ov"></div></div>
     <div class="legend" id="legend"></div>
+    <div class="cmd" id="cmd"></div><div class="reqs" id="reqs" aria-live="polite"></div>
   </section>
   <section class="win questwin"><h2>퀘스트 <small>작업보드</small></h2><div class="tabs" id="qtabs"></div><div class="qlist" id="qlist"></div></section>
   <section class="win log"><h2>기록 <small id="logsub"></small></h2><div class="tabs" id="ltabs"></div><div class="chat" id="chat"></div></section>
   <section class="win info" id="info"></section>
-  <p class="foot">버튼(내부회의, 보고, 인사)과 우체통은 Claude Code 상황판 패널에서 사용합니다. 이 화면은 팀장이 작업 단위마다 자료를 올리면 갱신됩니다.</p>
+  <p class="foot">버튼을 누르면 이 화면의 댓글로 팀장에게 요청이 전달됩니다(처음 한 번은 허용 여부를 묻습니다). 우체통은 부장님만 봅니다. 사무실 화면은 팀장이 작업 단위마다 자료를 올리면 갱신됩니다.</p>
+  <div class="modal" id="modal" hidden><section class="win dlg" id="dlg" role="dialog" aria-modal="true"></section></div><p class="toast" id="toast" hidden></p>
 </main>
 <script>
 {
@@ -395,14 +420,93 @@ function info(){
   const box=el.querySelector('.msgs');box.scrollTop=box.scrollHeight;
 }
 function avg(k){const v=D.members.map(m=>m.stat&&m.stat[k]).filter(x=>typeof x==='number');return v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length):'-'}
-function select(id){sel=sel===id?null:id;party();info();place()}
+function select(id){sel=sel===id?null:id;party();info();place();cmdbar()}
 
-function render(){sync();hud();buildOverlay();party();quests();logs();info()}
+
+// ── 버튼(요청)과 우체통 ──
+const WORK=['내부회의','보고'],HRG=['채용 공고','면접'],HRT=['업무평가','정규직 전환','승진','포상','연봉협상','징계','감봉','해고'];
+const KID={'내부회의':'meeting','보고':'report','채용 공고':'posting','면접':'interview','업무평가':'evaluation','정규직 전환':'conversion','승진':'promotion','포상':'award','연봉협상':'salary','징계':'discipline','감봉':'paycut','해고':'dismissal'};
+let db=null,cm=null,owner=true,mail=[],reqs=[],seen=new Set();
+try{seen=new Set(JSON.parse(localStorage.getItem('office-mail-seen')||'[]'))}catch(e){}
+const kstNow=()=>{const d=new Date(Date.now()+9*3600e3).toISOString();return{text:d.slice(0,10)+' '+d.slice(11,16),id:d.slice(0,10).replace(/-/g,'')+'-'+d.slice(11,19).replace(/:/g,'')}};
+function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>t.hidden=true,6000)}
+function closeModal(){document.getElementById('modal').hidden=true;document.getElementById('dlg').innerHTML=''}
+document.getElementById('modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.getElementById('modal').hidden)closeModal()});
+function cmdbar(){
+  const el=document.getElementById('cmd');if(!el)return;const t=people.find(p=>p.id===sel);
+  const unread=mail.filter(m=>!seen.has(m.id)).length;
+  const b=(k,dis)=>`<button class="kb" data-k="${esc(k)}"${dis?' disabled':''}>${esc(k)}</button>`;
+  el.innerHTML=`<div class="grp"><span>업무</span>${WORK.map(k=>b(k)).join('')}</div>
+    <div class="grp"><span>인사</span>${HRG.map(k=>b(k)).join('')}${HRT.map(k=>b(k,!t)).join('')}</div>
+    <div class="grp"><span>소통</span><button class="kb mb" id="mbtn"${db&&owner?'':' disabled'}>우체통${unread?`<b>${unread}</b>`:''}</button></div>
+    <p class="tgt">${t?`대상: ${esc(t.rank)} ${esc(t.name)} (다른 직원을 누르면 바뀝니다)`:'업무평가부터 해고까지는 직원을 먼저 고른 뒤 누릅니다.'}</p>`;
+  el.querySelectorAll('[data-k]').forEach(x=>x.onclick=()=>askRequest(x.dataset.k,HRT.includes(x.dataset.k)?t:null));
+  el.querySelector('#mbtn').onclick=openMailbox;
+  const rl=document.getElementById('reqs');
+  rl.innerHTML=reqs.length?'<span>최근 요청</span>'+reqs.map(r=>`<span>${esc(String(r.time||'').slice(5))} · ${esc(r.kind)}${r.target?' · '+esc(r.target):''}<i style="background:${r.status==='처리 완료'?'#7bd389':r.status==='전달됨'?'#f2c45c':'#f0a868'}">${esc(r.status||'대기')}</i></span>`).join(''):'';
+}
+function askRequest(kind,t){
+  const dlg=document.getElementById('dlg');
+  dlg.innerHTML=`<h2>[${esc(kind)}] 요청</h2><p>${t?`대상: ${esc(t.rank)} ${esc(t.name)}<br>`:''}팀장(과장 한도윤)에게 요청을 보냅니다. 전할 말이 있으면 적어 주십시오.</p>
+    <label for="memo" style="font-size:12px;color:var(--dim)">메모(선택)</label><textarea id="memo" maxlength="1500"></textarea>
+    <div class="row"><button class="kb" id="cx">취소</button><button class="kb" id="go" style="background:#8a6a1f">보내기</button></div>`;
+  document.getElementById('modal').hidden=false;dlg.querySelector('#memo').focus();
+  dlg.querySelector('#cx').onclick=closeModal;
+  dlg.querySelector('#go').onclick=async e=>{e.currentTarget.disabled=true;await sendRequest(kind,t,dlg.querySelector('#memo').value.trim());closeModal()};
+}
+async function toClaude(text){
+  if(!cm)return'unavailable';
+  try{const can=await cm.canSendToClaude();if(can!=='available')return can;
+    const anchor=await cm.anchorFor(document.getElementById('cmd'));await cm.sendToClaude({anchor,text});return'sent'}
+  catch(e){return e&&e.code||'error'}
+}
+async function sendRequest(kind,t,memo){
+  const now=kstNow(),id=`${now.id}-${KID[kind]||'etc'}`;
+  const text=`[상황판 요청] ${kind}${t?` (대상: ${t.rank} ${t.name})`:''}${memo?`\n메모: ${memo}`:''}\n요청 번호: ${id}`;
+  const r=await toClaude(text);
+  if(db){try{await db.doc('requests/'+id).set({kind,target:t?`${t.rank} ${t.name}`:null,memo:memo||'',time:now.text,status:r==='sent'?'전달됨':'대기',via:r==='sent'?'댓글':'저장'})}catch(e){}}
+  if(r==='sent')toast(`[${kind}] 요청을 팀장에게 보냈습니다. 처리 결과는 댓글 답글로 남습니다.`);
+  else if(r==='consent_required')toast('댓글 보내기를 허용하지 않아 요청을 보내지 못했습니다. 다시 누르고 허용해 주십시오.'+(db?' 요청은 저장해 두었습니다.':''));
+  else toast(db?`팀장 세션이 지금 연결되어 있지 않아 요청을 저장해 두었습니다(${r}). 팀장이 근무를 시작할 때 처리합니다.`:`요청을 보내지 못했습니다(${r}).`);
+}
+function openMailbox(){
+  const dlg=document.getElementById('dlg');
+  const draw=()=>{dlg.innerHTML=`<h2>우체통 <small>부장 전용 · ${mail.length}통</small></h2><button class="x" id="mx">닫기</button>`+
+    (mail.length?mail.map(m=>`<article class="letter${seen.has(m.id)?'':' new'}" data-id="${esc(m.id)}"><h3>${esc(m.title||'제목 없음')}</h3><small>${esc(m.author||'')} · ${esc(m.time||'')}${m.published?` · ${esc(m.published)} 팀에 공개함`:''}</small><p>${esc(m.text||'')}</p>
+      <div class="row"><button class="kb" data-a="pub">팀에 공개</button><button class="kb" data-a="del">삭제</button></div></article>`).join(''):'<p class="empty">우체통이 비어 있습니다.</p>');
+    dlg.querySelector('#mx').onclick=closeModal;
+    dlg.querySelectorAll('.letter').forEach(a=>{const m=mail.find(x=>x.id===a.dataset.id);
+      a.querySelectorAll('[data-a]').forEach(bt=>bt.onclick=()=>{const act=bt.dataset.a,row=bt.parentElement;
+        row.innerHTML=`<span style="margin-right:auto;font-size:12px">${act==='pub'?'이 글을 팀장에게 공개합니다. 팀장이 팀에 알립니다.':'이 글을 우체통에서 지웁니다. 되돌릴 수 없습니다.'}</span><button class="kb" data-n>취소</button><button class="kb" data-y style="background:#8a2a2a">${act==='pub'?'공개':'삭제'}</button>`;
+        row.querySelector('[data-n]').onclick=draw;
+        row.querySelector('[data-y]').onclick=async()=>{
+          if(act==='del'){try{await db.doc('mailbox/'+m.id).delete();toast('삭제했습니다.')}catch(e){toast('삭제하지 못했습니다.')}return}
+          const body=[...String(m.text||'')].slice(0,1200).join('');
+          const r=await toClaude(`[우체통 공개] 부장님이 다음 우체통 글을 팀에 공개했습니다.\n작성: ${m.author||''} (${m.time||''})\n제목: ${m.title||''}\n\n${body}`);
+          if(r==='sent'){try{await db.doc('mailbox/'+m.id).update({published:kstNow().text})}catch(e){}toast('팀장에게 공개했습니다.')}
+          else toast(`공개하지 못했습니다(${r}). 팀장 세션이 연결된 뒤 다시 눌러 주십시오.`);draw()}})})};
+  draw();document.getElementById('modal').hidden=false;
+  mail.forEach(m=>seen.add(m.id));try{localStorage.setItem('office-mail-seen',JSON.stringify([...seen]))}catch(e){}
+  cmdbar();
+}
+async function initCaps(){
+  if(!window.claude||!claude.use)return;
+  try{const u=await claude.use('user');if(u&&u.isOwner){const o=await u.isOwner();owner=o!==false}}catch(e){}
+  try{cm=await claude.use('comments')}catch(e){cm=null}
+  try{db=await claude.use('db')}catch(e){db=null}
+  if(db){
+    if(owner)db.collection('mailbox').onSnapshot(q=>{mail=q.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.id.localeCompare(a.id));cmdbar()},()=>{});
+    db.collection('requests').orderBy('time','desc').limit(5).onSnapshot(q=>{reqs=q.docs.map(d=>d.data());cmdbar()},()=>{});
+  }
+  cmdbar();
+}
+function render(){sync();hud();buildOverlay();party();quests();logs();info();cmdbar()}
 async function load(){
   try{const r=await fetch('data.json',{cache:'no-store'});if(!r.ok)throw new Error(r.status);D=await r.json();render()}
   catch(e){const d=document.createElement('p');d.className='err';d.textContent='상황판 자료(data.json)를 불러오지 못했습니다. 팀장이 자료를 올리면 다시 표시됩니다.';document.getElementById('app').prepend(d)}
 }
-load();requestAnimationFrame(frame);
+load();requestAnimationFrame(frame);initCaps();
 }
 </script>
 </body>

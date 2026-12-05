@@ -3,10 +3,12 @@
 // 직원 에이전트(office:<id>)는 자기 영역만 읽고 쓴다.
 // 메인 세션(팀장)과 그 밖의 에이전트는 우체통을 읽을 수 없고,
 // 각자 기획 단계에서는 직원 작업 폴더를 읽을 수 없다.
+// 우체통은 HTML 상황판(아티팩트)의 저장 공간 mailbox/ 에 있다. 직원은 자기 글을 새로 쓰기만 하고,
+// 팀장과 그 밖의 에이전트는 mailbox/ 를 읽거나 쓸 수 없다.
 
 export type Who =
   | { kind: 'lead' }
-  | { kind: 'staff'; name: string; rank: string }
+  | { kind: 'staff'; name: string; rank: string; id: string }
   | { kind: 'other'; type: string }
 
 export type Verdict = { allow: true } | { allow: false; reason: string }
@@ -16,6 +18,23 @@ export type Ctx = {
   cwd: string
   stage: string // company/current.json 의 stage
   exists: (abs: string) => Promise<boolean>
+  slug?: string // HTML 상황판 아티팩트 slug(company/dashboard.json)
+}
+
+const DB_WRITE = 'mcp__claude-artifacts__db_write'
+const DB_TOOLS = /^mcp__claude-artifacts__db_/
+// 저장 공간 경로가 우체통에 닿는가(우체통 자체, 그 아래, 또는 그 위를 훑는 경우)
+const touchesMailbox = (p: unknown) => {
+  if (typeof p !== 'string') return false
+  const t = p.replace(/^\/+|\/+$/g, '')
+  return t === '' || t === 'mailbox' || t.startsWith('mailbox/')
+}
+function dbPaths(input: Record<string, unknown>): unknown[] {
+  const out: unknown[] = []
+  if ('path' in input) out.push(input.path)
+  if ('collection' in input) out.push(input.collection)
+  if (Array.isArray(input.ops)) for (const o of input.ops) out.push((o as { path?: unknown })?.path)
+  return out
 }
 
 const OK: Verdict = { allow: true }
@@ -79,7 +98,7 @@ function patternEscapes(input: Record<string, unknown>): boolean {
   return pattern.startsWith('/') || pattern.split('/').includes('..') || pattern.startsWith('~')
 }
 
-const STAFF_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'SendMessage', 'SubagentHandback'])
+const STAFF_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'SendMessage', 'SubagentHandback', 'ToolSearch', DB_WRITE])
 
 export async function judge(
   who: Who,
@@ -92,12 +111,13 @@ export async function judge(
 }
 
 async function judgeStaff(
-  who: { name: string; rank: string },
+  who: { name: string; rank: string; id: string },
   tool: string,
   input: Record<string, unknown>,
   ctx: Ctx,
 ): Promise<Verdict> {
   if (!STAFF_TOOLS.has(tool)) return no(`직원은 ${tool} 도구를 쓸 수 없습니다.`)
+  if (tool === DB_WRITE) return judgeStaffMailbox(who, input, ctx)
   const op = opOf(tool)
   if (op === null) return OK // 웹 검색 등 파일을 건드리지 않는 도구
 
@@ -151,6 +171,21 @@ async function judgeStaff(
   return no('허용된 영역 밖에는 쓸 수 없습니다.')
 }
 
+// 직원의 우체통 쓰기: 자기 아이디가 붙은 새 글 하나만
+function judgeStaffMailbox(who: { id: string }, input: Record<string, unknown>, ctx: Ctx): Verdict {
+  if (ctx.slug && input.slug !== ctx.slug) return no('HTML 상황판의 저장 공간에만 쓸 수 있습니다.')
+  const ops = input.ops
+  if (!Array.isArray(ops) || ops.length !== 1) return no('우체통 글은 한 번에 하나만 씁니다.')
+  const op = ops[0] as { op?: unknown; path?: unknown; ifVersion?: unknown }
+  if (op.op !== 'set' || op.ifVersion !== undefined) return no('우체통에는 새 글을 쓰는 것만 할 수 있습니다(고치기, 지우기 불가).')
+  const path = typeof op.path === 'string' ? op.path : ''
+  if (!/^mailbox\/\d{8}-\d{4}-[a-z0-9-]+$/.test(path) || !path.endsWith(`-${who.id}`)) {
+    return no(`우체통 글의 경로는 mailbox/<YYYYMMDD-HHMM>-${who.id} 여야 합니다.`)
+  }
+  if (input.asLevel !== undefined) return no('asLevel은 쓸 수 없습니다.')
+  return OK
+}
+
 async function judgeOthers(
   who: Who,
   tool: string,
@@ -158,6 +193,10 @@ async function judgeOthers(
   ctx: Ctx,
 ): Promise<Verdict> {
   const individual = ctx.stage === '각자 기획'
+
+  if (DB_TOOLS.test(tool) && dbPaths(input).some(touchesMailbox)) {
+    return no('우체통은 부장 전용입니다(상황판 저장 공간의 mailbox/ 차단).')
+  }
 
   if (tool === 'Bash' || tool === 'Monitor') {
     const cmd = String(input.command ?? '')

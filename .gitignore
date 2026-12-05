@@ -1,0 +1,3 @@
+# 우체통은 부장 전용: 파일로 남은 글이 공개 저장소에 올라가지 않게 한다
+company/mailbox/*
+!company/mailbox/.gitkeep
