@@ -204,7 +204,7 @@ dashboard/
   - `db_write`로 `status/<직원 id>`에 `{state, task, updated, at}`를 쓴다. 직원 id는 `data.json`의 `members[].id`다.
   - 업무나 단계, 회의가 바뀌면 `status/team`에 `{project, stage, meeting, at}`를 쓴다(바뀐 항목만 넣어도 된다. `meeting: null`은 회의 종료).
   - 회의 중에는 발언을 요청할 때 `status/team`에 `speaker`(이름, 동시에 여럿이면 이름 목록)를 넣고, 발언이 다 들어오면 지운다(`{"__delete__": true}`). `speaker`는 `meeting`이 지금 회의와 같을 때만 쓰이며 `at`과 상관없이 반영된다.
-  - 발언 파일이 생기면 바로 `minutes/<회의 폴더>-<NN>`에 `{meeting, no(숫자), rank, name, text(발언 파일 원문), at}`를 쓴다. 화면은 지금 회의의 회의록 뒤에 붙여 바로 보여 주고, 게시본에 같은 번호가 있으면 게시본을 쓴다.
+  - 발언 파일이 생기면 바로 `minutes/<요청 번호 또는 영문 회의 이름>-<NN>`(문서 경로에는 영문, 숫자, `_ - . ~ : @ +`만 쓸 수 있다. 예: `minutes/20261205-233731-meeting-08`)에 `{meeting, no(숫자), rank, name, text(발언 파일 원문), at}`를 쓴다. 화면은 지금 회의의 회의록 뒤에 붙여 바로 보여 주고, 게시본에 같은 번호가 있으면 게시본을 쓴다.
   - `at`은 `YYYY-MM-DD HH:MM:SS`. 화면은 `at`이 `data.json`의 `generated`보다 늦지 않은 문서만 쓴다. 그래서 파일 기록과 게시를 마친 뒤에는 게시본이 기준이 되고, 저장 공간의 옛 문서는 저절로 무시된다.
   - 저장 공간에 적은 뒤에도 파일(`company/status/`, `current.json`) 기록과 갱신 방법 1~2번 게시는 그대로 한다. 저장 공간은 화면을 먼저 움직이는 용도일 뿐이고, 기록은 파일이 기준이다.
 - 저장 공간에 적지 않은 변화는 팀장이 게시한 시점에 화면에 나타난다. 직원이 파일을 쓰는 즉시 바뀌지는 않는다.
