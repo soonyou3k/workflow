@@ -29,7 +29,6 @@ const FILES: Record<string, string> = {
   }),
   'company/staff/서지민.md': '# 인사 파일: 대리 서지민',
   'company/stat-log.md': '| a | 서지민 | 열정 | 70 → 72 | 3안 진입 | x |',
-  'company/mailbox/20261205-1200-서지민.md': '# 불만\n업무가 몰렸습니다.',
 }
 
 const PANE = {
@@ -67,14 +66,17 @@ function engine(on: any, sent: string[], written: string[]) {
 }
 
 for (const surface of ['desktop', 'terminal'] as const) {
-  test(`배치도와 버튼이 그려진다 (${surface})`, async ($, on) => {
+  test(`배치도가 그려지고 버튼은 없다 (${surface})`, async ($, on) => {
     const sent: string[] = []
     const written: string[] = []
     engine(on, sent, written)
     const ui = await $.ui.mount({ ...PANE, surface })
 
     expect(await ui.find({ type: 'Text', text: /단계: 각자 기획/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Button', key: 'w-내부회의' })).toBeTruthy()
+    // 버튼과 우체통은 HTML 상황판에만 있다
+    expect(await ui.find({ type: 'Button', key: 'w-내부회의' })).toBeFalsy()
+    expect(await ui.find({ type: 'Button', key: 'mailbox' })).toBeFalsy()
+    expect(await ui.find({ type: 'Text', text: /버튼과 우체통은 HTML 상황판에 있습니다/ })).toBeTruthy()
     // 작업보드 카드와 한 일 기록
     expect(await ui.find({ type: 'Text', text: /^서지민 예시안$/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /진행 중 1/ })).toBeTruthy()
@@ -83,28 +85,14 @@ for (const surface of ['desktop', 'terminal'] as const) {
       expect(await ui.find({ type: 'Svg' })).toBeTruthy()
     }
 
-    // [내부회의]: 요청 파일을 남기고 팀장에게 전달
-    await ui.press({ key: 'w-내부회의' })
-    expect(written.some(p => p.includes('/company/requests/') && p.includes('내부회의'))).toBe(true)
-    expect(sent.some(t => t.startsWith('[상황판 요청] 내부회의'))).toBe(true)
-
-    // 직원 대상 버튼은 직원을 고르기 전에는 전달하지 않는다
-    const before = sent.length
-    await ui.press({ key: 't-포상' })
-    expect(sent.length).toBe(before)
-
-    // 직원을 고르면 프로필 카드, 그 뒤 포상 버튼은 대상과 함께 전달
+    // 직원을 고르면 프로필 카드
     await ui.press({ key: 'seat-seo-jimin' })
     expect(await ui.find({ type: 'Text', text: /열정 72/ })).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'open-staff' })).toBeTruthy()
-    await ui.press({ key: 't-포상' })
-    expect(sent.some(t => t.includes('포상 (대상: 대리 서지민)'))).toBe(true)
 
-    // 우체통은 부장 화면에만: 열어도 팀장에게 아무것도 가지 않는다
-    const n = sent.length
-    await ui.press({ key: 'mailbox' })
-    expect(await ui.find({ type: 'Text', text: /우체통 \(부장 전용\)/ })).toBeTruthy()
-    expect(sent.length).toBe(n)
+    // 패널은 보기 전용: 무엇을 눌러도 팀장에게 요청이 가거나 파일이 생기지 않는다
+    expect(sent.length).toBe(0)
+    expect(written.length).toBe(0)
     await ui.unmount()
   })
 }

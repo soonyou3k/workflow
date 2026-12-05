@@ -1,0 +1,207 @@
+// 스토리기획팀 상황판 장면(맵 한 장 768×432). 작성: 시스템 구축 담당(과장 한도윤)
+// 맵 세 개: 회의실 ← 사무실 → 휴게 공간. 맵 사이는 포탈로 오간다.
+// 맵마다 바탕 그림 한 장(maps/<맵>.webp, 1536×864)을 깔고, 사람보다 앞에 오는 집기(책상, 의자 등받이, 탁자)는
+// 같은 그림에서 오려 낸 조각(maps/<맵>-fg.png, 위치는 maps/pieces.js)을 앞뒤 순서에 맞춰 덧그린다. 조각은 system/maps.py가 만든다.
+// 아래 자리와 길의 좌표는 원본 그림(1672×941) 기준으로 적고, 불러올 때 장면 단위로 바꾼다.
+// Office.render(g, map, st, people, t): 바탕, 조각, 사람을 앞뒤 순서대로 그리고 이름표 자리를 돌려준다.
+(function () {
+  const W = 768, H = 432, K = W / 1672;
+  const I = v => Math.round(v * K * 10) / 10;
+
+  // ── 그리기 도구 ──
+  let g = null;
+  const R = (x, y, w, h, c) => { if (!c || w <= 0 || h <= 0) return; g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)) };
+  const px = (x, y, c) => R(x, y, 1, 1, c);
+  function ellipse(cx, cy, rx, ry, c) {
+    g.fillStyle = c;
+    for (let y = -ry; y <= ry; y++) { const w = Math.round(rx * Math.sqrt(Math.max(0, 1 - (y / (ry + .5)) ** 2))); g.fillRect(Math.round(cx - w), Math.round(cy + y), w * 2, 1) }
+  }
+  const shadow = (cx, cy, rx, ry, a = .22) => ellipse(cx, cy, rx, ry, `rgba(20,12,30,${a})`);
+  function text(s, x, y, c, size = 8, align = 'center') {
+    g.font = `${size}px Galmuri9, Galmuri11, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif`; g.textAlign = align; g.textBaseline = 'top';
+    g.fillStyle = c; g.fillText(s, x, y);
+  }
+  // 포탈 안내판. sy는 판의 위끝
+  function portalSign(x, sy, label, dir) {
+    const w = Math.max(48, label.length * 9 + 22), sx = x - w / 2;
+    R(x - 1, sy + 12, 2, 10, '#6a4a2e');
+    R(sx - 1, sy - 1, w + 2, 14, '#3a3048'); R(sx, sy, w, 12, '#fdf6e6'); R(sx, sy, w, 1, '#ffffff');
+    text(dir === 'left' ? `◀ ${label}` : `${label} ▶`, x, sy + 2, '#3a3048', 8);
+  }
+  // 윗몸만 그린다(앉은 자리). 그림 파일 캐릭터는 두 배 크기라 원본에서 두 배로 잘라 온다
+  function upper(id, x, top, rows, o) { const sp = Chars.sprite(id, o), k = sp.width / 40; g.drawImage(sp, 0, 0, 40 * k, rows * k, Math.round(x - 20), Math.round(top), 40, rows) }
+  function cupAt(x, y) { R(x, y, 5, 6, '#3a3048'); R(x + 1, y + 1, 3, 4, '#ffffff'); R(x + 1, y + 1, 3, 1, '#6a3a1a'); px(x + 2, y - 2, 'rgba(255,255,255,.7)'); px(x + 3, y - 4, 'rgba(255,255,255,.5)') }
+
+  // ── 그림 ──
+  const MAPS = { meet: { name: '회의실' }, office: { name: '사무실' }, lounge: { name: '휴게 공간' } };
+  const ART = {};
+  for (const m of Object.keys(MAPS)) {
+    const pieces = (window.MAP_PIECES || {})[m] || [], a = ART[m] = { bg: new Image(), fg: pieces.length ? new Image() : null, pieces, ready: false };
+    let left = a.fg ? 2 : 1;
+    const done = () => { if (--left === 0) { a.ready = true; BG.clear() } };
+    a.bg.onload = done; a.bg.src = `maps/${m}.webp`;
+    if (a.fg) { a.fg.onload = done; a.fg.src = `maps/${m}-fg.png` }
+  }
+
+  // ── 자리 ──
+  // 앉는 자리: x, 그림 위끝 top, 잘라 낼 아랫선 cut, 앞뒤 기준선 z, 걸어 들어와 멈추는 곳 stop, 보는 쪽 o(front, back, left, right)
+  // 선 자리: stand, x, y(발 위치)
+  // path: 맵의 큰 길에서 그 자리까지 걷는 길(첫 점은 큰 길 위)
+  function spot(s) {
+    const o = { ...s, x: I(s.x), map: s.map };
+    if (s.stand) { o.y = I(s.y); o.z = I(s.y); o.Y = o.y }
+    else { o.top = I(s.top); o.rows = I(s.cut) - I(s.top); o.z = I(s.z); o.Y = I(s.stop); if (s.tag) o.tag = I(s.tag) }
+    o.path = [...s.path, [s.x, s.stand ? s.y : s.stop]].map(([x, y]) => ({ x: I(x), y: I(y) }));
+    return o;
+  }
+  // 사무실: 위쪽 큰 길 y400, 섬 아래 길 y730, 세로 통로 x685·x1170, 팀장 자리 뒤 y372
+  const OFF_TOP = 400, OFF_LOW = 730, OFF_COR = [685, 1170];
+  const offFront = x => ({ x, top: 402, cut: 489, z: 470, stop: 455, o: 'front', path: [[x, OFF_TOP]] });
+  const offBack = x => { const c = OFF_COR.reduce((a, b) => Math.abs(b - x) < Math.abs(a - x) ? b : a); return { x, top: 539, cut: 643.5, z: 704, stop: 708, tag: 691.5, o: 'back', path: [[c, OFF_TOP], [c, OFF_LOW], [x, OFF_LOW]] } };
+  const SEATS = {
+    r1: offFront(332), r2: offFront(508), r4: offFront(863), s1: offFront(1018),
+    r5: offBack(335), r3: offBack(519), i1: offBack(873), i2: offBack(1043),
+    lead: { x: 1388, top: 356, cut: 443, z: 440, stop: 430, o: 'front', path: [[1170, OFF_TOP], [1170, 372], [1388, 372]] },
+  };
+  for (const [k, s] of Object.entries(SEATS)) SEATS[k] = spot({ ...s, map: 'office' });
+  // 자리별 모니터(일하는 사람의 상태 색으로 켠다)
+  const MONS = {
+    r1: [315, 469, 384, 516], r2: [439, 469, 499, 516], r4: [851, 470, 904, 516], s1: [965, 470, 1016, 516],
+    r5: [314, 541, 385, 588], r3: [451, 541, 511, 588], i1: [849, 541, 903, 588], i2: [971, 541, 1041, 588], lead: [1402, 422, 1490, 478],
+  };
+  for (const k in MONS) MONS[k] = MONS[k].map(I);
+  const MON_Z = { lead: I(560) + .1 }, MON_Z0 = I(600) + .1;
+
+  // 회의실: 큰 길 y410, 왼쪽 통로 x390, 오른쪽 통로 x1290, 탁자 앞 길 y825. 0번(가운데 안쪽)은 팀장 자리
+  const MT = 410, ML = 390, MR = 1290, MB = 825;
+  const far = x => ({ x, top: 429, cut: 533, z: 470, stop: 455, o: 'front', path: [[x, MT]] });
+  const near = (x, c) => ({ x, top: 595, cut: 699, z: 790, stop: 812, tag: 746, o: 'back', path: [[c, MT], [c, MB], [x, MB]] });
+  const MEET = [
+    far(837), far(649), far(1027),
+    { x: 495, top: 540, cut: 632, z: 600, stop: 640, o: 'right', path: [[ML, MT], [ML, 640]] },
+    { x: 1182, top: 540, cut: 632, z: 600, stop: 640, o: 'left', path: [[MR, MT], [MR, 640]] },
+    near(645, ML), near(837, ML), near(1032, MR),
+  ].map(s => spot({ ...s, map: 'meet' }));
+  const PRESENT = spot({ map: 'meet', stand: 1, x: 600, y: 440, path: [[600, MT]] });
+  // 회의실 큰 화면(진행 단계와 회의록)
+  const SCREEN = [650, 108, 1028, 300].map(I);
+
+  // 휴게 공간: 큰 길 y405, 세로 통로 x500(왼쪽)·x1300(오른쪽), 깔개 앞 길 y740, 바 의자 앞 길 y680
+  const LT = 405;
+  const sofa = x => ({ x, top: 452, cut: 556, z: 600, stop: 618, o: 'front', path: [[500, LT], [500, 740], [735, 740], [735, 618]] });
+  const stool = x => ({ x, top: 415, cut: 519, z: 545, stop: 640, tag: 600, o: 'back', path: [[500, LT], [500, 680], [x, 680]] });
+  const REST = [
+    sofa(784), sofa(892), sofa(998), stool(177), stool(280),
+    { stand: 1, cup: 1, x: 575, y: 412, path: [[575, LT]] },
+    { x: 645, top: 544, cut: 636, z: 660, stop: 740, o: 'right', path: [[500, LT], [500, 740]] },
+    { x: 1140, top: 544, cut: 636, z: 660, stop: 740, o: 'left', path: [[1300, LT], [1300, 740]] },
+    { stand: 1, x: 1220, y: 410, path: [[1220, LT]] },
+    { stand: 1, cup: 1, x: 488, y: 414, path: [[500, LT]] },
+    stool(382),
+  ].map(s => spot({ ...s, map: 'lounge' }));
+
+  // ── 포탈 ──
+  const PORTALS = {
+    office: [{ to: 'meet', x: 105, y: 868, path: [[90, OFF_TOP], [90, 868]] }, { to: 'lounge', x: 1570, y: 868, path: [[1170, OFF_TOP], [1170, OFF_LOW], [1480, OFF_LOW], [1480, 868]] }],
+    meet: [{ to: 'office', x: 1575, y: 868, path: [[1400, MT], [1400, 868]] }],
+    lounge: [{ to: 'office', x: 105, y: 866, path: [[500, LT], [500, 770], [105, 770]] }],
+  };
+  for (const list of Object.values(PORTALS)) for (const q of list) { q.path = [...q.path, [q.x, q.y]].map(([x, y]) => ({ x: I(x), y: I(y) })); q.x = I(q.x); q.y = I(q.y) }
+  // 벽 명판 글자 자리(가운데 x, 글자 위끝 y)
+  const PLAQUE = { office: ['스토리기획팀', 697, 52], meet: ['회의실', 837, 47], lounge: ['휴게 공간', 890, 56] };
+
+  // ── 바탕(바뀔 때만 다시 그려 둔다) ──
+  const BG = new Map();
+  function bg(ctx, map, st) {
+    const key = [map, ctx.canvas.width, st.stage, st.meeting, st.lines, ART[map].ready].join('|');
+    let cv = BG.get(key);
+    if (!cv) {
+      if (BG.size > 8) BG.clear();
+      cv = document.createElement('canvas'); cv.width = ctx.canvas.width; cv.height = ctx.canvas.height;
+      const gg = cv.getContext('2d'); gg.setTransform(ctx.getTransform()); gg.imageSmoothingEnabled = false;
+      const keep = g; g = gg; drawBg(map, st); g = keep;
+      BG.set(key, cv);
+    }
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(cv, 0, 0); ctx.restore();
+  }
+  function drawBg(map, st) {
+    const a = ART[map];
+    if (a.ready) g.drawImage(a.bg, 0, 0, W, H); else R(0, 0, W, H, '#cf9f6e');
+    const [s, x, y] = PLAQUE[map]; text(s, I(x), I(y), '#3a2a10', 8);
+    if (map === 'meet') screen(st);
+  }
+  // 회의실 화면: 위에 진행 단계, 아래에 회의록 줄(회의 중일 때)
+  function screen(st) {
+    const [x0, y0, x1, y1] = SCREEN, w = x1 - x0;
+    R(x0, y0, w, y1 - y0, st.meeting ? '#1d3766' : '#232a40');
+    const S = st.stages || [], si = S.indexOf(st.stage), step = (w - 16) / Math.max(1, S.length);
+    for (let i = 0; i < S.length; i++) {
+      const bx = x0 + 8 + i * step, by = y0 + 8, col = i < si ? '#7bd389' : i === si ? '#f2c45c' : '#4a5270';
+      R(bx, by, step - 6, 10, col); R(bx, by, step - 6, 2, 'rgba(255,255,255,.35)');
+      if (i < S.length - 1) R(bx + step - 6, by + 4, 6, 2, '#6a7398');
+    }
+    text(st.meeting || st.stage || '', x0 + w / 2, y0 + 24, '#f2c45c', 8);
+    const n = st.meeting ? Math.min(st.lines ?? 5, 9) : 0;
+    for (let k = 0; k < n; k++) R(x0 + 10, y0 + 40 + k * 5, 60 + ((k * 53) % 90), 2, k === n - 1 ? '#ffffff' : '#9fc0ff');
+    if (!st.meeting) { R(x0 + 10, y0 + 42, 70, 2, '#5a6488'); R(x0 + 10, y0 + 48, 110, 2, '#4a5270') }
+  }
+  // 켜진 모니터: 일하는 사람의 상태 색으로 화면을 밝힌다
+  function screenOn(m, c, t) {
+    const [x0, y0, x1, y1] = m, h = (y1 - y0) * .68;
+    g.globalAlpha = .55; R(x0 + 2, y0 + 2, x1 - x0 - 4, h - 2, c || '#7ab0f0'); g.globalAlpha = 1;
+    R(x0 + 4, y0 + 4 + (t % 3), (x1 - x0) * .45, 1, 'rgba(255,255,255,.75)');
+    R(x0 + 4, y0 + h * .55, (x1 - x0) * .6, 1, 'rgba(255,255,255,.45)');
+  }
+
+  // ── 전체 장면 ──
+  // st: { phase, stage, stages, meeting, lines }
+  // people: [{ id, map, seat?: 'r1'…'lead', meet?: 0…7, present?: true, rest?: 0…10, x?, y?, step?, back?, dir?, talk?, blink?, state, color }]
+  function render(ctx, map, st = {}, people = [], t = 0) {
+    g = ctx; g.imageSmoothingEnabled = false;
+    st = { stage: '대기', ...st };
+    const items = [], tags = [];
+    const add = (y, f) => items.push({ y, f });
+    const here = people.filter(p => (p.map || placeMap(p)) === map);
+    const look = p => ({ talk: p.talk, blink: p.blink });
+    const a = ART[map];
+    bg(ctx, map, st);
+    if (a.ready && a.fg) for (const P of a.pieces) add(P.z, () => g.drawImage(a.fg, P.sx, 0, P.w, P.h, P.x / 2, P.y / 2, P.w / 2, P.h / 2));
+    // 포탈: 그림 속 포탈에 반짝임과 안내판을 덧그린다
+    for (const q of PORTALS[map]) add(q.y, () => {
+      const ph = t % 8;
+      for (let k = 0; k < 10; k++) { const an = k / 10 * Math.PI * 2 + ph * .6; px(q.x + Math.cos(an) * 10, q.y - 18 + Math.sin(an) * 22, '#ffffff') }
+      portalSign(q.x, q.y - 66, MAPS[q.to].name, q.x < W / 2 ? 'left' : 'right');
+    });
+    const sit = (p, s) => {
+      if (s.stand) { add(s.z, () => { Chars.draw(g, p.id, s.x, s.y, look(p)); if (s.cup) cupAt(s.x + 8, s.y - 15) }); tags.push({ id: p.id, x: s.x, y: s.y - 52 }); return }
+      const o = s.o === 'back' ? { back: true } : s.o === 'front' ? look(p) : { dir: s.o };
+      add(s.z, () => upper(p.id, s.x, s.top, s.rows, o));
+      tags.push(s.o === 'back' ? { id: p.id, x: s.x, y: s.tag, below: 1, hy: s.top + 2 } : { id: p.id, x: s.x, y: s.top + 2 });
+    };
+    for (const p of here) {
+      if (map === 'office' && SEATS[p.seat]) {
+        sit(p, SEATS[p.seat]);
+        if (p.state && p.state !== '대기' && MONS[p.seat]) add(MON_Z[p.seat] || MON_Z0, () => screenOn(MONS[p.seat], p.color, t));
+      }
+      if (map === 'meet' && MEET[p.meet]) sit(p, MEET[p.meet]);
+      if (map === 'meet' && p.present) sit(p, PRESENT);
+      if (map === 'lounge' && REST[p.rest]) sit(p, REST[p.rest]);
+    }
+    // 걷는 사람
+    for (const p of here) if (p.x !== undefined && p.seat === undefined && p.meet === undefined && p.rest === undefined && !p.present) {
+      add(p.y, () => { shadow(p.x, p.y, 9, 3, .25); Chars.draw(g, p.id, p.x, p.y, { step: p.step, back: p.back, dir: p.dir, bob: p.bob, ...look(p) }) });
+      tags.push({ id: p.id, x: p.x, y: p.y - 52 });
+    }
+    items.sort((a, b) => a.y - b.y).forEach(i => i.f());
+    for (const tg of tags) { tg.hy ??= tg.y; tg.map = map }
+    return tags;
+  }
+  function placeMap(p) {
+    if (p.seat !== undefined) return 'office';
+    if (p.meet !== undefined || p.present) return 'meet';
+    if (p.rest !== undefined) return 'lounge';
+    return 'office';
+  }
+
+  window.Office = { W, H, MAPS, PORTALS, SEATS, MEET, PRESENT, REST, render, placeMap, clearCache: () => BG.clear() };
+})();

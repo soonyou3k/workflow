@@ -34,13 +34,11 @@ test('직원: 검색은 경로를 지정해야 하고 밖으로 나갈 수 없�
   expect(await allowed(jimin, 'Glob', { pattern: '**/*.md', path: '/r/projects/p/minutes' })).toBe(true)
 })
 
-test('직원: 우체통은 자기 이름의 새 파일 쓰기만', async () => {
+test('직원: 우체통은 파일로 읽지도 쓰지도 못한다', async () => {
   expect(await allowed(jimin, 'Read', { file_path: '/r/company/mailbox/20261205-1200-서지민.md' })).toBe(false)
-  expect(await allowed(jimin, 'Write', { file_path: '/r/company/mailbox/20261205-1200-서지민.md' })).toBe(true)
+  expect(await allowed(jimin, 'Write', { file_path: '/r/company/mailbox/20261205-1200-서지민.md' })).toBe(false)
   expect(await allowed(jimin, 'Write', { file_path: '/r/company/mailbox/20261205-1200-정태오.md' })).toBe(false)
   expect(await allowed(jimin, 'Edit', { file_path: '/r/company/mailbox/20261205-1200-서지민.md' })).toBe(false)
-  const c = ctx('각자 기획', ['/r/company/mailbox/20261205-1200-서지민.md'])
-  expect(await allowed(jimin, 'Write', { file_path: '/r/company/mailbox/20261205-1200-서지민.md' }, c)).toBe(false)
 })
 
 test('직원: 회의록은 자기 발언 파일을 새로 만드는 것만', async () => {
@@ -63,6 +61,7 @@ test('직원: 그 밖의 회사 자료와 명령줄은 막힌다', async () => {
   expect(await allowed(jimin, 'Agent', { prompt: 'x' })).toBe(false)
   expect(await allowed(jimin, 'WebSearch', { query: '메이플스토리 스토리 구조' })).toBe(true)
   expect(await allowed(jimin, 'SubagentHandback', { message: '보고' })).toBe(true)
+  expect(await allowed(jimin, 'SendMessage', { to: 'jeong-taeo', message: 'x' })).toBe(false)
 })
 
 test('팀장: 우체통은 읽을 수 없다', async () => {
@@ -113,4 +112,31 @@ test('팀장과 그 밖의 에이전트: 각자 기획 단계에만 직원 작�
   expect(await allowed(other, 'Read', f)).toBe(false)
   expect(await allowed(lead, 'Read', f, ctx('아이디어 회의'))).toBe(true)
   expect(await allowed(other, 'Read', { file_path: '/r/company/mailbox/a.md' }, ctx('아이디어 회의'))).toBe(false)
+})
+
+const TR = '/root/.claude/projects/-r/sid/subagents/agent-a1.jsonl'
+const TASK = '/tmp/claude-0/-r/sid/tasks/a1.output'
+
+test('팀장과 그 밖의 에이전트: 에이전트 대화 기록은 단계와 상관없이 볼 수 없다', async () => {
+  for (const c of [ctx('각자 기획'), ctx('아이디어 회의')]) {
+    for (const who of [lead, other]) {
+      expect(await allowed(who, 'Read', { file_path: TR }, c)).toBe(false)
+      expect(await allowed(who, 'Read', { file_path: '/root/.claude/projects/-r/sid.jsonl' }, c)).toBe(false)
+      expect(await allowed(who, 'Read', { file_path: TASK }, c)).toBe(false)
+      expect(await allowed(who, 'Grep', { pattern: 'mailbox', path: '/root/.claude' }, c)).toBe(false)
+      expect(await allowed(who, 'Grep', { pattern: 'x', path: '/root' }, c)).toBe(false)
+      expect(await allowed(who, 'Grep', { pattern: 'x', path: '/tmp/claude-0/-r' }, c)).toBe(false)
+      expect(await allowed(who, 'Glob', { pattern: '/root/.claude/projects/**/*.jsonl', path: '/r/projects/p/minutes' }, c)).toBe(false)
+      expect(await allowed(who, 'Grep', { pattern: 'x', path: '/r/projects/p/minutes', glob: '**/*.jsonl' }, c)).toBe(false)
+      expect(await allowed(who, 'Bash', { command: `cat ${TR}` }, c)).toBe(false)
+      expect(await allowed(who, 'Bash', { command: 'cd ~/.claude && cat projects/-r/sid.jsonl' }, c)).toBe(false)
+      expect(await allowed(who, 'Bash', { command: `tail ${TASK}` }, c)).toBe(false)
+    }
+  }
+  // 시스템 관리와 저장소 밖의 다른 곳은 그대로 쓸 수 있다
+  expect(await allowed(lead, 'Bash', { command: 'bash system/install-mod.sh' })).toBe(true)
+  expect(await allowed(lead, 'Bash', { command: 'python3 system/snapshot.py && git add -A && git commit -m x' })).toBe(true)
+  expect(await allowed(lead, 'Bash', { command: 'claude plugin test system/office' })).toBe(true)
+  expect(await allowed(lead, 'Read', { file_path: '/tmp/claude-0/s/1/scratchpad/a.md' })).toBe(true)
+  expect(await allowed(lead, 'Read', { file_path: '/root/.claude/dev-mods/x/office/hooks/gate.ts' })).toBe(true)
 })
