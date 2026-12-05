@@ -44,8 +44,8 @@ button{font:inherit;color:inherit}
 .stage{position:relative;aspect-ratio:16/9;background:#000;box-shadow:0 0 0 2px #000}
 .stage canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
 .tag{position:absolute;transform:translate(-50%,-100%);pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:2px;transition:none}
-.plate{background:#0b0e1cdd;border:1px solid #000;padding:0 5px;font-size:11px;line-height:16px;white-space:nowrap;color:#fff}
-.plate em{font-style:normal;color:var(--gold);margin-right:3px}
+.plate{border:solid transparent;border-width:3px 10px;border-image:var(--pl) 8 26 fill/3px 10px stretch;margin:0 -2px;padding:0;font-size:7px;line-height:1;display:flex;align-items:center;justify-content:center;gap:2px;height:13px;box-sizing:border-box;white-space:nowrap;color:#fff;text-shadow:0 1px 0 #000}
+.plate em{font-style:normal;color:var(--gold)}.plate>*{position:relative;top:1px}
 .bub{background:#fffbea;color:#26201a;border:2px solid #000;padding:1px 5px;font-size:10px;line-height:14px;white-space:nowrap;position:relative;max-width:104px;overflow:hidden;text-overflow:ellipsis}
 .bub{overflow:visible}.bub>i{display:block;font-style:normal;overflow:hidden;text-overflow:ellipsis}.bub::after{content:"";position:absolute;left:50%;bottom:-6px;margin-left:-3px;border:3px solid transparent;border-top-color:#000}
 .bub.talk{background:var(--gold)}
@@ -53,7 +53,7 @@ button{font:inherit;color:inherit}
 .tag[hidden],.hit[hidden]{display:none}
 .tag.below{transform:translate(-50%,0);flex-direction:column-reverse}.tag.below .bub::after{bottom:auto;top:-6px;border-top-color:transparent;border-bottom-color:#000}
 .bub{max-width:76px}.tag.sel{z-index:2}
-.tag.sel .plate{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold);color:var(--gold)}
+.tag.sel .plate{filter:drop-shadow(0 0 1px var(--gold)) drop-shadow(0 0 1px var(--gold));color:var(--gold)}
 .maptabs{display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap}
 .maptabs button{background:#0f1328;border:2px solid #000;padding:3px 10px;font-size:12px;cursor:pointer;min-height:30px}
 .maptabs button b{font-weight:400;color:var(--dim);margin-left:2px}
@@ -148,8 +148,8 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
   .party{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}.party h2{grid-column:1/-1}}
 @media(max-width:960px){.quest{order:3;flex-basis:100%}.clock{margin-left:auto}}
 @media(max-width:720px){.wrap{grid-template-columns:minmax(0,1fr);grid-template-areas:"hud" "scene" "party" "quest" "info" "log" "foot"}
-  .tag .bub{display:none}.plate{font-size:10px;padding:0 3px}.quest{min-width:0;width:100%}.node{font-size:10px}}
-@media(max-width:480px){.node{font-size:0;gap:0}.node.now{font-size:10px}.plate em{display:none}.plate{font-size:9px;line-height:13px;padding:0 2px}}
+  .tag .bub{display:none}.plate{font-size:7px}.quest{min-width:0;width:100%}.node{font-size:10px}}
+@media(max-width:480px){.node{font-size:0;gap:0}.node.now{font-size:10px}.plate em{display:none}.plate{font-size:7px}}
 @media(prefers-reduced-motion:reduce){.node.now i,.dots i{animation:none}}
 </style>
 </head>
@@ -196,6 +196,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const cut=(s,n)=>{const a=[...String(s||'')];return a.length>n?a.slice(0,n-1).join('')+'…':a.join('')};
 const relColor=v=>v>=70?'#7bd389':v>=55?'#c6e07a':v>=45?'#e8e3c8':v>=30?'#f0a868':'#ef6b5b';
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const PLATE={'han-doyun':6,'seo-jimin':4,'jeong-taeo':1,'park-junho':5,'lee-haeun':3,'choi-yuna':2,'kim-seoyeon':0,'yoon-jaemin':7};
 let D=null,sel=null,qtab='진행 중',ltab='업무 기록',people=[],view=null,autoView='office',tags=[];
 const cv=document.getElementById('cv'),c=cv.getContext('2d'),ov=document.getElementById('ov');
 const LW=768,LH=432,K=cv.width/LW;  // 장면 단위(768×432)와 캔버스 배율
@@ -287,7 +288,7 @@ function mapTabs(){
 }
 // 장면 위 글자(이름표, 말풍선, 누르는 자리)
 function buildOverlay(){
-  ov.innerHTML=people.map(p=>`<div class="tag" data-t="${esc(p.id)}"><span class="bub" hidden><i></i></span><span class="plate"><em>${esc(p.rank)}</em><span>${esc(p.name)}</span></span></div><button class="hit" data-id="${esc(p.id)}" aria-label="${esc(p.rank+' '+p.name)} 업무 대화 보기"></button>`).join('');
+  ov.innerHTML=people.map(p=>`<div class="tag" data-t="${esc(p.id)}"><span class="bub" hidden><i></i></span><span class="plate" style="--pl:url(plates/p${PLATE[p.id]??0}.png)"><em>${esc(p.rank)}</em><span>${esc(p.name)}</span></span></div><button class="hit" data-id="${esc(p.id)}" aria-label="${esc(p.rank+' '+p.name)} 업무 대화 보기"></button>`).join('');
   ov.querySelectorAll('.hit').forEach(b=>b.onclick=()=>select(b.dataset.id));
   place();
 }
@@ -310,7 +311,9 @@ function place(){
   const boxes=[];
   for(const tag of placed.sort((a,b)=>a.offsetTop-b.offsetTop)){let r=tag.getBoundingClientRect(),dy=0;const step=tag.classList.contains('below')?1:-1;
     for(let k=0;k<6&&boxes.some(q=>r.left<q.right&&r.right>q.left&&r.top+dy<q.bottom&&r.bottom+dy>q.top);k++)dy+=step*(r.height>20?17:r.height+1);
-    if(dy)tag.style.translate=`0 ${dy}px`;boxes.push({left:r.left,right:r.right,top:r.top+dy,bottom:r.bottom+dy})}
+    // 이름표가 화면 픽셀 경계에 오도록 맞춘다(소수 픽셀에 놓이면 글자만 픽셀에 붙어 이름표 그림과 위아래가 어긋난다)
+    const pr=tag.querySelector('.plate').getBoundingClientRect(),dpr=devicePixelRatio||1,snap=v=>(Math.round(v*dpr)-v*dpr)/dpr;
+    tag.style.translate=`${snap(pr.left)}px ${dy+snap(pr.top+dy)}px`;boxes.push({left:r.left,right:r.right,top:r.top+dy,bottom:r.bottom+dy})}
 }
 
 // 화면 각 창
