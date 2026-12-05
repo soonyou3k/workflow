@@ -155,3 +155,99 @@ test('과장과 그 밖의 에이전트: 에이전트 대화 기록은 단계와
   expect(await allowed(lead, 'Read', { file_path: '/tmp/claude-0/s/1/scratchpad/a.md' })).toBe(true)
   expect(await allowed(lead, 'Read', { file_path: '/root/.claude/dev-mods/x/office/hooks/gate.ts' })).toBe(true)
 })
+
+// ── 세션 역할 분리(부장 지시, 2026-12-06) ──
+const sys = (stage = '아이디어 회의'): Ctx => ({ ...ctx(stage), role: 'system', slug: SLUG })
+const lc = (stage = '아이디어 회의'): Ctx => ({ ...ctx(stage), role: 'lead', slug: SLUG })
+const A = 'mcp__claude-artifacts__'
+
+test('시스템 세션: 과장 업무를 할 수 없다', async () => {
+  const c = sys()
+  for (const who of [lead, other]) {
+    expect(await allowed(who, 'Agent', { subagent_type: 'office:seo-jimin', prompt: 'x' }, c)).toBe(false)
+    expect(await allowed(who, 'Task', { subagent_type: 'office:seo-jimin', prompt: 'x' }, c)).toBe(false)
+    expect(await allowed(who, 'Write', { file_path: '/r/company/current.json' }, c)).toBe(false)
+    expect(await allowed(who, 'Edit', { file_path: 'company/contracts/서지민-채용계약서.md' }, c)).toBe(false)
+    expect(await allowed(who, 'Write', { file_path: '/r/projects/p/minutes/01/01-과장-한도윤.md' }, c)).toBe(false)
+    expect(await allowed(who, 'Read', { file_path: '/r/company/agents.json' }, c)).toBe(false)
+    expect(await allowed(who, 'Grep', { pattern: 'x', path: '/r/company' }, c)).toBe(false)
+    expect(await allowed(who, 'Bash', { command: 'cat company/agents.json' }, c)).toBe(false)
+    expect(await allowed(who, W, one('requests/20261206-0100-order'), c)).toBe(false)
+    expect(await allowed(who, W, one('status/seo-jimin'), c)).toBe(false)
+    expect(await allowed(who, W, one('minutes/x'), c)).toBe(false)
+    expect(await allowed(who, `${A}watch`, { slug: SLUG }, c)).toBe(false)
+    expect(await allowed(who, `${A}reply_comment`, { slug: SLUG, comment_id: 'c1', body: 'x' }, c)).toBe(false)
+    expect(await allowed(who, `${A}publish_files`, { slug: SLUG, files: [{ as: 'data.json' }] }, c)).toBe(false)
+    expect(await allowed(who, `${A}edit_version`, { slug: SLUG, path: 'data.json', edits: [] }, c)).toBe(false)
+  }
+  // 각자 기획 단계에는 한도윤 작업 폴더도 막힌다(시스템 구축 담당은 과장이 아니다)
+  expect(await allowed(lead, 'Read', { file_path: '/r/projects/p/work/한도윤/01.md' }, sys('각자 기획'))).toBe(false)
+  expect(await allowed(lead, 'Read', { file_path: '/r/projects/p/work/한도윤/01.md' }, lc('각자 기획'))).toBe(true)
+})
+
+test('시스템 세션: 시스템 업무는 할 수 있다', async () => {
+  const c = sys()
+  expect(await allowed(lead, 'Edit', { file_path: '/r/system/office/hooks/gate.ts' }, c)).toBe(true)
+  expect(await allowed(lead, 'Write', { file_path: '/r/system/requests/20261206-0110-order.md' }, c)).toBe(true)
+  expect(await allowed(lead, 'Edit', { file_path: '/r/dashboard/index.html' }, c)).toBe(true)
+  expect(await allowed(lead, 'Edit', { file_path: '/r/CLAUDE.md' }, c)).toBe(true)
+  expect(await allowed(lead, 'Read', { file_path: '/r/company/current.json' }, c)).toBe(true)
+  expect(await allowed(lead, 'Read', { file_path: '/r/projects/p/minutes/01/01-과장-한도윤.md' }, c)).toBe(true)
+  expect(await allowed(lead, 'Agent', { subagent_type: 'Explore', prompt: 'x' }, c)).toBe(true)
+  expect(await allowed(lead, W, one('reports/20261206-0900-system'), c)).toBe(true)
+  expect(await allowed(lead, `${A}db_query`, { slug: SLUG, collection: 'requests' }, c)).toBe(true)
+  expect(await allowed(lead, `${A}publish_files`, { slug: SLUG, files: [{ as: 'index.html' }, { as: 'office.js' }] }, c)).toBe(true)
+  expect(await allowed(lead, `${A}watch`, { slug: 'another-artifact' }, c)).toBe(true)
+  expect(await allowed(lead, 'Bash', { command: 'bash system/install-mod.sh system' }, c)).toBe(true)
+  expect(await allowed(lead, 'Bash', { command: 'claude plugin test system/office' }, c)).toBe(true)
+  // 우체통과 메모장은 시스템 세션도 막힌다
+  expect(await allowed(lead, `${A}db_list`, { slug: SLUG, collection: 'mailbox' }, c)).toBe(false)
+  expect(await allowed(lead, `${A}db_get`, { slug: SLUG, path: 'memos/m1' }, c)).toBe(false)
+})
+
+test('과장 세션: 시스템을 고칠 수 없다', async () => {
+  const c = lc()
+  for (const who of [lead, other]) {
+    expect(await allowed(who, 'Edit', { file_path: '/r/system/office/hooks/gate.ts' }, c)).toBe(false)
+    expect(await allowed(who, 'Write', { file_path: 'system/README.md' }, c)).toBe(false)
+    expect(await allowed(who, 'Edit', { file_path: '/r/dashboard/index.html' }, c)).toBe(false)
+    expect(await allowed(who, 'Write', { file_path: '/r/dashboard/sprites/sit.js' }, c)).toBe(false)
+    expect(await allowed(who, 'Bash', { command: "sed -i 's/a/b/' system/office/hooks/gate.ts" }, c)).toBe(false)
+    expect(await allowed(who, 'Bash', { command: 'echo x > system/office/hooks/role.ts' }, c)).toBe(false)
+    expect(await allowed(who, 'Bash', { command: 'cp /tmp/x.html dashboard/index.html' }, c)).toBe(false)
+    expect(await allowed(who, `${A}publish_version`, { slug: SLUG, content: '<!DOCTYPE html>' }, c)).toBe(false)
+    expect(await allowed(who, `${A}edit_version`, { slug: SLUG, edits: [] }, c)).toBe(false)
+    expect(await allowed(who, `${A}declare_capabilities`, { slug: SLUG }, c)).toBe(false)
+    expect(await allowed(who, `${A}publish_files`, { slug: SLUG, files: [{ as: 'data.json' }, { as: 'index.html' }] }, c)).toBe(false)
+    expect(await allowed(who, `${A}publish_files`, { slug: SLUG, files: [{ as: 'data.json' }], mode: 'replace' }, c)).toBe(false)
+  }
+})
+
+test('과장 세션: 과장 업무와 상황판 자료 게시는 그대로 할 수 있다', async () => {
+  const c = lc()
+  expect(await allowed(lead, 'Write', { file_path: '/r/company/current.json' }, c)).toBe(true)
+  expect(await allowed(lead, 'Write', { file_path: '/r/dashboard/data.json' }, c)).toBe(true)
+  expect(await allowed(lead, 'Agent', { subagent_type: 'office:seo-jimin', prompt: 'x' }, c)).toBe(true)
+  expect(await allowed(lead, 'Read', { file_path: '/r/company/agents.json' }, c)).toBe(true)
+  expect(await allowed(lead, W, one('status/seo-jimin'), c)).toBe(true)
+  expect(await allowed(lead, `${A}watch`, { slug: SLUG }, c)).toBe(true)
+  expect(await allowed(lead, `${A}publish_files`, { slug: SLUG, files: [{ as: 'data.json' }] }, c)).toBe(true)
+  expect(await allowed(lead, `${A}edit_version`, { slug: SLUG, path: 'data.json', edits: [] }, c)).toBe(true)
+  expect(await allowed(lead, 'Bash', { command: 'python3 system/snapshot.py && git add -A && git commit -m x' }, c)).toBe(true)
+  expect(await allowed(lead, 'Bash', { command: 'python3 system/snapshot.py > /dev/null' }, c)).toBe(true)
+  expect(await allowed(lead, 'Bash', { command: 'bash system/install-mod.sh' }, c)).toBe(true)
+  expect(await allowed(lead, 'Bash', { command: 'git pull origin claude/x && claude plugin test system/office' }, c)).toBe(true)
+  expect(await allowed(lead, 'Bash', { command: 'cat system/README.md | head -20' }, c)).toBe(true)
+})
+
+test('두 세션 모두: 설치본을 고치거나 역할을 바꿀 수 없다', async () => {
+  for (const c of [sys(), lc()]) {
+    expect(await allowed(lead, 'Edit', { file_path: '/root/.claude/dev-mods/x/office/hooks/role.ts' }, c)).toBe(false)
+    expect(await allowed(lead, 'Bash', { command: "sed -i 's/system/lead/' ~/.claude/dev-mods/x/office/hooks/role.ts" }, c)).toBe(false)
+    expect(await allowed(lead, 'Read', { file_path: '/root/.claude/dev-mods/x/office/hooks/gate.ts' }, c)).toBe(true)
+  }
+  expect(await allowed(lead, 'Bash', { command: 'bash system/install-mod.sh' }, sys())).toBe(false)
+  expect(await allowed(lead, 'Bash', { command: 'bash system/install-mod.sh system' }, lc())).toBe(false)
+  // 역할을 지정하지 않은 장치(이전 설치본과 시험)는 과장 세션으로 본다
+  expect(await allowed(lead, 'Bash', { command: 'bash system/install-mod.sh system' })).toBe(false)
+})

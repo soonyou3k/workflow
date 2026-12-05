@@ -5,6 +5,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { View } from '../types'
 import { COLUMNS, findRoot, label, loadOffice, readJson, readText, type Member, type Office } from './data'
 import { judge, type Who } from './gate'
+import { ROLE } from './role'
 import { lookOf, officePixelSvg, relColor, STATE_COLOR } from './pixel'
 
 const COLUMN_COLOR: Record<string, string> = { '할 일': '#8a8f98', '진행 중': '#3d7fd6', 검토: '#e08a2a', 완료: '#2a9d8f' }
@@ -88,6 +89,7 @@ export const register: Register = on => {
     const dash = await readJson<{ slug?: string }>($, `${r}/company/dashboard.json`, {})
     const cwd = await $.session.cwd()
     const verdict = await judge(who, e.tool, input, {
+      role: ROLE,
       root: r,
       cwd,
       stage: cur.stage ?? '대기',
@@ -100,7 +102,7 @@ export const register: Register = on => {
     return ran
   }).catch(($, e, next) => {
     if (next.called) return next(e)
-    // 직원 쪽은 판단이 실패하면 막는다. 과장 쪽은 장치 고장으로 손발이 묶이지 않게 통과시킨다.
+    // 직원 쪽은 판단이 실패하면 막는다. 메인 세션(과장 세션, 시스템 세션) 쪽은 장치 고장으로 손발이 묶이지 않게 통과시킨다.
     return e.agentId !== undefined ? { deny: '[접근 차단] 접근 판단에 실패해 막았습니다.' } : next(e)
   })
 
