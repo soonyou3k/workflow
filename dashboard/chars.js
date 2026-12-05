@@ -455,7 +455,88 @@
     if (has('watch')) { set(b, 11, 42, '#e8d28a'); set(b, 12, 42, '#c9a84a') }
   }
 
+  // ── 뒷모습 ──
+  function bodyBack(b, L, o) {
+    const skin = skinRamp(L.skin), top = ramp(L.topColor), inner = ramp(L.inner), bot = ramp(L.bottomColor), shoe = ramp(L.shoes);
+    const step = o.step || 0, legY = 44, footY = 51;
+    const lL = step === 1 ? -1 : 0, rL = step === 2 ? -1 : 0;
+    if (L.bottom === 'pants') {
+      paint(b, rect(M(), 15, legY, 4, footY - legY + lL), bot);
+      paint(b, rect(M(), 21, legY, 4, footY - legY + rL), bot);
+    } else {
+      paint(b, rect(M(), 16, legY, 3, footY - legY + lL), skin, { soft: false });
+      paint(b, rect(M(), 21, legY, 3, footY - legY + rL), skin, { soft: false });
+      if (L.socks) { const sock = ramp(L.socks); paint(b, rect(M(), 16, 48, 3, footY - 48 + lL), sock, { soft: false }); paint(b, rect(M(), 21, 48, 3, footY - 48 + rL), sock, { soft: false }) }
+    }
+    paint(b, ell(M(), 16.5, footY + 1.2 + lL, 3, 1.6), shoe);
+    paint(b, ell(M(), 23.5, footY + 1.2 + rL, 3, 1.6), shoe);
+    if (L.bottom === 'skirt') {
+      paint(b, poly(M(), [[14, 40], [26, 40], [28.5, 47], [11.5, 47]]), bot);
+      for (const x of [15, 18, 22, 25]) { set(b, x, 45, bot.s); set(b, x, 46, bot.s) }
+    } else paint(b, rect(M(), 15, 41, 10, 4), bot);
+    const sway = step ? (step === 1 ? 1 : -1) : 0;
+    const sleeve = ['vest', 'knitVest'].includes(L.top) ? inner : top;
+    const wide = L.top === 'hoodie' || L.top === 'bomber' || L.top === 'trench';
+    const torso = poly(M(), wide ? [[13.5, 33], [26.5, 33], [27, 43], [13, 43]] : [[14, 33], [26, 33], [25.5, 42], [14.5, 42]]);
+    rect(torso, 14, 32, 12, 1);
+    paint(b, torso, top);
+    for (let y = 34; y <= 41; y++) set(b, 20, y, top.s); // 등 솔기
+    if (L.top === 'hoodie') { paint(b, poly(M(), [[15, 31], [25, 31], [24, 37], [20, 39], [16, 37]]), top); for (let x = 17; x <= 23; x++) set(b, x, 33, top.s) }
+    if (L.top === 'sailor') { paint(b, poly(M(), [[14, 32], [26, 32], [26, 39], [14, 39]]), inner, { soft: false }); for (let x = 15; x <= 25; x++) set(b, x, 37, '#ffffff') }
+    if (L.top === 'trench') { for (let x = 14; x <= 26; x++) set(b, x, 39, top.s); set(b, 20, 40, '#6b4a2a') }
+    if (L.top === 'bomber') for (let x = 13; x <= 27; x++) if (get(b, x, 42)) set(b, x, 42, top.o);
+    paint(b, poly(M(), [[13, 33], [15, 34], [13.5, 42 - sway], [10.5, 42 - sway], [11, 35]]), sleeve);
+    paint(b, poly(M(), [[27, 33], [25, 34], [26.5, 42 + sway], [29.5, 42 + sway], [29, 35]]), sleeve);
+    paint(b, rect(M(), 11, 42 - sway, 3, 2), skin, { soft: false, thin: true });
+    paint(b, rect(M(), 26, 42 + sway, 3, 2), skin, { soft: false, thin: true });
+    paint(b, rect(M(), 18, 30, 4, 3), skin, { outline: false, soft: false });
+  }
+  function headBack(b, L) {
+    const skin = skinRamp(L.skin), R = ramp(L.hair), st = L.hairStyle;
+    paint(b, ell(M(), 8.5, 22.5, 1.5, 2.2), skin, { soft: false });
+    paint(b, ell(M(), 31.5, 22.5, 1.5, 2.2), skin, { soft: false });
+    const m = ell(M(), 20, 16, 14.2, 12.6);
+    const nape = { wavy: 42, bob: 32, buns: 30, pony: 29, fluffy: 30, mushroom: 29, spiky: 28, sidepart: 29 }[st] || 29;
+    if (st === 'wavy') poly(m, [[6, 16], [34, 16], [35, 34], [33, 42], [7, 42], [5, 34]]);
+    else poly(m, [[6, 16], [34, 16], [33, nape - 2], [28, nape], [12, nape], [7, nape - 2]]);
+    if (st === 'spiky') { poly(m, [[9, 8], [6, 2], [13, 5]]); poly(m, [[15, 5], [17, 0], [21, 4.5]]); poly(m, [[22, 4.5], [27, 0.5], [27, 6]]); poly(m, [[28, 6], [34, 4], [31.5, 10]]); poly(m, [[10, 26], [8, 31], [14, 28]]); poly(m, [[26, 28], [32, 31], [30, 26]]) }
+    if (st === 'fluffy') { ell(m, 9, 10, 4, 4); ell(m, 31, 10, 4, 4); ell(m, 15, 5, 4.5, 3.5); ell(m, 25, 5, 4.5, 3.5); ell(m, 20, 4, 4, 3); ell(m, 9, 26, 4, 4); ell(m, 31, 26, 4, 4); ell(m, 20, 29, 6, 3) }
+    if (st === 'buns') { ell(m, 8, 5, 4.6, 4.6); ell(m, 32, 5, 4.6, 4.6) }
+    if (st === 'mushroom') ell(m, 20, 13, 15, 8.5);
+    if (st === 'pony') { ell(m, 20, 7, 4, 3.6); poly(m, [[17, 8], [23, 8], [24, 22], [22, 36], [20, 40], [18, 36], [16, 22]]) }
+    paint(b, m, R, { thin: true });
+    // 머리 결: 정수리에서 목덜미로
+    for (const [x0, x1] of [[13, 11], [17, 16], [23, 24], [27, 29]]) for (let y = 12; y < nape - 2; y++) { const x = Math.round(x0 + (x1 - x0) * (y - 12) / (nape - 14)); if (at(m, x, y)) set(b, x, y, R.s) }
+    for (let x = 12; x <= 28; x++) { const t = (x + .5 - 20) / 9, y = 7 + Math.round(t * t * 3); if (x !== 16 && x !== 24 && at(m, x, y)) set(b, x, y, R.h); if (Math.abs(x - 20) < 6 && at(m, x, y + 1)) set(b, x, y + 1, R.l) }
+    if (st === 'pony') for (let y = 14; y < 38; y += 3) set(b, 19, y, R.l);
+    if (st === 'buns') for (const cx of [8, 32]) { set(b, cx - 2, 3, R.h); set(b, cx - 1, 2, R.h); set(b, cx + 1, 8, R.s) }
+    return m;
+  }
+  function accBack(b, L) {
+    const has = k => (L.acc || []).includes(k);
+    if (has('headset')) {
+      const R = ramp('#4a4e60');
+      const band = sub(ell(M(), 20, 15, 15.2, 13.2), ell(M(), 20, 15.5, 13.6, 11.8));
+      for (let y = 15; y < H; y++) for (let x = 0; x < W; x++) put(band, x, y, 0);
+      paint(b, band, R, { soft: false });
+      paint(b, ell(M(), 6.5, 20.5, 2.6, 3.4), R); paint(b, ell(M(), 33.5, 20.5, 2.6, 3.4), R);
+    }
+    if (has('beret')) { const R = ramp('#7fcab4'); paint(b, poly(M(), [[8, 9], [13, 3.5], [22, 2], [30, 3.5], [33, 8], [30, 10], [11, 10]]), R); paint(b, rect(M(), 18, 0, 2, 2), R, { soft: false }) }
+    if (has('scrunchie')) { const R = ramp('#f3d36a'); paint(b, ell(M(), 20, 9.5, 3, 2.2), R) }
+    if (has('glassesSquare') || has('glassesRound')) { const f = has('glassesSquare') ? '#2a2430' : '#7a5a3a'; set(b, 7, 20, f); set(b, 32, 20, f) }
+    if (has('pearlPin')) { set(b, 27, 11, '#f6f0ff'); set(b, 29, 12, '#f6f0ff') }
+    if (has('starPins')) { const R = ramp('#f7a8b8'); stamp(b, 13, 12, ['.s.', 'sss', '.s.'], { s: R.b }); stamp(b, 24, 11, ['.s.', 'sss', '.s.'], { s: R.b }) }
+    if (has('badge')) { set(b, 16, 33, '#3a7ad0'); set(b, 24, 33, '#3a7ad0'); for (let x = 17; x <= 23; x++) set(b, x, 32, '#3a7ad0') }
+  }
+
   function build(L, o = {}) {
+    if (o.back) {
+      const b = Board();
+      bodyBack(b, L, o);
+      headBack(b, L);
+      accBack(b, L);
+      return b;
+    }
     const b = Board();
     hairBack(b, L);
     body(b, L, o);
@@ -470,7 +551,7 @@
 
   const cache = new Map();
   function sprite(id, o = {}) {
-    const key = `${id}|${o.blink ? 1 : 0}|${o.talk ? 1 : 0}|${o.step || 0}`;
+    const key = `${id}|${o.back ? 1 : 0}|${o.blink ? 1 : 0}|${o.talk ? 1 : 0}|${o.step || 0}`;
     if (cache.has(key)) return cache.get(key);
     const b = build(lookOf(id), o);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
