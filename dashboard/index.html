@@ -346,9 +346,13 @@ function logs(){
   lt.querySelectorAll('button').forEach(b=>b.onclick=()=>{ltab=b.dataset.k;logs()});
   const col=name=>(people.find(p=>p.name===name)||{L:{shirt:'#9aa3c9'}}).L.shirt;
   const ch=document.getElementById('chat');let html='';
-  if(ltab==='업무 기록'){const all=[];for(const m of D.members)for(const h of m.history||[])all.push({...h,m});all.sort((a,b)=>String(b.time).localeCompare(String(a.time)));
+  if(ltab==='업무 기록'){const all=[];for(const m of D.members)for(const h of m.history||[])all.push({...h,m});
+    // 처리를 마친 상황판 요청도 같은 줄에 시간순으로 넣는다
+    for(const r of reqs)if(!pending(r))all.push({time:r.time,req:r});
+    all.sort((a,b)=>String(b.time).localeCompare(String(a.time)));
     document.getElementById('logsub').textContent=`최근 ${Math.min(all.length,60)}건`;
-    html=all.slice(0,60).map(h=>`<p><time>${esc(String(h.time).slice(5))}</time><span class="who" style="--c:${shade(col(h.m.name),1.5)}">${esc(h.m.rank)} ${esc(h.m.name)}</span>${esc(h.text)}${h.file?` <span style="color:#6f78a3">(${esc(h.file)})</span>`:''}</p>`).join('')||'<p class="empty">아직 마친 작업이 없습니다. 직원이 작업 단위를 마칠 때마다 한 줄씩 쌓입니다.</p>'}
+    html=all.slice(0,60).map(h=>h.req?`<p><time>${esc(String(h.time).slice(5))}</time><span class="who" style="--c:#f2c45c">[요청]</span>${esc(h.req.kind)}${h.req.target?' · '+esc(h.req.target):''} · ${esc(h.req.status)}</p>`
+      :`<p><time>${esc(String(h.time).slice(5))}</time><span class="who" style="--c:${shade(col(h.m.name),1.5)}">${esc(h.m.rank)} ${esc(h.m.name)}</span>${esc(h.text)}${h.file?` <span style="color:#6f78a3">(${esc(h.file)})</span>`:''}</p>`).join('')||'<p class="empty">아직 마친 작업이 없습니다. 직원이 작업 단위를 마칠 때마다 한 줄씩 쌓입니다.</p>'}
   else if(ltab==='회의록'){document.getElementById('logsub').textContent=D.meeting?`${D.meeting} · 원문`:'';
     html=(D.minutes||[]).map(x=>`<div class="say" style="--c:${shade(col(x.name),1.5)}"><span class="who" style="--c:${shade(col(x.name),1.5)}">${esc(x.no)}. ${esc(x.rank)} ${esc(x.name)}</span>\n${esc(x.text)}</div>`).join('')||'<p class="empty">아직 발언이 없습니다.</p>'}
   else{document.getElementById('logsub').textContent='사건에 따라서만 바뀝니다';
@@ -389,6 +393,7 @@ function select(id){sel=sel===id?null:id;const p=people.find(q=>q.id===sel);if(p
 const WORK=['내부회의','보고'],HRG=['채용 공고','면접'],HRT=['업무평가','정규직 전환','승진','포상','연봉협상','징계','감봉','해고'];
 const KID={'내부회의':'meeting','보고':'report','채용 공고':'posting','면접':'interview','업무평가':'evaluation','정규직 전환':'conversion','승진':'promotion','포상':'award','연봉협상':'salary','징계':'discipline','감봉':'paycut','해고':'dismissal'};
 let db=null,cm=null,owner=true,mail=[],reqs=[],seen=new Set();
+const pending=r=>!r.status||['전달됨','대기','처리 중'].includes(r.status);
 try{seen=new Set(JSON.parse(localStorage.getItem('office-mail-seen')||'[]'))}catch(e){}
 const kstNow=()=>{const d=new Date(Date.now()+9*3600e3).toISOString();return{text:d.slice(0,10)+' '+d.slice(11,16),id:d.slice(0,10).replace(/-/g,'')+'-'+d.slice(11,19).replace(/:/g,'')}};
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>t.hidden=true,6000)}
@@ -406,7 +411,9 @@ function cmdbar(){
   el.querySelectorAll('[data-k]').forEach(x=>x.onclick=()=>askRequest(x.dataset.k,HRT.includes(x.dataset.k)?t:null));
   el.querySelector('#mbtn').onclick=openMailbox;
   const rl=document.getElementById('reqs');
-  rl.innerHTML=reqs.length?'<span>최근 요청</span>'+reqs.map(r=>`<span>${esc(String(r.time||'').slice(5))} · ${esc(r.kind)}${r.target?' · '+esc(r.target):''}<i style="background:${r.status==='처리 완료'?'#7bd389':r.status==='전달됨'?'#f2c45c':'#f0a868'}">${esc(r.status||'대기')}</i></span>`).join(''):'';
+  // 처리 중인 요청만 여기 보이고, 처리를 마친 요청은 기록 창 '업무 기록'으로 간다
+  const open=reqs.filter(pending);
+  rl.innerHTML=open.length?'<span>처리 중인 요청</span>'+open.slice(0,5).map(r=>`<span>${esc(String(r.time||'').slice(5))} · ${esc(r.kind)}${r.target?' · '+esc(r.target):''}<i style="background:${r.status==='처리 완료'?'#7bd389':r.status==='전달됨'?'#f2c45c':'#f0a868'}">${esc(r.status||'대기')}</i></span>`).join(''):'';
 }
 function askRequest(kind,t){
   const dlg=document.getElementById('dlg');
@@ -459,7 +466,7 @@ async function initCaps(){
   try{db=await claude.use('db')}catch(e){db=null}
   if(db){
     if(owner)db.collection('mailbox').onSnapshot(q=>{mail=q.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.id.localeCompare(a.id));cmdbar()},()=>{});
-    db.collection('requests').orderBy('time','desc').limit(5).onSnapshot(q=>{reqs=q.docs.map(d=>d.data());cmdbar()},()=>{});
+    db.collection('requests').orderBy('time','desc').limit(30).onSnapshot(q=>{reqs=q.docs.map(d=>d.data());cmdbar();if(D)logs()},()=>{});
   }
   cmdbar();
 }
