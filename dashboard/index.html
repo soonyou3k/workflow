@@ -156,7 +156,7 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
 .wh{display:flex;gap:8px;align-items:center;width:100%;text-align:left;background:none;border:0;color:var(--ink);font:inherit;font-size:12px;padding:7px 9px;cursor:pointer}
 .wh:hover{background:#1b2140}.wh:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
 .wh b{font-weight:normal;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wh small{color:var(--dim);font-size:11px;white-space:nowrap}
-.wk.kid{margin-left:calc(var(--d)*16px)}.wh .lk{color:var(--dim);flex:none}
+.wk.kid{margin-left:calc(var(--d)*16px)}.wk.step{background:#0b0f22;border-style:dashed;border-color:#2c3458}.wk.step .wh{cursor:default}.wk.step .wh b{font-weight:normal}.wh .lk{color:var(--dim);flex:none}
 .wsub{padding:0 9px 6px 20px;font-size:11px;color:var(--dim);display:flex;flex-direction:column;gap:2px}
 .wa{display:flex;flex-wrap:wrap;gap:6px;padding:4px 9px 9px}.wa[hidden]{display:none}.wa .kb{font-size:11px;min-height:28px}
 .kb.warn,.wa .kb.warn{background:#6a2a2a;box-shadow:inset 0 -3px 0 #3a1515,inset 0 2px 0 #8a4040}
@@ -558,15 +558,17 @@ function cmdbar(){
 let openWork=null;
 // 업무 상태는 부장이 보기 쉬운 말로: 처리 중 → 진행 중, 전달됨·대기(아직 시작 전) → 예정
 const stView=s=>s==='처리 중'||s==='진행 중'?'진행 중':s==='전달됨'||s==='대기'||!s?'예정':s;
-const stCol=s=>({'진행 중':'#7bb6f2','예정':'#f2c45c'})[stView(s)]||'#f0a868';
+const stCol=s=>({'진행 중':'#7bb6f2','예정':'#f2c45c','완료':'#7bd389'})[stView(s)]||'#f0a868';
 function workList(){
   const open=reqs.filter(pending),out=[];
   if(D&&D.project)out.push({ref:'project',title:D.project,sub:`업무 · 단계: ${D.stage||'-'}`,status:'진행 중'});
   const top=open.filter(r=>!r.work||!(r.work.ref==='project'?D&&D.project:open.some(q=>q.id===r.work.ref)));
-  for(const r of top)out.push({ref:r.id,title:r.title||`${r.kind}${r.mode?'('+r.mode+')':''}${r.memo?': '+cut(r.memo,30):''}`,sub:`${r.kind}${r.target?' · '+r.target:''} · ${String(r.time||'').slice(5)}`,status:r.status||'대기'});
+  for(const r of top)out.push({steps:r.steps,ref:r.id,title:r.title||`${r.kind}${r.mode?'('+r.mode+')':''}${r.memo?': '+cut(r.memo,30):''}`,sub:`${r.kind}${r.target?' · '+r.target:''} · ${String(r.time||'').slice(5)}`,status:r.status||'대기'});
   // 진행 중인 업무에 붙은 요청(추가 지시, 회의, 중간 보고, 중단·종결)도 각각 한 칸으로, 그 업무 바로 아래에 들여 보인다
-  const item=r=>({ref:r.id,title:r.title||`${r.kind}${r.mode?'('+r.mode+')':''}${r.memo?': '+cut(r.memo,30):''}`,sub:`${r.kind}${r.target?' · '+r.target:''} · ${String(r.time||'').slice(5)}`,status:r.status||'대기'});
-  const flat=[];const add=(w,depth)=>{flat.push({...w,depth,parent:depth?flat.filter(x=>x.depth===depth-1).at(-1).title:null});
+  const item=r=>({steps:r.steps,ref:r.id,title:r.title||`${r.kind}${r.mode?'('+r.mode+')':''}${r.memo?': '+cut(r.memo,30):''}`,sub:`${r.kind}${r.target?' · '+r.target:''} · ${String(r.time||'').slice(5)}`,status:r.status||'대기'});
+  // 업무를 세부 업무(steps: [{name, status}])로 나눴으면 업무 바로 아래에 세부 업무를 한 줄씩 보인다. 세부 업무 상태: 예정, 진행 중, 완료
+  const flat=[];const add=(w,depth)=>{flat.push({...w,depth,parent:depth?flat.filter(x=>x.depth===depth-1&&!x.step).at(-1).title:null});
+    (w.steps||[]).forEach((st,i,a)=>flat.push({ref:w.ref+'#'+i,title:st.name,sub:`세부 업무 ${i+1}/${a.length}${st.note?' · '+st.note:''}`,status:st.status||'예정',step:true,depth:depth+1,parent:w.title}));
     if(depth<3)for(const r of open.filter(q=>q.work&&q.work.ref===w.ref))add(item(r),depth+1)};
   for(const w of out)add(w,0);
   return flat;
@@ -575,18 +577,18 @@ function works(){
   const rl=document.getElementById('reqs'),list=workList();
   const rn=document.getElementById('rn'),n=reqs.filter(pending).length;rn.textContent=n;rn.hidden=!n;
   if(openWork&&!list.some(w=>w.ref===openWork))openWork=null;
-  rl.innerHTML=`<h3>진행 중인 업무 ${list.length}</h3>`+(list.length?list.map(w=>`<div class="wk${openWork===w.ref?' open':''}${w.depth?' kid':''}" style="--d:${w.depth}" data-ref="${esc(w.ref)}">
-    <button class="wh" aria-expanded="${openWork===w.ref}">${w.depth?'<span class="lk" aria-hidden="true">└</span>':''}<b>${esc(w.title)}</b><small>${esc(w.sub)}</small><i style="background:${stCol(w.status)}">${esc(stView(w.status))}</i></button>
-    ${w.parent?`<div class="wsub">'${esc(w.parent)}'에 딸린 요청</div>`:''}
-    <div class="wa"${openWork===w.ref?'':' hidden'}><button class="kb" data-a="업무 지시">추가 지시</button><button class="kb" data-a="내부회의">내부회의 요구</button><button class="kb" data-a="중간 보고">중간 보고 요구</button><button class="kb warn" data-a="중단·종결">중단·종결</button></div></div>`).join('')
+  rl.innerHTML=`<h3>진행 중인 업무 ${list.filter(w=>!w.step).length}</h3>`+(list.length?list.map(w=>`<div class="wk${openWork===w.ref?' open':''}${w.depth?' kid':''}${w.step?' step':''}" style="--d:${w.depth}" data-ref="${esc(w.ref)}">
+    <button class="wh"${w.step?' disabled':` aria-expanded="${openWork===w.ref}"`}>${w.depth?'<span class="lk" aria-hidden="true">└</span>':''}<b>${esc(w.title)}</b><small>${esc(w.sub)}</small><i style="background:${stCol(w.status)}">${esc(stView(w.status))}</i></button>
+    ${w.parent&&!w.step?`<div class="wsub">'${esc(w.parent)}'에 딸린 요청</div>`:''}
+    ${w.step?'':`<div class="wa"${openWork===w.ref?'':' hidden'}><button class="kb" data-a="업무 지시">추가 지시</button><button class="kb" data-a="내부회의">내부회의 요구</button><button class="kb" data-a="중간 보고">중간 보고 요구</button><button class="kb warn" data-a="중단·종결">중단·종결</button></div>`}</div>`).join('')
     :'<p class="empty" style="margin:0">진행 중인 업무가 없습니다. [업무 지시]로 새 업무를 맡기면 여기에 보입니다.</p>');
-  rl.querySelectorAll('.wk').forEach(el=>{const w=list.find(x=>x.ref===el.dataset.ref);
+  rl.querySelectorAll('.wk:not(.step)').forEach(el=>{const w=list.find(x=>x.ref===el.dataset.ref);
     el.querySelector('.wh').onclick=()=>{openWork=openWork===w.ref?null:w.ref;works()};
     el.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>askRequest(b.dataset.a,null,w))});
 }
 // kind: 요청 종류, t: 대상 직원(인사), w: 대상 업무(진행 중인 업무 목록에서 고른 것)
 function askRequest(kind,t,w){
-  const dlg=document.getElementById('dlg'),order=kind==='업무 지시',close=kind==='중단·종결',list=workList();
+  const dlg=document.getElementById('dlg'),order=kind==='업무 지시',close=kind==='중단·종결',list=workList().filter(x=>!x.step);
   const label=Object.keys(KIND).find(k=>KIND[k]===kind)||kind;
   const opts=list.map(x=>`<option value="${esc(x.ref)}"${w&&w.ref===x.ref?' selected':''}>${esc(x.title)}</option>`).join('');
   const intro=order?'팀장(과장 한도윤)에게 업무를 지시합니다. 팀장이 받는 즉시 수행하고, 직원들은 상황판에서 바로 움직입니다.'
