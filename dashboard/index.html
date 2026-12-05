@@ -44,7 +44,7 @@ html,body{height:100%}body{overflow:hidden}
 .stage{position:absolute;left:50%;top:50%;width:min(100vw,calc(100vh*16/9));aspect-ratio:16/9;translate:-50% -50%;background:#000}
 .stage canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
 .tag{position:absolute;transform:translate(-50%,-100%);pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:calc(2px*var(--u));transition:none}
-.plate{--b:calc(3px*var(--u)) calc(10px*var(--u));border:solid transparent;border-width:var(--b);border-image:var(--pl) 8 26 fill/var(--b) stretch;margin:0 calc(-2px*var(--u));padding:0;font-size:calc(7px*var(--u));line-height:1;display:flex;align-items:center;justify-content:center;gap:calc(2px*var(--u));height:calc(13px*var(--u));box-sizing:border-box;white-space:nowrap;color:#fff;text-shadow:0 1px 0 #000}
+.plate{--b:calc(3px*var(--u)) calc(10px*var(--u));border:solid transparent;border-width:var(--b);background:no-repeat border-box 0 0/100% 100%;margin:0 calc(-2px*var(--u));padding:0;font-size:calc(7px*var(--u));line-height:1;display:flex;align-items:center;justify-content:center;gap:calc(2px*var(--u));height:calc(13px*var(--u));box-sizing:border-box;white-space:nowrap;color:#fff;text-shadow:0 1px 0 #000}
 .plate>*{position:relative;top:calc(var(--ty,.045)*1em)}
 .bub{background:#fffbea;color:#26201a;border:calc(1.5px*var(--u)) solid #000;padding:calc(1px*var(--u)) calc(5px*var(--u));font-size:calc(9px*var(--u));line-height:calc(13px*var(--u));white-space:nowrap;position:relative;overflow:hidden;text-overflow:ellipsis}
 .bub{overflow:visible}.bub>i{display:block;font-style:normal;overflow:hidden;text-overflow:ellipsis}.bub::after{content:"";position:absolute;left:50%;bottom:calc(-6px*var(--u));margin-left:calc(-3px*var(--u));border:calc(3px*var(--u)) solid transparent;border-top-color:#000}
@@ -324,9 +324,25 @@ function mapTabs(){
 }
 // 장면 위 글자(이름표, 말풍선, 누르는 자리)
 function buildOverlay(){
-  ov.innerHTML=people.map(p=>`<div class="tag" data-t="${esc(p.id)}"><span class="bub" hidden><i></i></span><span class="plate" style="--pl:url(plates/p${PLATE[p.id]??0}.png)"><span>${esc(p.name)}</span></span></div><button class="hit" data-id="${esc(p.id)}" aria-label="${esc(p.rank+' '+p.name)} 업무 대화 보기"></button>`).join('');
+  ov.innerHTML=people.map(p=>`<div class="tag" data-t="${esc(p.id)}"><span class="bub" hidden><i></i></span><span class="plate" data-pl="${PLATE[p.id]??0}"><span>${esc(p.name)}</span></span></div><button class="hit" data-id="${esc(p.id)}" aria-label="${esc(p.rank+' '+p.name)} 업무 대화 보기"></button>`).join('');
   ov.querySelectorAll('.hit').forEach(b=>b.onclick=()=>select(b.dataset.id));
   place();
+}
+// 이름표 그림: 왼쪽 끝, 가운데, 오른쪽 끝 조각을 화면 픽셀 크기의 그림 한 장으로 미리 그려 붙인다.
+// (CSS border-image로 조각을 따로 그리면 조각 경계가 픽셀 사이에 걸려 옅은 세로줄이 생긴다)
+const PIMG={},PBG=new Map();
+function plateBg(el){
+  const i=el.dataset.pl,r=el.getBoundingClientRect(),dpr=devicePixelRatio||1,W=Math.round(r.width*dpr),H=Math.round(r.height*dpr),key=`${i}|${W}|${H}`;
+  if(!W||!H||el.dataset.pk===key)return;
+  const img=PIMG[i]||(PIMG[i]=Object.assign(new Image(),{src:`plates/p${i}.png`}));
+  if(!img.complete||!img.naturalWidth){img.addEventListener('load',()=>place(),{once:true});return}
+  let url=PBG.get(key);
+  if(!url){const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');g.imageSmoothingQuality='high';
+    const sw=img.naturalWidth,sh=img.naturalHeight,SX=26,SY=8,bx=Math.min(Math.round(10*U*dpr),W>>1),by=Math.min(Math.round(3*U*dpr),H>>1);
+    const xs=[[0,SX,0,bx],[SX,sw-2*SX,bx,W-2*bx],[sw-SX,SX,W-bx,bx]],ys=[[0,SY,0,by],[SY,sh-2*SY,by,H-2*by],[sh-SY,SY,H-by,by]];
+    for(const[sx,sw2,dx,dw]of xs)for(const[sy,sh2,dy,dh]of ys)if(dw>0&&dh>0)g.drawImage(img,sx,sy,sw2,sh2,dx,dy,dw,dh);
+    url=c.toDataURL();PBG.set(key,url)}
+  el.style.backgroundImage=`url(${url})`;el.dataset.pk=key;
 }
 let lastMap=null;
 function place(){
@@ -342,7 +358,7 @@ function place(){
     const goal=MAPN[p.spot.map];
     const txt=w?(p.spot.map==='meet'?'회의실로 이동':p.spot.map==='office'?'자리로 이동':`${goal}로 이동`):p.spot.map==='meet'?(talker===p.name?'발언 중':''):p.state!=='대기'?cut(p.task,7):'';
     b.hidden=!txt;b.firstChild.textContent=txt;b.classList.toggle('talk',talker===p.name&&p.spot.map==='meet');
-    tag.style.translate='0 0';placed.push(tag)}
+    tag.style.translate='0 0';plateBg(tag.querySelector('.plate'));placed.push(tag)}
   // 겹치는 이름표는 위(아래 붙는 이름표는 아래)로 비켜 놓는다
   const boxes=[];
   for(const tag of placed.sort((a,b)=>a.offsetTop-b.offsetTop)){let r=tag.getBoundingClientRect(),dy=0;const step=tag.classList.contains('below')?1:-1;
