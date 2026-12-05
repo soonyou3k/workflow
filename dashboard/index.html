@@ -91,7 +91,25 @@ button{font:inherit;color:inherit}
 .meter{display:grid;grid-template-columns:44px 1fr 28px;gap:6px;align-items:center;font-size:12px;margin:4px 0}
 .meter .bar{height:8px}.meter span:last-child{text-align:right}
 .goal{background:#0f1328;border:2px solid #000;padding:6px 8px;margin:8px 0;font-size:12px}
-.rels{display:flex;flex-direction:column;gap:3px;max-height:150px;overflow:auto}
+.info{display:flex;flex-direction:column}.info>h2{padding-right:56px}
+.who2{display:grid;grid-template-columns:44px 1fr;gap:8px;align-items:center;padding-right:52px}
+.who2 canvas{width:44px;height:52px;image-rendering:pixelated;background:#0d1124;box-shadow:0 0 0 2px #000}
+.who2 b{font:700 14px Galmuri14,Galmuri11,sans-serif;display:block}
+.who2 .meter{margin:1px 0;grid-template-columns:34px 1fr 22px;font-size:11px}.who2 .meter .bar{height:5px}
+details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:var(--dim);min-height:24px}
+.msgs{flex:1;min-height:240px;max-height:480px;overflow:auto;background:#0a0d1c;border:2px solid #000;padding:10px 8px;display:flex;flex-direction:column;gap:8px}
+.msg{display:grid;grid-template-columns:26px minmax(0,1fr);gap:6px;align-items:end}
+.msg canvas{width:26px;height:24px;image-rendering:pixelated;background:#1a2040;box-shadow:0 0 0 1px #000}
+.msg .b{background:#232b50;border:2px solid #000;padding:5px 8px;font-size:12px;line-height:1.55;position:relative;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg .b small{display:block;color:#7f88b8;font-size:10px;margin-top:2px}
+.msg.meet .b{background:#3a2f12;border-color:#000;box-shadow:inset 3px 0 0 var(--gold)}
+.msg.now .b{background:#fffbea;color:#26201a}.msg.now .b small{color:#8a7a5a}
+.dots i{display:inline-block;width:4px;height:4px;background:#26201a;margin-right:3px;animation:blink 1s steps(2) infinite}
+.dots i:nth-child(2){animation-delay:.33s}.dots i:nth-child(3){animation-delay:.66s}
+@keyframes blink{50%{opacity:.2}}
+.sys{align-self:center;color:#7f88b8;font-size:11px;background:#141a33;padding:1px 10px;border:1px solid #000}
+.relbtn{margin-left:auto;background:#0f1328;border:2px solid #000;padding:2px 8px;cursor:pointer;font-size:11px;min-height:26px;color:var(--ink)}
+.relbtn[aria-pressed=true]{background:var(--gold);color:#1d1400}
 .x{position:absolute;top:8px;right:10px;background:#0f1328;border:2px solid #000;cursor:pointer;padding:0 6px;min-height:26px}
 .foot{grid-area:foot;color:var(--dim);font-size:11px;text-align:center}
 .err{grid-column:1/-1;background:#4a1620;border:2px solid #000;padding:8px 12px}
@@ -101,7 +119,7 @@ button{font:inherit;color:inherit}
 @media(max-width:720px){.wrap{grid-template-columns:minmax(0,1fr);grid-template-areas:"hud" "scene" "party" "quest" "info" "log" "foot"}
   .tag .bub{display:none}.plate{font-size:10px;padding:0 3px}.quest{min-width:0;width:100%}.node{font-size:10px}}
 @media(max-width:480px){.node{font-size:0;gap:0}.node.now{font-size:10px}.plate em{display:none}.plate{font-size:9px;line-height:13px;padding:0 2px}}
-@media(prefers-reduced-motion:reduce){.node.now i{animation:none}}
+@media(prefers-reduced-motion:reduce){.node.now i,.dots i{animation:none}}
 </style>
 </head>
 <body>
@@ -143,7 +161,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const cut=(s,n)=>{const a=[...String(s||'')];return a.length>n?a.slice(0,n-1).join('')+'…':a.join('')};
 const relColor=v=>v>=70?'#7bd389':v>=55?'#c6e07a':v>=45?'#e8e3c8':v>=30?'#f0a868':'#ef6b5b';
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let D=null,sel=null,qtab='진행 중',ltab='업무 기록',people=[];
+let D=null,sel=null,showRel=false,qtab='진행 중',ltab='업무 기록',people=[];
 const cv=document.getElementById('cv'),c=cv.getContext('2d'),ov=document.getElementById('ov');
 
 function R(x,y,w,h,col){c.fillStyle=col;c.fillRect(x,y,w,h)}
@@ -285,19 +303,21 @@ function draw(){
     if(atSeat&&!p.place.meet&&working)items.push({y:p.place.y+6.5,f:()=>{const a=reduce?0:(t%4<2?1:0);R(p.pos.x-5,p.pos.y-5-a,2,1,'#f3c9a0');R(p.pos.x+3,p.pos.y-5-(1-a),2,1,'#f3c9a0')}});
   }
   items.sort((a,b)=>a.y-b.y).forEach(i=>i.f());
-  // 고른 직원: 화살표와 친밀도 선
+  // 친밀도 보기: 모든 직원 사이의 선
+  if(showRel)for(const [a,b] of relPairs()){const v=pairOf(a.name,b.name),col=relColor(v);
+    const x0=a.pos.x,y0=a.pos.y-12,x1=b.pos.x,y1=b.pos.y-12,n=Math.hypot(x1-x0,y1-y0)/3|0;
+    for(let i=0;i<n;i+=2){const k=i/n;R(Math.round(x0+(x1-x0)*k),Math.round(y0+(y1-y0)*k),v===50?1:2,v===50?1:2,col)}}
+  // 고른 직원: 머리 위 화살표
   if(sel){const s=people.find(p=>p.id===sel);if(s){
-    for(const p of people){if(p===s)continue;const v=pairOf(s.name,p.name);if(v==null)continue;const col=relColor(v);
-      const x0=s.pos.x,y0=s.pos.y-12,x1=p.pos.x,y1=p.pos.y-12,n=Math.hypot(x1-x0,y1-y0)/3|0;
-      for(let i=0;i<n*.75;i+=2){const k=i/n;R(Math.round(x0+(x1-x0)*k),Math.round(y0+(y1-y0)*k),2,2,col)}}
     const ay=s.pos.y-30+(reduce?0:t%6<3?-1:0);R(s.pos.x-3,ay,7,2,'#f2c45c');R(s.pos.x-2,ay+2,5,1,'#f2c45c');R(s.pos.x-1,ay+3,3,1,'#f2c45c');R(s.pos.x,ay+4,1,1,'#f2c45c')}}
   if(phaseOf(D.generated)==='밤'){c.fillStyle='rgba(20,24,60,.16)';c.fillRect(0,46,213,134)}
 }
+function relPairs(){const out=[];for(let i=0;i<people.length;i++)for(let j=i+1;j<people.length;j++)if(pairOf(people[i].name,people[j].name)!=null)out.push([people[i],people[j]]);return out}
 function pairOf(a,b){const P=D.pairs||{};return P[a+'|'+b]??P[b+'|'+a]??null}
 
 // 장면 위 글자(이름표, 말풍선, 누르는 자리)
 function buildOverlay(){
-  ov.innerHTML=people.map(p=>`<div class="tag" data-t="${esc(p.id)}"><span class="bub" hidden><i></i></span><span class="plate"><em>${esc(p.rank)}</em><span>${esc(p.name)}</span></span></div><button class="hit" data-id="${esc(p.id)}" aria-label="${esc(p.rank+' '+p.name)} 정보 보기"></button>`).join('')+
+  ov.innerHTML=people.map(p=>`<div class="tag" data-t="${esc(p.id)}"><span class="bub" hidden><i></i></span><span class="plate"><em>${esc(p.rank)}</em><span>${esc(p.name)}</span></span></div><button class="hit" data-id="${esc(p.id)}" aria-label="${esc(p.rank+' '+p.name)} 업무 대화 보기"></button>`).join('')+
     `<div id="rels"></div>`;
   ov.querySelectorAll('.hit').forEach(b=>b.onclick=()=>select(b.dataset.id));
   place();
@@ -311,9 +331,9 @@ function place(){
     const txt=walking?(p.place.meet?'회의실로 이동':'자리로 복귀'):p.place.meet?(talker===p.name?'발언 중':''):p.state!=='대기'?cut(p.task,13):'';
     b.hidden=!txt;b.firstChild.textContent=txt;tag.querySelector('em').hidden=!!p.place.meet&&!walking;b.classList.toggle('talk',talker===p.name&&!!p.place.meet)}
   const rl=document.getElementById('rels');if(!rl)return;
-  if(!sel){rl.innerHTML='';return}const s=people.find(p=>p.id===sel);
-  rl.innerHTML=people.filter(p=>p!==s&&pairOf(s.name,p.name)!=null).map(p=>{const v=pairOf(s.name,p.name);
-    return`<span class="rel" style="left:${(s.pos.x*.25+p.pos.x*.75)/3.2}%;top:${(s.pos.y*.25+p.pos.y*.75-12)/1.8}%;background:${relColor(v)}">${v}</span>`}).join('');
+  if(!showRel){rl.innerHTML='';return}
+  rl.innerHTML=relPairs().filter(([a,b])=>pairOf(a.name,b.name)!==50).map(([a,b])=>{const v=pairOf(a.name,b.name);
+    return`<span class="rel" style="left:${(a.pos.x+b.pos.x)/6.4}%;top:${(a.pos.y+b.pos.y-24)/3.6}%;background:${relColor(v)}">${v}</span>`}).join('');
 }
 
 // 화면 각 창
@@ -323,7 +343,8 @@ function hud(){
   document.getElementById('quest').innerHTML=STAGES.map((s,i)=>`<div class="node ${i<si?'done':i===si?'now':''}"><i></i>${esc(s)}</div>`).join('');
   document.getElementById('phase').textContent=`${phaseOf(D.generated)} · ${D.stage}`;
   document.getElementById('gen').textContent=`갱신 ${D.generated}`;
-  document.getElementById('legend').innerHTML=Object.entries(SC).map(([k,v])=>`<span style="--c:${v}">${k}${k==='대기'?'':' 중'}</span>`).join('')+'<span style="--c:#e2dccb">책상 위 서류: 마친 작업 수</span>';
+  document.getElementById('legend').innerHTML=Object.entries(SC).map(([k,v])=>`<span style="--c:${v}">${k}${k==='대기'?'':' 중'}</span>`).join('')+'<span style="--c:#e2dccb">책상 위 서류: 마친 작업 수</span>'+`<button class="relbtn" aria-pressed="${showRel}">친밀도 ${showRel?'숨기기':'보기'}</button>`+(showRel?'<span style="--c:#8a90a6">가는 선은 50(초기값), 숫자는 50이 아닌 관계만</span>':'');
+  document.querySelector('.relbtn').onclick=()=>{showRel=!showRel;hud();place()};
 }
 function portrait(cnv,p,big){const g=cnv.getContext('2d');g.clearRect(0,0,cnv.width,cnv.height);if(big){g.fillStyle='#1c2448';g.fillRect(0,cnv.height-5,cnv.width,5)}
   person(g,p.L,cnv.width/2,big?22:20,{pose:'sit',blink:false})}
@@ -362,17 +383,26 @@ function logs(){
 function info(){
   const el=document.getElementById('info');const p=people.find(q=>q.id===sel);
   if(!p){const act=people.filter(q=>q.state!=='대기').length;
-    el.innerHTML=`<h2>정보</h2><p class="empty">장면이나 팀원 목록에서 직원을 누르면 정보창이 열립니다.</p><dl class="kv"><dt>인원</dt><dd>${D.members.length}명</dd><dt>작업 중</dt><dd>${act}명</dd><dt>대기</dt><dd>${D.members.length-act}명</dd><dt>평균 열정</dt><dd>${avg('열정')}</dd><dt>평균 행복도</dt><dd>${avg('행복도')}</dd></dl>`;return}
+    el.innerHTML=`<h2>정보</h2><p class="empty">장면이나 팀원 목록에서 직원을 누르면 그 직원이 한 일과 지금 하는 일이 대화처럼 열립니다.</p><dl class="kv"><dt>인원</dt><dd>${D.members.length}명</dd><dt>작업 중</dt><dd>${act}명</dd><dt>대기</dt><dd>${D.members.length-act}명</dd><dt>평균 열정</dt><dd>${avg('열정')}</dd><dt>평균 행복도</dt><dd>${avg('행복도')}</dd></dl>`;return}
   const s=p.stat||{},g=s.목표||{};
-  const rels=people.filter(q=>q!==p).map(q=>({q,v:pairOf(p.name,q.name)})).filter(r=>r.v!=null).sort((a,b)=>b.v-a.v);
-  el.innerHTML=`<h2>정보</h2><button class="x" aria-label="닫기">닫기</button>
-   <div class="prof"><canvas width="16" height="19"></canvas><div><b>${esc(p.rank)} ${esc(p.name)}</b><span style="color:var(--dim)">${esc(p.role||'팀원')} · ${esc(p.state)}</span><br><span style="font-size:12px">${esc(p.task||'')}</span></div></div>
-   <dl class="kv"><dt>성별·나이</dt><dd>${esc(p.gender)} · 만 ${esc(p.age)}세</dd><dt>연차</dt><dd>${p.employment==='비정규직'?'계약 1년':esc(p.year)+'년차'}</dd><dt>고용 형태</dt><dd>${esc(p.employment)}</dd><dt>연봉</dt><dd>${p.salary!=null?Number(p.salary).toLocaleString('ko-KR')+'만 원':'-'}</dd><dt>입사일</dt><dd>${esc(p.joined)}</dd>${p.contractEnd?`<dt>계약 만료</dt><dd>${esc(p.contractEnd)}</dd>`:''}<dt>마친 작업</dt><dd>${p.papers}건</dd></dl>
-   <div class="meter"><span>열정</span><span class="bar" style="--c:#ef7b5b"><b style="width:${s.열정??0}%"></b></span><span>${s.열정??'-'}</span></div>
-   <div class="meter"><span>행복도</span><span class="bar" style="--c:#7bd389"><b style="width:${s.행복도??0}%"></b></span><span>${s.행복도??'-'}</span></div>
-   <div class="goal"><span style="color:var(--gold)">목표</span> ${esc(g.내용||'-')}<div class="meter"><span>달성</span><span class="bar" style="--c:#f2c45c"><b style="width:${g.달성도??0}%"></b></span><span>${g.달성도??0}%</span></div><span style="color:var(--dim);font-size:11px">${esc(g.기준||'')}</span></div>
-   <div class="rels">${rels.map(r=>`<div class="meter"><span>${esc(r.q.name)}</span><span class="bar" style="--c:${relColor(r.v)}"><b style="width:${r.v}%"></b></span><span>${r.v}</span></div>`).join('')}</div>`;
-  el.querySelector('.x').onclick=()=>select(null);portrait(el.querySelector('canvas'),p,1);
+  const hist=[...(p.history||[])].sort((x,y)=>String(x.time).localeCompare(String(y.time)));
+  const said=(D.minutes||[]).filter(x=>x.name===p.name);
+  const working=p.state!=='대기';
+  let msgs=hist.length?hist.map(h=>`<div class="msg"><canvas width="12" height="11"></canvas><div class="b">${esc(h.text)}<small>${esc(h.time)}${h.file?' · '+esc(h.file):''}</small></div></div>`).join('')
+    :'<span class="sys">아직 마친 작업이 없습니다</span>';
+  if(said.length)msgs+=`<span class="sys">회의: ${esc(D.meeting||'')}</span>`+said.map(x=>`<div class="msg meet"><canvas width="12" height="11"></canvas><div class="b">${esc(x.text)}<small>${esc(x.no)}번 발언 · 회의록 원문</small></div></div>`).join('');
+  msgs+=working?`<span class="sys">지금 하는 일 · ${esc(p.state)}</span><div class="msg now"><canvas width="12" height="11"></canvas><div class="b">${esc(p.task||'')} <span class="dots"><i></i><i></i><i></i></span><small>${esc(p.updated||'')}부터</small></div></div>`
+    :`<span class="sys">대기 중${p.task?' · '+esc(p.task):''}</span>`;
+  el.innerHTML=`<h2>업무 대화</h2><button class="x" aria-label="닫기">닫기</button>
+   <div class="who2"><canvas width="16" height="19"></canvas><div><b>${esc(p.rank)} ${esc(p.name)}</b><span style="color:var(--dim);font-size:12px">${esc(p.role||'팀원')} · ${esc(p.state)} · 마친 작업 ${p.papers}건</span>
+     <div class="meter"><span>열정</span><span class="bar" style="--c:#ef7b5b"><b style="width:${s.열정??0}%"></b></span><span>${s.열정??'-'}</span></div>
+     <div class="meter"><span>행복</span><span class="bar" style="--c:#7bd389"><b style="width:${s.행복도??0}%"></b></span><span>${s.행복도??'-'}</span></div></div></div>
+   <details class="hr"><summary>인사 정보와 목표</summary><dl class="kv"><dt>성별·나이</dt><dd>${esc(p.gender)} · 만 ${esc(p.age)}세</dd><dt>연차</dt><dd>${p.employment==='비정규직'?'계약 1년':esc(p.year)+'년차'}</dd><dt>고용 형태</dt><dd>${esc(p.employment)}</dd><dt>연봉</dt><dd>${p.salary!=null?Number(p.salary).toLocaleString('ko-KR')+'만 원':'-'}</dd><dt>입사일</dt><dd>${esc(p.joined)}</dd>${p.contractEnd?`<dt>계약 만료</dt><dd>${esc(p.contractEnd)}</dd>`:''}</dl>
+     <div class="goal"><span style="color:var(--gold)">목표</span> ${esc(g.내용||'-')}<div class="meter"><span>달성</span><span class="bar" style="--c:#f2c45c"><b style="width:${g.달성도??0}%"></b></span><span>${g.달성도??0}%</span></div><span style="color:var(--dim);font-size:11px">${esc(g.기준||'')}</span></div></details>
+   <div class="msgs" aria-live="polite">${msgs}</div>`;
+  el.querySelector('.x').onclick=()=>select(null);portrait(el.querySelector('.who2 canvas'),p,1);
+  el.querySelectorAll('.msg canvas').forEach(cn=>portrait(cn,p));
+  const box=el.querySelector('.msgs');box.scrollTop=box.scrollHeight;
 }
 function avg(k){const v=D.members.map(m=>m.stat&&m.stat[k]).filter(x=>typeof x==='number');return v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length):'-'}
 function select(id){sel=sel===id?null:id;party();info();place()}
