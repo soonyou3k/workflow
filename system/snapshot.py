@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""HTML 상황판(dashboard/)이 읽는 자료를 한 파일로 모은다.
+
+작성: 시스템 구축 담당(과장 한도윤)
+
+    python3 system/snapshot.py        # dashboard/data.json 생성
+
+우체통(company/mailbox/)은 읽지 않는다. 우체통은 상황판 패널에서 부장만 본다.
+"""
+import json
+import os
+import re
+import sys
+from datetime import datetime, timedelta, timezone
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+KST = timezone(timedelta(hours=9))
+
+
+def path(*p):
+    return os.path.join(ROOT, *p)
+
+
+def read_json(rel, fallback):
+    try:
+        with open(path(rel), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return fallback
+
+
+def read_text(rel):
+    try:
+        with open(path(rel), encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def minutes_of(project, meeting):
+    """회의 폴더의 발언 파일을 번호순으로. 파일 이름: NN-직급-이름.md"""
+    out = []
+    d = path("projects", project, "minutes", meeting)
+    if not os.path.isdir(d):
+        return out
+    for name in sorted(os.listdir(d)):
+        if not name.endswith(".md"):
+            continue
+        m = re.match(r"^(\d+)-([^-]+)-(.+)\.md$", name)
+        text = read_text(os.path.join("projects", project, "minutes", meeting, name)) or ""
+        body = "\n".join(l for l in text.splitlines() if not l.startswith("# ")).strip()
+        out.append({
+            "no": m.group(1) if m else "",
+            "rank": m.group(2) if m else "",
+            "name": m.group(3) if m else name[:-3],
+            "text": body,
+        })
+    return out
+
+
+def meetings_of(project):
+    d = path("projects", project, "minutes")
+    if not os.path.isdir(d):
+        return []
+    return sorted(n for n in os.listdir(d) if os.path.isdir(os.path.join(d, n)))
+
+
+def stat_log(limit=30):
+    """stat-log.md의 표 줄(머리줄 제외)을 최근 순으로."""
+    text = read_text("company/stat-log.md") or ""
+    rows = []
+    for line in text.splitlines():
+        if not line.startswith("|") or set(line.replace("|", "").strip()) <= {"-", " "}:
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if cells and cells[0] in ("일시", "시각", "날짜"):
+            continue
+        rows.append(cells)
+    return rows[-limit:][::-1]
+
+
+def main():
+    roster = read_json("company/roster.json", {"members": []})
+    stats = read_json("company/stats.json", {"people": {}}).get("people", {})
+    pairs = read_json("company/relations.json", {"pairs": {}}).get("pairs", {})
+    current = read_json("company/current.json", {"project": None, "stage": "대기", "meeting": None})
+
+    members = []
+    for m in roster["members"]:
+        st = read_json(f"company/status/{m['name']}.json", {}) or {}
+        members.append({
+            "id": m["id"],
+            "name": m["name"],
+            "gender": m.get("gender", ""),
+            "age": m.get("age"),
+            "rank": m.get("rank", ""),
+            "role": m.get("role", ""),
+            "year": m.get("year"),
+            "employment": m.get("employment", ""),
+            "salary": m.get("salary"),
+            "joined": m.get("joined", ""),
+            "contractEnd": m.get("contractEnd"),
+            "planning": m.get("planning", False),
+            "seat": m.get("seat", ""),
+            "stat": stats.get(m["name"], {}),
+            "state": st.get("state", "대기"),
+            "task": st.get("task", ""),
+            "updated": st.get("updated", ""),
+            "history": (st.get("history") or [])[-40:],
+        })
+
+    project = current.get("project")
+    cards, meetings, minutes = [], [], []
+    if project:
+        cards = read_json(f"projects/{project}/board.json", {}).get("cards", [])
+        meetings = meetings_of(project)
+        if current.get("meeting"):
+            minutes = minutes_of(project, current["meeting"])
+
+    data = {
+        "generated": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
+        "project": project,
+        "stage": current.get("stage", "대기"),
+        "meeting": current.get("meeting"),
+        "members": members,
+        "pairs": pairs,
+        "cards": cards,
+        "meetings": meetings,
+        "minutes": minutes,
+        "statLog": stat_log(),
+    }
+    os.makedirs(path("dashboard"), exist_ok=True)
+    out = path("dashboard", "data.json")
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    print(out, os.path.getsize(out), "bytes")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
