@@ -1,8 +1,9 @@
 {
- "generated": "2026-12-05 23:57",
+ "generated": "2026-12-05 23:59",
  "project": null,
  "stage": "대기",
  "meeting": "01-내부회의-출퇴근시간",
+ "meetingTitle": "출퇴근 시간 회의",
  "members": [
   {
    "id": "han-doyun",

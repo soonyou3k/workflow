@@ -337,6 +337,8 @@ function frame(ts){
   draw();place();
 }
 function phaseOf(g){const h=+(String(g||'').slice(11,13)||12);return h>=7&&h<17?'낮':h>=17&&h<19?'저녁':'밤'}
+// 회의 이름: 보여 줄 이름(meetingTitle)이 있으면 그것, 없으면 회의 폴더 이름
+const mName=()=>D.meetingTitle||D.meeting||'';
 const talkerName=()=>D.minutes&&D.minutes.length?D.minutes[D.minutes.length-1].name:null;
 // 발언을 요청받고 쓰는 중인 직원(status/team의 speaker, 이름 하나 또는 목록)
 const speakers=()=>[].concat(D.speaker||[]);
@@ -355,7 +357,7 @@ function draw(){
     if(walking(p))return{id:p.id,map,x:p.pos.x,y:p.pos.y,dir:p.dir==='back'||p.dir==='front'?null:p.dir,back:p.dir==='back',bob:reduce?0:(t>>1)%2?-1:0};
     return{id:p.id,map,...p.spot,state:p.state,color:sc(p.state),papers:p.papers,item:ITEM[p.id],talk:talker===p.name&&t%6<3,blink:(t+p.id.length*7)%40<2}});
   c.setTransform(K,0,0,K,0,0);c.imageSmoothingEnabled=false;
-  tags=Office.render(c,map,{phase:phaseOf(D.generated),stage:D.stage,stages:STAGES,meeting:D.meeting,lines:(D.minutes||[]).length},list,reduce?0:t);
+  tags=Office.render(c,map,{phase:phaseOf(D.generated),stage:D.stage,stages:STAGES,meeting:D.meeting&&mName(),lines:(D.minutes||[]).length},list,reduce?0:t);
   if(phaseOf(D.generated)==='밤'){c.fillStyle='rgba(20,24,60,.16)';c.fillRect(0,0,LW,LH)}
 }
 function pairOf(a,b){const P=D.pairs||{};return P[a+'|'+b]??P[b+'|'+a]??null}
@@ -416,7 +418,7 @@ function place(){
 
 // 화면 각 창
 function hud(){
-  document.getElementById('proj').textContent=D.project?`업무: ${D.project}`+(D.meeting?` · 회의 중: ${D.meeting}`:''):D.meeting?`회의 중: ${D.meeting}`:'진행 중인 업무 없음';
+  document.getElementById('proj').textContent=D.project?`업무: ${D.project}`+(D.meeting?` · 회의 중: ${mName()}`:''):D.meeting?`회의 중: ${mName()}`:'진행 중인 업무 없음';
   const si=STAGES.indexOf(D.stage);
   document.getElementById('quest').innerHTML=STAGES.map((s,i)=>`<div class="node ${i<si?'done':i===si?'now':''}"><i></i>${esc(s)}</div>`).join('');
   document.getElementById('phase').textContent=`${phaseOf(D.generated)} · ${D.stage}`;
@@ -455,7 +457,7 @@ function logs(){
     document.getElementById('logsub').textContent=`최근 ${Math.min(all.length,60)}건`;
     html=all.slice(0,60).map(h=>h.req?`<p><time>${esc(String(h.time).slice(5))}</time><span class="who" style="--c:#f2c45c">[요청]</span>${esc(h.req.kind)}${h.req.target?' · '+esc(h.req.target):''} · ${esc(h.req.status)}</p>`
       :`<p><time>${esc(String(h.time).slice(5))}</time><span class="who" style="--c:${shade(col(h.m.name),1.5)}">${esc(h.m.rank)} ${esc(h.m.name)}</span>${esc(h.text)}${h.file?` <span style="color:#6f78a3">(${esc(h.file)})</span>`:''}</p>`).join('')||'<p class="empty">아직 마친 작업이 없습니다. 직원이 작업 단위를 마칠 때마다 한 줄씩 쌓입니다.</p>'}
-  else if(ltab==='회의록'){document.getElementById('logsub').textContent=D.meeting?`${D.meeting} · 원문`:'';
+  else if(ltab==='회의록'){document.getElementById('logsub').textContent=D.meeting?`${mName()} · 원문`:'';
     html=(D.minutes||[]).map(x=>`<div class="say" style="--c:${shade(col(x.name),1.5)}"><span class="who" style="--c:${shade(col(x.name),1.5)}">${esc(x.no)}. ${esc(x.rank)} ${esc(x.name)}</span>\n${esc(x.text)}</div>`).join('')||'<p class="empty">아직 발언이 없습니다.</p>'}
   else{document.getElementById('logsub').textContent='사건에 따라서만 바뀝니다';
     html=`<table>${(D.statLog||[]).map(r=>`<tr>${r.slice(0,5).map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`}
@@ -471,7 +473,7 @@ function info(){
   const rels=people.filter(q=>q!==p).map(q=>({q,v:pairOf(p.name,q.name)})).filter(r=>r.v!=null).sort((a,b)=>b.v-a.v);
   let msgs=hist.length?hist.map(h=>`<div class="msg"><canvas width="52" height="48"></canvas><div class="b">${esc(h.text)}<small>${esc(h.time)}${h.file?' · '+esc(h.file):''}</small></div></div>`).join('')
     :'<span class="sys">아직 마친 작업이 없습니다</span>';
-  if(said.length)msgs+=`<span class="sys">회의: ${esc(D.meeting||'')}</span>`+said.map(x=>`<div class="msg meet"><canvas width="52" height="48"></canvas><div class="b">${esc(x.text)}<small>${esc(x.no)}번 발언 · 회의록 원문</small></div></div>`).join('');
+  if(said.length)msgs+=`<span class="sys">회의: ${esc(D.meeting?mName():'')}</span>`+said.map(x=>`<div class="msg meet"><canvas width="52" height="48"></canvas><div class="b">${esc(x.text)}<small>${esc(x.no)}번 발언 · 회의록 원문</small></div></div>`).join('');
   msgs+=working?`<span class="sys">지금 하는 일 · ${esc(p.state)}</span><div class="msg now"><canvas width="52" height="48"></canvas><div class="b">${esc(p.task||'')} <span class="dots"><i></i><i></i><i></i></span><small>${esc(p.updated||'')}부터</small></div></div>`
     :`<span class="sys">대기 중${p.task?' · '+esc(p.task):''}</span>`;
   el.innerHTML=`<h2>${esc(p.rank)} ${esc(p.name)}</h2><button class="x" aria-label="닫기">닫기</button>
@@ -530,7 +532,9 @@ function cmdbar(){
 }
 // ── 진행 중인 업무: 지금 업무(data.json의 project)와 처리 중인 상황판 요청. 처리를 마친 요청은 기록 창 '업무 기록'으로 간다 ──
 let openWork=null;
-const stCol=s=>s==='전달됨'?'#f2c45c':s==='처리 중'?'#7bb6f2':'#f0a868';
+// 업무 상태는 부장이 보기 쉬운 말로: 처리 중 → 진행 중, 전달됨·대기(아직 시작 전) → 예정
+const stView=s=>s==='처리 중'||s==='진행 중'?'진행 중':s==='전달됨'||s==='대기'||!s?'예정':s;
+const stCol=s=>({'진행 중':'#7bb6f2','예정':'#f2c45c'})[stView(s)]||'#f0a868';
 function workList(){
   const open=reqs.filter(pending),out=[];
   if(D&&D.project)out.push({ref:'project',title:D.project,sub:`업무 · 단계: ${D.stage||'-'}`,status:'진행 중'});
@@ -545,8 +549,8 @@ function works(){
   const rn=document.getElementById('rn'),n=reqs.filter(pending).length;rn.textContent=n;rn.hidden=!n;
   if(openWork&&!list.some(w=>w.ref===openWork))openWork=null;
   rl.innerHTML=`<h3>진행 중인 업무 ${list.length}</h3>`+(list.length?list.map(w=>`<div class="wk${openWork===w.ref?' open':''}" data-ref="${esc(w.ref)}">
-    <button class="wh" aria-expanded="${openWork===w.ref}"><b>${esc(w.title)}</b><small>${esc(w.sub)}</small><i style="background:${stCol(w.status)}">${esc(w.status)}</i></button>
-    ${w.kids.length?`<div class="wsub">${w.kids.map(k=>`<span>└ ${esc(k.kind)}${k.mode?'('+esc(k.mode)+')':''}${k.memo?': '+esc(cut(k.memo,34)):''} <i style="background:${stCol(k.status)}">${esc(k.status||'대기')}</i></span>`).join('')}</div>`:''}
+    <button class="wh" aria-expanded="${openWork===w.ref}"><b>${esc(w.title)}</b><small>${esc(w.sub)}</small><i style="background:${stCol(w.status)}">${esc(stView(w.status))}</i></button>
+    ${w.kids.length?`<div class="wsub">${w.kids.map(k=>`<span>└ ${esc(k.kind)}${k.mode?'('+esc(k.mode)+')':''}${k.memo?': '+esc(cut(k.memo,34)):''} <i style="background:${stCol(k.status)}">${esc(stView(k.status))}</i></span>`).join('')}</div>`:''}
     <div class="wa"${openWork===w.ref?'':' hidden'}><button class="kb" data-a="업무 지시">추가 지시</button><button class="kb" data-a="내부회의">내부회의 요구</button><button class="kb" data-a="중간 보고">중간 보고 요구</button><button class="kb warn" data-a="중단·종결">중단·종결</button></div></div>`).join('')
     :'<p class="empty" style="margin:0">진행 중인 업무가 없습니다. [업무 지시]로 새 업무를 맡기면 여기에 보입니다.</p>');
   rl.querySelectorAll('.wk').forEach(el=>{const w=list.find(x=>x.ref===el.dataset.ref);
@@ -641,6 +645,7 @@ function applyLive(){
   for(const m of D.members){const x=live[m.id];if(!newer(x))continue;
     for(const k of ['state','task','updated'])if(x[k]!=null&&m[k]!==x[k]){m[k]=x[k];ch=true}}
   const t=live.team;if(newer(t))for(const k of ['project','stage','meeting'])if(k in t&&D[k]!==t[k]){D[k]=t[k];ch=true}
+  if(newer(t)&&'meeting_title' in t&&D.meetingTitle!==t.meeting_title){D.meetingTitle=t.meeting_title;ch=true}
   // 회의 발언: 저장 공간 minutes/에 올라온 발언을 지금 회의의 회의록 뒤에 붙인다(게시를 기다리지 않는다)
   if(D.meeting){const have=new Set((D.minutes||[]).map(x=>+x.no)),add=liveMin.filter(x=>x.meeting===D.meeting&&!have.has(+x.no));
     if(add.length){D.minutes=[...(D.minutes||[]),...add.map(x=>({no:String(x.no).padStart(2,'0'),rank:x.rank,name:x.name,text:x.text}))].sort((a,b)=>+a.no-+b.no);ch=true}}

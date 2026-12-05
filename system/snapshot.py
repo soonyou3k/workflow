@@ -125,6 +125,7 @@ def main():
         "project": project,
         "stage": current.get("stage", "대기"),
         "meeting": current.get("meeting"),
+        "meetingTitle": current.get("meeting_title"),
         "members": members,
         "pairs": pairs,
         "cards": cards,
