@@ -1,6 +1,7 @@
 {
-  "project": "팀운영",
+  "project": null,
   "stage": "대기",
   "meeting": "01-내부회의-출퇴근시간",
-  "updated": "2026-12-05 23:43"
+  "updated": "2026-12-05 23:43",
+  "meeting_project": "팀운영"
 }

@@ -416,7 +416,7 @@ function place(){
 
 // 화면 각 창
 function hud(){
-  document.getElementById('proj').textContent=D.project?`업무: ${D.project}`+(D.meeting?` · 회의 중: ${D.meeting}`:''):'진행 중인 업무 없음';
+  document.getElementById('proj').textContent=D.project?`업무: ${D.project}`+(D.meeting?` · 회의 중: ${D.meeting}`:''):D.meeting?`회의 중: ${D.meeting}`:'진행 중인 업무 없음';
   const si=STAGES.indexOf(D.stage);
   document.getElementById('quest').innerHTML=STAGES.map((s,i)=>`<div class="node ${i<si?'done':i===si?'now':''}"><i></i>${esc(s)}</div>`).join('');
   document.getElementById('phase').textContent=`${phaseOf(D.generated)} · ${D.stage}`;

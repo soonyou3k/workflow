@@ -110,12 +110,15 @@ def main():
         })
 
     project = current.get("project")
+    # 업무가 아닌 회의(예: 팀 운영 회의)는 project 없이 meeting_project에 회의록 폴더가 있는 업무 폴더 이름만 둔다
+    mproj = current.get("meeting_project") or project
     cards, meetings, minutes = [], [], []
     if project:
         cards = read_json(f"projects/{project}/board.json", {}).get("cards", [])
-        meetings = meetings_of(project)
+    if mproj:
+        meetings = meetings_of(mproj)
         if current.get("meeting"):
-            minutes = minutes_of(project, current["meeting"])
+            minutes = minutes_of(mproj, current["meeting"])
 
     data = {
         "generated": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
