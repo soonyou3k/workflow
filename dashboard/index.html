@@ -8,7 +8,7 @@
 <style>
 /* VOICE: 사내 상황판이지만 손에 잡히는 게임 화면. 짧은 게임 UI 말투, 숫자는 정확히.
    IDEA: 도트 그래픽 경영 시뮬레이션의 한 화면. 사무실 장면, 파티 창, 퀘스트 창, 대화 기록 창.
-   PICTURE: 캔버스로 그린 맵 세 개(회의실 ← 사무실 → 휴게 공간, 포탈로 이어짐). 창밖 시간대, 회의실 화면의 진행 단계, 책상 위 서류 더미.
+   PICTURE: 맵 세 개(회의실 ← 사무실 → 휴게 공간, 포탈로 이어짐). 맵마다 그림 한 장을 깔고 책상·의자·탁자 조각을 사람과 앞뒤 순서대로 덧그린다. 회의실 화면의 진행 단계와 회의록, 일하는 사람의 켜진 모니터.
    COLOUR and TYPE: 밤색 남색 바탕에 금색 테두리, 상태 색은 한 가지씩. Galmuri11 도트 글꼴.
    LAYOUT: 상단 진행 바, 파티 창 | 장면 | 퀘스트 창, 아래 기록 창 | 정보 창. 좁은 화면에서는 위에서 아래로. */
 :root{color-scheme:dark;--bg:#0c0f1d;--panel:#171c33;--panel2:#20274a;--edge:#3a4372;--gold:#f2c45c;--ink:#eef0ff;--dim:#9aa3c9;--red:#ef6b5b;--green:#7bd389}
@@ -52,7 +52,7 @@ button{font:inherit;color:inherit}
 .hit{position:absolute;background:none;border:0;padding:0;cursor:pointer}
 .tag[hidden],.hit[hidden]{display:none}
 .tag.below{transform:translate(-50%,0);flex-direction:column-reverse}.tag.below .bub::after{bottom:auto;top:-6px;border-top-color:transparent;border-bottom-color:#000}
-.bub{max-width:88px}.tag.sel{z-index:2}
+.bub{max-width:76px}.tag.sel{z-index:2}
 .tag.sel .plate{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold);color:var(--gold)}
 .maptabs{display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap}
 .maptabs button{background:#0f1328;border:2px solid #000;padding:3px 10px;font-size:12px;cursor:pointer;min-height:30px}
@@ -174,6 +174,7 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
   <div class="modal" id="modal" hidden><section class="win dlg" id="dlg" role="dialog" aria-modal="true"></section></div><p class="toast" id="toast" hidden></p>
 </main>
 <script src="chars.js"></script>
+<script src="maps/pieces.js"></script>
 <script src="office.js"></script>
 <script>
 {
@@ -218,26 +219,15 @@ function spots(list){
 const valid=s=>!!s&&(s.map==='office'?!!Office.SEATS[s.seat]:s.map==='meet'?!!Office.MEET[s.meet]:s.map==='lounge'&&!!Office.REST[s.rest]);
 const same=(a,b)=>!!a&&!!b&&a.map===b.map&&a.seat===b.seat&&a.meet===b.meet&&a.rest===b.rest;
 // 자리까지 걸어 들어가는 길(맵 안의 큰 길에서 시작)
-const LANE={office:330,meet:380,lounge:320};
-function approach(s){
-  const P=(x,y)=>({map:s.map,x,y});
-  if(s.seat){const t=Office.SEATS[s.seat];
-    if(s.seat==='lead')return[P(580,LANE.office),P(580,196),P(612,196)];
-    if(t.face==='front'){const lanes=[112,320,532],lx=lanes.reduce((a,b)=>Math.abs(b-t.x)<Math.abs(a-t.x)?b:a);return[P(lx,LANE.office),P(lx,t.Y-34),P(t.x,t.Y-34)]}
-    return[P(t.x,LANE.office),P(t.x,t.Y+58)]}
-  if(s.meet!=null){const m=Office.MEET[s.meet];
-    if(m.far)return[P(640,LANE.meet),P(640,170),P(m.x,170),P(m.x,m.y-2)];
-    if(m.end)return[P(m.x,LANE.meet),P(m.x,m.y+16)];
-    return[P(m.x,LANE.meet),P(m.x,m.y+40)]}
-  const r=Office.REST[s.rest];
-  return[P(r.x,LANE.lounge),P(r.x,r.pose==='stool'?r.y+30:r.pose==='massage'?r.y+12:r.y+18)];
-}
-const portalOf=(a,b)=>{const q=Office.PORTALS[a].find(x=>x.to===b);return{map:a,x:q.x,y:q.y}};
+// 자리까지 걸어 들어가는 길(맵의 큰 길에서 시작). 길은 office.js에 자리마다 적혀 있다
+const spotOf=s=>s.map==='office'?Office.SEATS[s.seat]:s.map==='meet'?(s.present?Office.PRESENT:Office.MEET[s.meet]):Office.REST[s.rest];
+const approach=s=>spotOf(s).path.map(q=>({map:s.map,x:q.x,y:q.y}));
+// 큰 길에서 포탈까지
+const door=(map,to)=>Office.PORTALS[map].find(q=>q.to===to).path.map(q=>({map,x:q.x,y:q.y}));
 function route(a,b){
   const out=[...approach(a)].reverse();
   if(a.map!==b.map){const seq=a.map==='office'||b.map==='office'?[a.map,b.map]:[a.map,'office',b.map];
-    for(let i=0;i<seq.length-1;i++){const from=portalOf(seq[i],seq[i+1]),to=portalOf(seq[i+1],seq[i]);
-      out.push({...from,x:from.x,y:LANE[seq[i]]},from,{...to,jump:1},{...to,y:LANE[seq[i+1]]})}}
+    for(let i=0;i<seq.length-1;i++){const back=door(seq[i+1],seq[i]).reverse();back[0]={...back[0],jump:1};out.push(...door(seq[i],seq[i+1]),...back)}}
   out.push(...approach(b));
   return out;
 }
@@ -279,14 +269,12 @@ function phaseOf(g){const h=+(String(g||'').slice(11,13)||12);return h>=7&&h<17?
 const talkerName=()=>D.minutes&&D.minutes.length?D.minutes[D.minutes.length-1].name:null;
 function draw(){
   const map=mapNow(),talker=talkerName();
-  const desks={};
-  for(const p of people)if(Office.SEATS[p.seat])desks[p.seat]={item:ITEM[p.id],papers:p.papers};
   const list=people.filter(p=>where(p)===map).map(p=>{
     if(walking(p))return{id:p.id,map,x:p.pos.x,y:p.pos.y,dir:p.dir==='back'||p.dir==='front'?null:p.dir,back:p.dir==='back',bob:reduce?0:(t>>1)%2?-1:0};
     return{id:p.id,map,...p.spot,state:p.state,color:sc(p.state),papers:p.papers,item:ITEM[p.id],talk:talker===p.name&&t%6<3,blink:(t+p.id.length*7)%40<2}});
   c.setTransform(K,0,0,K,0,0);c.imageSmoothingEnabled=false;
-  tags=Office.render(c,map,{phase:phaseOf(D.generated),stage:D.stage,stages:STAGES,meeting:D.meeting,lines:(D.minutes||[]).length,desks},list,reduce?0:t);
-  if(phaseOf(D.generated)==='밤'){c.fillStyle='rgba(20,24,60,.16)';c.fillRect(0,Office.WALL,LW,LH-Office.WALL)}
+  tags=Office.render(c,map,{phase:phaseOf(D.generated),stage:D.stage,stages:STAGES,meeting:D.meeting,lines:(D.minutes||[]).length},list,reduce?0:t);
+  if(phaseOf(D.generated)==='밤'){c.fillStyle='rgba(20,24,60,.16)';c.fillRect(0,0,LW,LH)}
 }
 function pairOf(a,b){const P=D.pairs||{};return P[a+'|'+b]??P[b+'|'+a]??null}
 
@@ -315,7 +303,7 @@ function place(){
     tag.style.left=g.x/LW*100+'%';tag.style.top=g.y/LH*100+'%';
     hit.style.left=(g.x-16)/LW*100+'%';hit.style.top=(g.hy-2)/LH*100+'%';hit.style.width=32/LW*100+'%';hit.style.height=(w?54:44)/LH*100+'%';
     const goal=MAPN[p.spot.map];
-    const txt=w?(p.spot.map==='meet'?'회의실로 이동':p.spot.map==='office'?'자리로 이동':`${goal}로 이동`):p.spot.map==='meet'?(talker===p.name?'발언 중':''):p.state!=='대기'?cut(p.task,9):'';
+    const txt=w?(p.spot.map==='meet'?'회의실로 이동':p.spot.map==='office'?'자리로 이동':`${goal}로 이동`):p.spot.map==='meet'?(talker===p.name?'발언 중':''):p.state!=='대기'?cut(p.task,7):'';
     b.hidden=!txt;b.firstChild.textContent=txt;tag.querySelector('em').hidden=sel!==p.id;b.classList.toggle('talk',talker===p.name&&p.spot.map==='meet');
     tag.style.translate='0 0';placed.push(tag)}
   // 겹치는 이름표는 위(아래 붙는 이름표는 아래)로 비켜 놓는다
@@ -332,7 +320,7 @@ function hud(){
   document.getElementById('quest').innerHTML=STAGES.map((s,i)=>`<div class="node ${i<si?'done':i===si?'now':''}"><i></i>${esc(s)}</div>`).join('');
   document.getElementById('phase').textContent=`${phaseOf(D.generated)} · ${D.stage}`;
   document.getElementById('gen').textContent=`갱신 ${D.generated}`;
-  document.getElementById('legend').innerHTML=Object.entries(SC).map(([k,v])=>`<span style="--c:${v}">${k}${k==='대기'?'':' 중'}</span>`).join('')+'<span style="--c:#e2dccb">책상 위 서류: 마친 작업 수</span>';
+  document.getElementById('legend').innerHTML=Object.entries(SC).map(([k,v])=>`<span style="--c:${v}">${k}${k==='대기'?'':' 중'}</span>`).join('');
 }
 function portrait(cnv,p,big){const g=cnv.getContext('2d');g.clearRect(0,0,cnv.width,cnv.height);Chars.face(g,p.id,0,0,cnv.width,cnv.height)}
 function party(){
