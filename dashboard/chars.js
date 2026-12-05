@@ -549,8 +549,27 @@
     return b;
   }
 
+  // 그림 파일(직원별 앞, 뒤, 왼쪽, 오른쪽)이 있으면 그것을 쓴다. 한 칸은 80×112(이 모듈 단위의 두 배).
+  // 그림이 없는 직원(새로 채용한 직원 등)은 코드로 그린 캐릭터를 쓴다.
+  const SHEET = { ids: [], img: {}, fw: 80, fh: 112 };
+  function useSheets(ids, urls) {
+    SHEET.ids = ids;
+    return Promise.all(Object.entries(urls).map(([d, u]) => new Promise(res => {
+      const im = new Image(); im.onload = () => { SHEET.img[d] = im; cache.clear(); res(true) }; im.onerror = () => res(false); im.src = u;
+    })));
+  }
   const cache = new Map();
   function sprite(id, o = {}) {
+    const dir = o.back ? 'back' : o.dir === 'left' || o.dir === 'right' ? o.dir : 'front';
+    const i = SHEET.ids.indexOf(id);
+    if (i >= 0 && SHEET.img[dir]) {
+      const key = `${id}|sheet|${dir}`;
+      if (cache.has(key)) return cache.get(key);
+      const cv = document.createElement('canvas'); cv.width = SHEET.fw; cv.height = SHEET.fh;
+      cv.getContext('2d').drawImage(SHEET.img[dir], i * SHEET.fw, 0, SHEET.fw, SHEET.fh, 0, 0, SHEET.fw, SHEET.fh);
+      cache.set(key, cv);
+      return cv;
+    }
     const key = `${id}|${o.back ? 1 : 0}|${o.blink ? 1 : 0}|${o.talk ? 1 : 0}|${o.step || 0}`;
     if (cache.has(key)) return cache.get(key);
     const b = build(lookOf(id), o);
@@ -560,17 +579,18 @@
     cache.set(key, cv);
     return cv;
   }
-  // (x, y)를 발 가운데로 해서 scale배로 그린다
+  // (x, y)를 발 가운데로 해서 scale배로 그린다(크기는 이 모듈 단위 40×56 기준)
   function draw(ctx, id, x, y, o = {}) {
     const s = o.scale || 1, cv = sprite(id, o);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(cv, Math.round(x - (W / 2) * s), Math.round(y - 55 * s + (o.bob || 0) * s), W * s, H * s);
   }
-  // 얼굴만 잘라 그린다(목록, 정보 창용)
+  // 얼굴만 잘라 그린다(목록, 정보 창용). 칸의 가로세로 비율에 맞춰 위쪽을 잘라 채운다
   function face(ctx, id, dx, dy, dw, dh, o = {}) {
-    const cv = sprite(id, o);
+    const cv = sprite(id, o), k = cv.width / W;
+    const ch = 34, cw = Math.min(W, ch * dw / dh);
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(cv, 4, 0, 32, 34, dx, dy, dw, dh);
+    ctx.drawImage(cv, (W - cw) / 2 * k, 0, cw * k, ch * k, dx, dy, dw, dh);
   }
-  window.Chars = { W, H, LOOKS, lookOf, sprite, draw, face };
+  window.Chars = { W, H, LOOKS, lookOf, sprite, draw, face, useSheets };
 })();

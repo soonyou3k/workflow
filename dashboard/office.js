@@ -587,8 +587,24 @@
 
   // ── 사람 그리기 ──
   const spr = (id, o) => Chars.sprite(id, o);
-  function upper(id, x, top, rows, o) { g.drawImage(spr(id, o), 0, 0, 40, rows, Math.round(x - 20), Math.round(top), 40, rows) }
+  // 윗몸만 그린다(앉은 자리). 그림 파일 캐릭터는 두 배 크기라 원본에서 두 배로 잘라 온다
+  function upper(id, x, top, rows, o) { const sp = spr(id, o), k = sp.width / 40; g.drawImage(sp, 0, 0, 40 * k, rows * k, Math.round(x - 20), Math.round(top), 40, rows) }
   function cupAt(x, y) { R(x, y, 5, 6, '#3a3048'); R(x + 1, y + 1, 3, 4, '#ffffff'); R(x + 1, y + 1, 3, 1, '#6a3a1a'); px(x + 2, y - 2, 'rgba(255,255,255,.7)'); px(x + 3, y - 4, 'rgba(255,255,255,.5)') }
+
+  // 배경(벽, 바닥, 붙박이)은 바뀔 때만 다시 그려 둔다
+  const BG = new Map();
+  function bg(ctx, map, st, fn) {
+    const key = [map, ctx.canvas.width, st.phase, st.stage, st.meeting, st.lines].join('|');
+    let cv = BG.get(key);
+    if (!cv) {
+      if (BG.size > 8) BG.clear();
+      cv = document.createElement('canvas'); cv.width = ctx.canvas.width; cv.height = ctx.canvas.height;
+      const gg = cv.getContext('2d'); gg.setTransform(ctx.getTransform()); gg.imageSmoothingEnabled = false;
+      const keep = g; g = gg; fn(st); g = keep;
+      BG.set(key, cv);
+    }
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(cv, 0, 0); ctx.restore();
+  }
 
   // 전체 장면
   // st: { phase, stage, stages, meeting, lines }
@@ -602,12 +618,12 @@
     const look = p => ({ talk: p.talk, blink: p.blink });
 
     if (map === 'office') {
-      officeBg(st); officeProps(add, st, t);
+      bg(ctx, map, st, officeBg); officeProps(add, st, t);
       for (const I of ISLANDS) {
         const occBack = {}, occFront = {};
         for (const [k, s] of Object.entries(SEATS)) if (s.isl === ISLANDS.indexOf(I)) {
           const p = here.find(q => q.seat === k);
-          const o = p ? { state: p.state, color: p.color, papers: p.papers, item: p.item } : {};
+          const o = p ? { state: p.state, color: p.color, papers: p.papers, item: p.item } : (st.desks && st.desks[k]) || {};
           (s.face === 'front' ? occBack : occFront)[s.dx] = o;
           if (s.face === 'front') {
             const top = I.Y - 24;
@@ -615,7 +631,7 @@
             if (p) { add(I.Y - 59, () => upper(p.id, s.x, top - 40, 40, look(p))); tags.push({ id: p.id, x: s.x, y: top - 38 }) }
           } else {
             const ctop = I.Y + 28;
-            if (p) { add(I.Y + 40, () => upper(p.id, s.x, I.Y - 10, 48, { back: true })); tags.push({ id: p.id, x: s.x, y: ctop + 32, below: 1 }) }
+            if (p) { add(I.Y + 40, () => upper(p.id, s.x, I.Y - 10, 48, { back: true })); tags.push({ id: p.id, x: s.x, y: ctop + 32, below: 1, hy: I.Y - 8 }) }
             add(I.Y + 41, () => chairFront(s.x, ctop));
           }
         }
@@ -626,10 +642,10 @@
       const L = SEATS.lead, lp = here.find(q => q.seat === 'lead');
       add(150, () => chairBehind(L.x, L.Y - 70, '#3a2e3a', 34, 40));
       if (lp) { add(151, () => upper(lp.id, L.x, L.Y - 20 - 40, 40, look(lp))); tags.push({ id: lp.id, x: L.x, y: L.Y - 58 }) }
-      add(L.Y + 6, () => leadDesk(lp ? { state: lp.state, color: lp.color, papers: lp.papers, item: lp.item } : {}, t));
+      add(L.Y + 6, () => leadDesk(lp ? { state: lp.state, color: lp.color, papers: lp.papers, item: lp.item } : (st.desks && st.desks.lead) || {}, t));
     }
     if (map === 'meet') {
-      meetBg(st); meetProps(add, st, t);
+      bg(ctx, map, st, meetBg); meetProps(add, st, t);
       add(TABLE.y, () => tableDraw());
       MEET.forEach((m, i) => {
         const p = here.find(q => q.meet === i);
@@ -641,7 +657,7 @@
           if (p) { add(m.y - 2, () => upper(p.id, m.x, m.y - 44, 46, look(p))); tags.push({ id: p.id, x: m.x, y: m.y - 42 }) }
           add(m.y + 1, () => chairSeatFront(m.x, m.y, '#3a4466'));
         } else {
-          if (p) { add(m.y + 10, () => upper(p.id, m.x, m.y - 30, 48, { back: true })); tags.push({ id: p.id, x: m.x, y: m.y + 42, below: 1 }) }
+          if (p) { add(m.y + 10, () => upper(p.id, m.x, m.y - 30, 48, { back: true })); tags.push({ id: p.id, x: m.x, y: m.y + 42, below: 1, hy: m.y - 28 }) }
           add(m.y + 11, () => chairFront(m.x, m.y + 10, '#3a4466'));
         }
       });
@@ -649,10 +665,10 @@
       if (pp) { add(PRESENT.y, () => Chars.draw(g, pp.id, PRESENT.x, PRESENT.y, { talk: pp.talk })); tags.push({ id: pp.id, x: PRESENT.x, y: PRESENT.y - 52 }) }
     }
     if (map === 'lounge') {
-      loungeBg(st); loungeProps(add, st, t);
+      bg(ctx, map, st, loungeBg); loungeProps(add, st, t);
       REST.forEach((r, i) => {
         const p = here.find(q => q.rest === i);
-        if (r.pose === 'stool') { add(r.y + 1, () => stool(r.x, r.y + 14)); if (p) { add(r.y, () => upper(p.id, r.x, r.y - 34, 50, { back: true })); tags.push({ id: p.id, x: r.x, y: r.y + 32, below: 1 }) } }
+        if (r.pose === 'stool') { add(r.y + 1, () => stool(r.x, r.y + 14)); if (p) { add(r.y, () => upper(p.id, r.x, r.y - 34, 50, { back: true })); tags.push({ id: p.id, x: r.x, y: r.y + 32, below: 1, hy: r.y - 32 }) } }
         if (!p) return;
         if (r.pose === 'sofa' || r.pose === 'armchair') { add(r.pose === 'sofa' ? 121 : 223, () => upper(p.id, r.x, r.y - 48, 46, look(p))); tags.push({ id: p.id, x: r.x, y: r.y - 46 }) }
         if (r.pose === 'massage') { add(351, () => upper(p.id, r.x, r.y - 48, 46, look(p))); tags.push({ id: p.id, x: r.x, y: r.y - 46 }) }
@@ -662,10 +678,11 @@
     }
     // 걷는 사람
     for (const p of here) if (p.x !== undefined && p.seat === undefined && p.meet === undefined && p.rest === undefined && !p.present) {
-      add(p.y, () => { shadow(p.x, p.y, 9, 3, .25); Chars.draw(g, p.id, p.x, p.y, { step: p.step, back: p.back, ...look(p) }); if (p.cup && !p.back) cupAt(p.x + 8, p.y - 15) });
+      add(p.y, () => { shadow(p.x, p.y, 9, 3, .25); Chars.draw(g, p.id, p.x, p.y, { step: p.step, back: p.back, dir: p.dir, bob: p.bob, ...look(p) }); if (p.cup && !p.back && !p.dir) cupAt(p.x + 8, p.y - 15) });
       tags.push({ id: p.id, x: p.x, y: p.y - 52 });
     }
     items.sort((a, b) => a.y - b.y).forEach(i => i.f());
+    for (const tg of tags) { tg.hy ??= tg.y; tg.map = map }
     return tags;
   }
   function placeMap(p) {
@@ -675,5 +692,5 @@
     return 'office';
   }
 
-  window.Office = { W, H, WALL, MAPS, PORTALS, SEATS, MEET, PRESENT, REST, TABLE, render, placeMap };
+  window.Office = { W, H, WALL, MAPS, PORTALS, SEATS, MEET, PRESENT, REST, TABLE, ISLANDS, render, placeMap, clearCache: () => BG.clear() };
 })();

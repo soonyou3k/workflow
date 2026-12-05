@@ -8,7 +8,7 @@
 <style>
 /* VOICE: 사내 상황판이지만 손에 잡히는 게임 화면. 짧은 게임 UI 말투, 숫자는 정확히.
    IDEA: 도트 그래픽 경영 시뮬레이션의 한 화면. 사무실 장면, 파티 창, 퀘스트 창, 대화 기록 창.
-   PICTURE: 캔버스로 그린 사무실 장면(창밖 시간대, 화이트보드의 진행 단계, 책상 위 서류 더미, 회의실).
+   PICTURE: 캔버스로 그린 맵 세 개(회의실 ← 사무실 → 휴게 공간, 포탈로 이어짐). 창밖 시간대, 회의실 화면의 진행 단계, 책상 위 서류 더미.
    COLOUR and TYPE: 밤색 남색 바탕에 금색 테두리, 상태 색은 한 가지씩. Galmuri11 도트 글꼴.
    LAYOUT: 상단 진행 바, 파티 창 | 장면 | 퀘스트 창, 아래 기록 창 | 정보 창. 좁은 화면에서는 위에서 아래로. */
 :root{color-scheme:dark;--bg:#0c0f1d;--panel:#171c33;--panel2:#20274a;--edge:#3a4372;--gold:#f2c45c;--ink:#eef0ff;--dim:#9aa3c9;--red:#ef6b5b;--green:#7bd389}
@@ -50,6 +50,15 @@ button{font:inherit;color:inherit}
 .bub{overflow:visible}.bub>i{display:block;font-style:normal;overflow:hidden;text-overflow:ellipsis}.bub::after{content:"";position:absolute;left:50%;bottom:-6px;margin-left:-3px;border:3px solid transparent;border-top-color:#000}
 .bub.talk{background:var(--gold)}
 .hit{position:absolute;background:none;border:0;padding:0;cursor:pointer}
+.tag[hidden],.hit[hidden]{display:none}
+.tag.below{transform:translate(-50%,0);flex-direction:column-reverse}.tag.below .bub::after{bottom:auto;top:-6px;border-top-color:transparent;border-bottom-color:#000}
+.bub{max-width:88px}.tag.sel{z-index:2}
+.tag.sel .plate{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold);color:var(--gold)}
+.maptabs{display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap}
+.maptabs button{background:#0f1328;border:2px solid #000;padding:3px 10px;font-size:12px;cursor:pointer;min-height:30px}
+.maptabs button b{font-weight:400;color:var(--dim);margin-left:2px}
+.maptabs button[aria-selected=true]{background:var(--gold);color:#1d1400}.maptabs button[aria-selected=true] b{color:#5a4200}
+.maptabs .auto{margin-left:auto;color:var(--dim)}
 .hit:focus-visible{outline:2px solid var(--gold)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:11px;color:var(--dim)}
 .legend span::before{content:"";display:inline-block;width:9px;height:9px;margin-right:4px;background:var(--c);box-shadow:0 0 0 1px #000;vertical-align:-1px}
@@ -57,7 +66,7 @@ button{font:inherit;color:inherit}
 .party{grid-area:party;display:flex;flex-direction:column;gap:6px}
 .mem{display:grid;grid-template-columns:36px 1fr;gap:2px 8px;align-items:center;text-align:left;background:var(--panel2);border:2px solid #0a0c18;padding:5px 6px;cursor:pointer;min-height:44px}
 .mem:hover{border-color:var(--edge)}.mem.sel{border-color:var(--gold)}
-.mem canvas{grid-row:span 3;width:36px;height:33px;image-rendering:pixelated;background:#0d1124}
+.mem canvas{grid-row:span 3;width:36px;height:33px;image-rendering:pixelated;background:#2a3260}
 .mem .nm{display:flex;justify-content:space-between;gap:4px;font-size:12px;white-space:nowrap}.mem .nm>span{overflow:hidden;text-overflow:ellipsis}.mem .nm i{flex:none}
 .mem .nm i{font-style:normal;font-size:10px;padding:0 4px;color:#000;background:var(--c)}
 .bar{height:5px;background:#0a0c18;position:relative}
@@ -83,7 +92,7 @@ button{font:inherit;color:inherit}
 /* 정보 창 */
 .info{grid-area:info}
 .prof{display:grid;grid-template-columns:72px 1fr;gap:10px;align-items:center;margin-bottom:8px}
-.prof canvas{width:72px;height:84px;image-rendering:pixelated;background:#0d1124;box-shadow:0 0 0 2px #000}
+.prof canvas{width:72px;height:84px;image-rendering:pixelated;background:#2a3260;box-shadow:0 0 0 2px #000}
 .prof b{font:700 15px Galmuri14,Galmuri11,sans-serif;display:block}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:1px 10px;font-size:12px;color:var(--dim)}
 .kv dd{margin:0;color:var(--ink);text-align:right;white-space:nowrap}
@@ -93,7 +102,7 @@ button{font:inherit;color:inherit}
 .rels{display:flex;flex-direction:column;gap:2px}.rels .meter{grid-template-columns:52px 1fr 26px}
 .info{display:flex;flex-direction:column}.info>h2{padding-right:56px}
 .who2{display:grid;grid-template-columns:44px 1fr;gap:8px;align-items:center;padding-right:52px}
-.who2 canvas{width:44px;height:52px;image-rendering:pixelated;background:#0d1124;box-shadow:0 0 0 2px #000}
+.who2 canvas{width:44px;height:52px;image-rendering:pixelated;background:#2a3260;box-shadow:0 0 0 2px #000}
 .who2 b{font:700 14px Galmuri14,Galmuri11,sans-serif;display:block}
 .who2 .meter{margin:1px 0;grid-template-columns:34px 1fr 22px;font-size:11px}.who2 .meter .bar{height:5px}
 details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:var(--dim);min-height:24px}
@@ -153,7 +162,8 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
   </header>
   <section class="win party" id="party"><h2>팀원 <small id="cnt"></small></h2></section>
   <section class="win scene">
-    <div class="stage" id="stage"><canvas id="cv" width="320" height="180" aria-label="사무실 장면"></canvas><div id="ov"></div></div>
+    <div class="maptabs" id="maptabs" role="tablist" aria-label="장면 고르기"></div>
+    <div class="stage" id="stage"><canvas id="cv" width="1536" height="864" aria-label="사무실 장면"></canvas><div id="ov"></div></div>
     <div class="legend" id="legend"></div>
     <div class="cmd" id="cmd"></div><div class="reqs" id="reqs" aria-live="polite"></div>
   </section>
@@ -163,191 +173,156 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
   <p class="foot">버튼을 누르면 이 화면의 댓글로 팀장에게 요청이 전달됩니다(처음 한 번은 허용 여부를 묻습니다). 우체통은 부장님만 봅니다. 사무실 화면은 팀장이 작업 단위마다 자료를 올리면 갱신됩니다.</p>
   <div class="modal" id="modal" hidden><section class="win dlg" id="dlg" role="dialog" aria-modal="true"></section></div><p class="toast" id="toast" hidden></p>
 </main>
+<script src="chars.js"></script>
+<script src="office.js"></script>
 <script>
 {
 const STAGES=['각자 기획','아이디어 회의','3안 디벨롭','2안 압축','최종안 결정','보고'];
 const COLS=['진행 중','검토','할 일','완료'];
 const SC={'조사':'#5b9cf0','기획':'#a77cf0','작성':'#3cc5b5','회의':'#f0a040','보고':'#f0606a','대기':'#8a90a6'};
 const sc=s=>SC[(s||'대기').slice(0,2)]||SC['대기'];
-const LOOK={
- 'han-doyun':{shirt:'#2f3f6e',hair:'#2b1d14',style:'short',glasses:1,tie:1},
- 'seo-jimin':{shirt:'#c0504d',hair:'#4a2c1a',style:'long'},
- 'jeong-taeo':{shirt:'#4f8a3c',hair:'#1b1b1b',style:'spiky'},
- 'park-junho':{shirt:'#d08a2a',hair:'#3a2a1a',style:'short',phones:1},
- 'lee-haeun':{shirt:'#7a5cb0',hair:'#5a3a2a',style:'pony'},
- 'choi-yuna':{shirt:'#2f8fb0',hair:'#6b4226',style:'bob'},
- 'kim-seoyeon':{shirt:'#d0608a',hair:'#2a2a2a',style:'bun'},
- 'yoon-jaemin':{shirt:'#6a6f78',hair:'#4a3020',style:'spiky',glasses:1}};
-const SPARE=[{shirt:'#8a6d1f',hair:'#2b2b2b',style:'short'},{shirt:'#3a8a7a',hair:'#5a3a1a',style:'bob'}];
-const SEATS={lead:{x:106,y:78},r1:{x:28,y:114},r2:{x:72,y:114},r3:{x:128,y:114},r4:{x:172,y:114},r5:{x:28,y:156},i1:{x:72,y:156},i2:{x:128,y:156},s1:{x:172,y:156}};
-const MC=[{x:258,y:124,f:1},{x:280,y:124,f:1},{x:237,y:125,f:1},{x:301,y:125,f:1},{x:248,y:154},{x:269,y:155},{x:290,y:154},{x:228,y:150}];
+// 직원 색(기록 창 이름 색)
+const LOOK={'han-doyun':{shirt:'#2f3f6e'},'seo-jimin':{shirt:'#c0504d'},'jeong-taeo':{shirt:'#4f8a3c'},'park-junho':{shirt:'#d08a2a'},
+ 'lee-haeun':{shirt:'#7a5cb0'},'choi-yuna':{shirt:'#2f8fb0'},'kim-seoyeon':{shirt:'#d0608a'},'yoon-jaemin':{shirt:'#6a6f78'}};
+const SPARE=[{shirt:'#8a6d1f'},{shirt:'#3a8a7a'}];
+// 그림 파일이 있는 직원(sprites/*.png 칸 순서)
+const SPRITE_IDS=['han-doyun','seo-jimin','jeong-taeo','park-junho','lee-haeun','choi-yuna','kim-seoyeon','yoon-jaemin'];
+// 책상 위 개인 소품, 쉴 때 즐겨 가는 자리(휴게 공간 자리 번호)
+const ITEM={'han-doyun':'trophy','seo-jimin':'tumbler','jeong-taeo':'energy','park-junho':'figure','lee-haeun':'cactus','choi-yuna':'books','kim-seoyeon':'doll','yoon-jaemin':'mug'};
+const FAV={'han-doyun':9,'seo-jimin':7,'jeong-taeo':5,'park-junho':3,'lee-haeun':4,'choi-yuna':6,'kim-seoyeon':0,'yoon-jaemin':1};
+const MAPS=['meet','office','lounge'],MAPN={meet:'회의실',office:'사무실',lounge:'휴게 공간'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const cut=(s,n)=>{const a=[...String(s||'')];return a.length>n?a.slice(0,n-1).join('')+'…':a.join('')};
 const relColor=v=>v>=70?'#7bd389':v>=55?'#c6e07a':v>=45?'#e8e3c8':v>=30?'#f0a868':'#ef6b5b';
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let D=null,sel=null,qtab='진행 중',ltab='업무 기록',people=[];
+let D=null,sel=null,qtab='진행 중',ltab='업무 기록',people=[],view=null,autoView='office',tags=[];
 const cv=document.getElementById('cv'),c=cv.getContext('2d'),ov=document.getElementById('ov');
-
-function R(x,y,w,h,col){c.fillStyle=col;c.fillRect(x,y,w,h)}
+const LW=768,LH=432,K=cv.width/LW;  // 장면 단위(768×432)와 캔버스 배율
 function shade(hex,k){const n=parseInt(hex.slice(1),16);const f=v=>Math.max(0,Math.min(255,Math.round(v*k)));return'#'+[f(n>>16),f(n>>8&255),f(n&255)].map(v=>v.toString(16).padStart(2,'0')).join('')}
+Chars.useSheets(SPRITE_IDS,{front:'sprites/front.png',back:'sprites/back.png',left:'sprites/left.png',right:'sprites/right.png'}).then(()=>{if(D){party();info()}});
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>Office.clearCache());
 
-// 사람 한 명. (x,y)는 앉은 자리 또는 발 위치. back은 뒷모습.
-function person(g,L,x,y,o){
-  const X=Math.round(x)-6,Y=Math.round(y)-20+(o.bob||0),P=(dx,dy,w,h,col)=>{g.fillStyle=col;g.fillRect(X+dx,Y+dy,w,h)};
-  const skin=L.skin||'#f3c9a0',hair=L.hair,dk=shade(L.shirt,.72);
-  if(o.pose!=='sit'){g.fillStyle='rgba(0,0,0,.28)';g.fillRect(X+1,Y+20-(o.bob||0),10,2)}
-  if(o.back){P(1,1,10,9,hair);P(2,0,8,1,hair);if(L.style==='pony')P(5,9,2,4,hair);if(L.style==='bun')P(4,-2,4,3,hair);if(L.style==='long')P(1,9,10,4,hair)}
-  else{
-    if(L.style==='long')P(1,2,10,11,hair);if(L.style==='bob')P(1,2,10,8,hair);
-    P(2,3,8,6,skin);P(1,5,1,2,skin);P(10,5,1,2,skin);
-    P(2,1,8,3,hair);P(1,2,1,3,hair);P(10,2,1,3,hair);P(2,4,2,1,hair);P(8,4,1,1,hair);
-    if(L.style==='spiky'){P(2,0,1,1,hair);P(5,0,2,1,hair);P(9,0,1,1,hair)}
-    if(L.style==='bob')P(4,4,4,1,hair);
-    if(L.style==='pony')P(10,3,2,6,hair);
-    if(L.style==='bun')P(4,-2,4,3,hair);
-    if(!o.blink){P(4,6,1,2,'#1b1424');P(7,6,1,2,'#1b1424')}else{P(4,7,1,1,'#7a5040');P(7,7,1,1,'#7a5040')}
-    if(L.glasses){P(3,6,3,1,'#222');P(6,6,3,1,'#222');P(3,7,1,1,'#222');P(8,7,1,1,'#222')}
-    if(L.style==='long'||L.style==='bob'||L.style==='pony'||L.style==='bun'){P(3,8,1,1,'#f4a0a0');P(8,8,1,1,'#f4a0a0')}
-    P(5,8,2,1,o.talk?'#7a2a2a':'#c47a6a');
-    if(L.phones){P(0,3,1,4,'#222');P(11,3,1,4,'#222');P(1,0,10,1,'#333')}
-  }
-  P(5,9,2,1,skin);P(1,10,10,7,L.shirt);P(9,10,2,7,dk);
-  if(!o.back){if(L.tie){P(4,10,4,1,'#fff');P(5,11,2,4,'#b8323a')}else P(5,10,2,1,shade(L.shirt,1.35))}
-  if(o.pose==='sit'){P(0,11,1,5,L.shirt);P(11,11,1,5,dk)}
-  else{const s=o.step||0;P(0,11+(s?1:0),1,5,L.shirt);P(11,11+(s?0:1),1,5,dk);P(0,16+(s?1:0),1,1,skin);P(11,16+(s?0:1),1,1,skin);
-    P(3,17,2,s===1?2:3,'#2d3250');P(7,17,2,s===2?2:3,'#2d3250');P(3,19+(s===1?-1:0),2,1,'#111');P(7,19+(s===2?-1:0),2,1,'#111')}
-}
-
-function chair(x,y){R(x-7,y-13,14,8,'#2b3050');R(x-7,y-13,14,1,'#3d446e')}
-function desk(x,y,st,papers,t,wide){
-  const w=wide?44:32,L=x-w/2-1;
-  {
-    R(L,y-6,w,6,'#b98552');R(L,y-6,w,1,'#d4a26c');R(L,y,w,7,'#7d5432');R(L,y+6,w,1,'#4d311c');R(L+1,y+7,2,2,'#3a2414');R(L+w-3,y+7,2,2,'#3a2414');
-    // 모니터: 화면 색이 상태
-    const mx=L+1;R(mx,y-14,10,8,'#20243a');const on=st!=='대기';
-    R(mx+1,y-13,8,5,on?sc(st):'#30364f');if(on){R(mx+2,y-12+(t%3),5,1,'#ffffff88');R(mx+2,y-10,3,1,'#ffffff55')}
-    R(mx+4,y-6,2,1,'#20243a');
-    // 서류 더미: 한 일이 쌓인 만큼
-    const n=Math.min(papers,9);for(let i=0;i<n;i++){R(L+w-9,y-7-i,7,1,i%2?'#f4f1e8':'#e2dccb')}
-    R(L+w-13,y-9,3,3,'#e8e8f0');R(L+w-13,y-9,3,1,'#6a3a20');
-    if(wide){R(x-6,y-3,12,3,'#f2c45c');R(x-6,y-3,12,1,'#ffe29a')}
-  }
-}
-
-function room(phase,stage,meeting){
-  // 벽
-  R(0,0,320,46,'#d8cbb0');R(0,0,320,2,'#bfb194');R(0,38,213,8,'#a8865e');R(0,38,213,1,'#c49f74');
-  R(217,0,103,46,'#c7d3d6');R(217,38,103,8,'#8aa0a8');
-  // 창문
-  const sky=phase==='낮'?['#7ec4f0','#bfe6ff']:phase==='저녁'?['#f08a5d','#ffcf8a']:['#121a3c','#26305e'];
-  R(8,6,46,26,'#f4efe4');R(10,8,42,22,sky[0]);R(10,8,42,8,sky[1]);R(30,8,2,22,'#f4efe4');R(10,18,42,1,'#f4efe4');
-  if(phase==='밤'){R(16,11,1,1,'#fff');R(40,13,1,1,'#fff');R(24,22,1,1,'#ccd');R(44,10,3,3,'#f4f0c8')}else R(44,24,8,4,'#ffffff99');
-  // 화이트보드: 진행 단계
-  R(66,4,80,30,'#6d6f78');R(68,6,76,26,'#f6f7f9');R(66,34,80,2,'#555864');
-  const si=STAGES.indexOf(stage);
-  for(let i=0;i<6;i++){const bx=72+i*12;R(bx,13,9,9,i<si?'#7bd389':i===si?'#f2c45c':'#d6d9e2');if(i<5)R(bx+9,17,3,1,'#9aa0b0');if(i<si){R(bx+2,17,2,2,'#2d6b3a');R(bx+4,16,3,1,'#2d6b3a')}}
-  R(72,25,40,1,'#9aa0b0');R(72,28,26,1,'#c0c4d0');
-  // 시계, 책장, 정수기, 화분
-  R(156,8,12,12,'#2b2f45');R(157,9,10,10,'#f4f4f4');R(161,10,1,5,'#222');R(161,14,4,1,'#c33');
-  R(176,10,32,42,'#6b4426');for(let s=0;s<3;s++){R(178,13+s*13,28,10,'#3d2616');for(let b=0;b<7;b++)R(179+b*4,14+s*13+(b%3),3,9-(b%3),['#c0504d','#2f8fb0','#f2c45c','#4f8a3c','#7a5cb0','#e2dccb','#d08a2a'][(b+s*2)%7])}
-  R(196,52,10,4,'#00000033');
-  // 바닥
-  R(0,46,213,134,'#b98b5a');for(let y=46;y<180;y+=7){R(0,y,213,1,'#a6784a');for(let x=(y/7%2)*20;x<213;x+=40)R(x,y,1,7,'#a6784a')}
-  R(217,46,103,134,'#4f5d92');R(221,50,95,126,'#5c6ca4');for(let y=54;y<174;y+=8)for(let x=225;x<312;x+=8)R(x,y,1,1,'#6c7cb6');
-  R(4,160,10,12,'#8a5a3a');R(2,146,14,14,'#3f8a4a');R(5,142,8,6,'#56a862');R(196,160,10,12,'#8a5a3a');R(194,147,14,14,'#3f8a4a');R(197,143,8,6,'#56a862');
-  R(190,46,10,20,'#dfe6ee');R(191,40,8,8,'#7cc4f0');R(191,58,8,1,'#9aa');
-  // 회의실 벽면 화면
-  R(240,6,58,28,'#1a1d2c');R(242,8,54,24,meeting?'#1f3b6a':'#232838');if(meeting){R(246,12,30,2,'#f2c45c');R(246,17,44,1,'#9fc0ff');R(246,21,38,1,'#9fc0ff');R(246,25,40,1,'#9fc0ff')}
-  // 유리 칸막이와 문
-  R(213,46,4,52,'#8a9bc0');R(214,46,2,52,'#c8d8f0aa');R(213,126,4,54,'#8a9bc0');R(214,126,2,54,'#c8d8f0aa');R(213,98,4,1,'#5a6a90');R(213,125,4,1,'#5a6a90');
-}
-
-function table(){return()=>{
-  for(let dy=-12;dy<=12;dy++){const w=Math.round(36*Math.sqrt(1-(dy/12.6)**2));R(269-w,132+dy,w*2,1,dy<-9?'#c08a52':'#9a6638')}
-  R(240,144,58,3,'#6a4224');R(256,126,8,6,'#f4f1e8');R(276,128,8,6,'#f4f1e8');R(266,131,6,3,'#e8e8f0');
-}}
-
-// 자리 정하기
+// ── 자리 정하기: 회의 중이면 회의실, 일하는 중이면 자기 책상, 대기면 휴게 공간 ──
 const inMeeting=p=>!!D.meeting&&(p.state==='회의 중'||p.role==='팀장');
-function placeOf(p,list){
-  if(inMeeting(p)){const others=list.filter(q=>inMeeting(q)&&q.role!=='팀장');const i=p.role==='팀장'?0:1+others.indexOf(p);return{...MC[i%MC.length],meet:1}}
-  return SEATS[p.seat]||SEATS.s1;
+function spots(list){
+  const out={},taken=new Set(),n=Office.REST.length;
+  const meet=list.filter(inMeeting),boss=meet.find(q=>q.role==='팀장');
+  meet.filter(q=>q!==boss).forEach((q,i)=>out[q.id]={map:'meet',meet:(i+1)%Office.MEET.length});
+  if(boss)out[boss.id]={map:'meet',meet:0};
+  for(const p of list){if(out[p.id])continue;
+    if(p.state!=='대기'){out[p.id]={map:'office',seat:Office.SEATS[p.seat]?p.seat:'s1'};continue}
+    let r=FAV[p.id];if(r==null||taken.has(r)){r=0;while(taken.has(r)&&r<n-1)r++}
+    taken.add(r);out[p.id]={map:'lounge',rest:r}}
+  return out;
 }
-function pathBetween(a,b){
-  const out=[];const side=s=>({x:s.x+(s.x>150?-22:22),y:s.y});const aisle=s=>({x:side(s).x,y:s.y+16});
-  if(!a.meet){out.push(side(a),aisle(a),{x:205,y:aisle(a).y},{x:205,y:112})}
-  out.push({x:222,y:112});
-  if(!b.meet){out.push({x:205,y:112},{x:205,y:aisle(b).y},aisle(b),side(b))}
-  else out.push(b.f?{x:226,y:106}:{x:226,y:b.y},b.f?{x:b.x,y:106}:{x:b.x,y:b.y});
-  out.push({x:b.x,y:b.y});return out;
+const valid=s=>!!s&&(s.map==='office'?!!Office.SEATS[s.seat]:s.map==='meet'?!!Office.MEET[s.meet]:s.map==='lounge'&&!!Office.REST[s.rest]);
+const same=(a,b)=>!!a&&!!b&&a.map===b.map&&a.seat===b.seat&&a.meet===b.meet&&a.rest===b.rest;
+// 자리까지 걸어 들어가는 길(맵 안의 큰 길에서 시작)
+const LANE={office:330,meet:380,lounge:320};
+function approach(s){
+  const P=(x,y)=>({map:s.map,x,y});
+  if(s.seat){const t=Office.SEATS[s.seat];
+    if(s.seat==='lead')return[P(580,LANE.office),P(580,196),P(612,196)];
+    if(t.face==='front'){const lanes=[112,320,532],lx=lanes.reduce((a,b)=>Math.abs(b-t.x)<Math.abs(a-t.x)?b:a);return[P(lx,LANE.office),P(lx,t.Y-34),P(t.x,t.Y-34)]}
+    return[P(t.x,LANE.office),P(t.x,t.Y+58)]}
+  if(s.meet!=null){const m=Office.MEET[s.meet];
+    if(m.far)return[P(640,LANE.meet),P(640,170),P(m.x,170),P(m.x,m.y-2)];
+    if(m.end)return[P(m.x,LANE.meet),P(m.x,m.y+16)];
+    return[P(m.x,LANE.meet),P(m.x,m.y+40)]}
+  const r=Office.REST[s.rest];
+  return[P(r.x,LANE.lounge),P(r.x,r.pose==='stool'?r.y+30:r.pose==='massage'?r.y+12:r.y+18)];
+}
+const portalOf=(a,b)=>{const q=Office.PORTALS[a].find(x=>x.to===b);return{map:a,x:q.x,y:q.y}};
+function route(a,b){
+  const out=[...approach(a)].reverse();
+  if(a.map!==b.map){const seq=a.map==='office'||b.map==='office'?[a.map,b.map]:[a.map,'office',b.map];
+    for(let i=0;i<seq.length-1;i++){const from=portalOf(seq[i],seq[i+1]),to=portalOf(seq[i+1],seq[i]);
+      out.push({...from,x:from.x,y:LANE[seq[i]]},from,{...to,jump:1},{...to,y:LANE[seq[i+1]]})}}
+  out.push(...approach(b));
+  return out;
 }
 
 function sync(){
   const prev=Object.fromEntries(people.map(p=>[p.id,p]));
-  people=D.members.map((m,i)=>{const L=LOOK[m.id]||SPARE[i%SPARE.length];
-    return{...m,L,papers:(m.history||[]).length}}).map((p,i,list)=>{const o=prev[p.id];p.place=placeOf(p,list);
-    if(o){p.pos=o.pos;p.path=o.path;const moved=o.place.x!==p.place.x||o.place.y!==p.place.y;
-      if(moved){p.path=reduce?[]:pathBetween(o.place,p.place);if(reduce)p.pos={x:p.place.x,y:p.place.y}}}
-    else{const sv=saved[p.id];p.pos={x:p.place.x,y:p.place.y};p.path=[];
-      if(sv&&!reduce&&(sv.x!==p.place.x||sv.y!==p.place.y)){p.pos={x:sv.x,y:sv.y};p.path=pathBetween(sv,p.place)}}
+  const S=spots(D.members);
+  people=D.members.map((m,i)=>{const p={...m,L:LOOK[m.id]||SPARE[i%SPARE.length],papers:(m.history||[]).length,spot:S[m.id]};
+    const o=prev[p.id],from=o?o.spot:saved[p.id];
+    if(o&&same(o.spot,p.spot)){p.pos=o.pos;p.path=o.path}
+    else if(valid(from)&&!same(from,p.spot)&&!reduce){
+      if(o&&walking(o)){p.pos=o.pos;p.path=[...o.path,...route(from,p.spot)]}
+      else{const r=route(from,p.spot);p.pos={...r[0]};p.path=r.slice(1)}}
+    else{const a=approach(p.spot);p.pos={...a[a.length-1]};p.path=[]}
     return p});
-  try{localStorage.setItem('office-places',JSON.stringify(Object.fromEntries(people.map(p=>[p.id,p.place]))))}catch(e){}
+  try{localStorage.setItem('office-spots',JSON.stringify(Object.fromEntries(people.map(p=>[p.id,p.spot]))))}catch(e){}
+  const count=m=>people.filter(p=>p.spot.map===m).length;
+  autoView=D.meeting?'meet':people.some(p=>p.state!=='대기')?'office':MAPS.reduce((a,b)=>count(b)>count(a)?b:a,'office');
 }
 // 지난번에 본 자리: 갱신 뒤 자리가 바뀐 직원은 걸어서 옮긴다
-let saved={};try{saved=JSON.parse(localStorage.getItem('office-places')||'{}')||{}}catch(e){}
+let saved={};try{saved=JSON.parse(localStorage.getItem('office-spots')||'{}')||{}}catch(e){}
+const mapNow=()=>view||autoView;
+const walking=p=>!!(p.path&&p.path.length);
+const where=p=>walking(p)?p.pos.map:p.spot.map;
 
 let t=0,last=0;
 function frame(ts){
   requestAnimationFrame(frame);
   if(ts-last<83)return;const dt=Math.min(.2,(ts-last)/1000);last=ts;t++;
   if(!D)return;
-  for(const p of people){if(p.path&&p.path.length){const w=p.path[0];const dx=w.x-p.pos.x,dy=w.y-p.pos.y,d=Math.hypot(dx,dy),s=46*dt;
-    if(d<=s){p.pos={x:w.x,y:w.y};p.path.shift()}else p.pos={x:p.pos.x+dx/d*s,y:p.pos.y+dy/d*s}}}
+  for(const p of people){if(!walking(p))continue;const w=p.path[0];
+    if(w.jump||w.map!==p.pos.map){p.pos={...w};p.path.shift();continue}
+    const dx=w.x-p.pos.x,dy=w.y-p.pos.y,d=Math.hypot(dx,dy),s=96*dt;
+    if(Math.abs(dx)>Math.abs(dy))p.dir=dx<0?'left':'right';else p.dir=dy<0?'back':'front';
+    if(d<=s){p.pos={...w};p.path.shift()}else p.pos={map:p.pos.map,x:p.pos.x+dx/d*s,y:p.pos.y+dy/d*s}}
   draw();place();
 }
 function phaseOf(g){const h=+(String(g||'').slice(11,13)||12);return h>=7&&h<17?'낮':h>=17&&h<19?'저녁':'밤'}
+const talkerName=()=>D.minutes&&D.minutes.length?D.minutes[D.minutes.length-1].name:null;
 function draw(){
-  c.clearRect(0,0,320,180);
-  room(phaseOf(D.generated),D.stage,D.meeting);
-  const items=[];
-  const occupied=new Set(people.filter(p=>!p.place.meet).map(p=>p.seat));
-  for(const [k,s] of Object.entries(SEATS)){const owner=people.find(p=>p.seat===k)||(k==='s1'?people.find(p=>!SEATS[p.seat]):null);
-    const st=owner&&!owner.place.meet&&!(owner.path&&owner.path.length)?owner.state:'대기';
-    items.push({y:s.y-.7,f:()=>chair(s.x,s.y)});
-    items.push({y:s.y+6,f:()=>desk(s.x,s.y,st,owner?owner.papers:0,t,k==='lead')});}
-  items.push({y:132,f:table()});
-  for(const m of MC)if(!m.f)items.push({y:m.y+2.5,f:()=>{R(m.x-7,m.y-7,14,8,'#2b3050');R(m.x-7,m.y-7,14,1,'#3d446e')}});
-    else items.push({y:m.y-.7,f:()=>chair(m.x,m.y)});
-  const talker=D.minutes&&D.minutes.length?D.minutes[D.minutes.length-1].name:null;
-  for(const p of people){const walking=p.path&&p.path.length;const atSeat=!walking;
-    const working=!['대기'].includes(p.state)&&atSeat;
-    const o={pose:walking?'walk':'sit',back:atSeat&&p.place.meet&&!p.place.f,blink:(t+p.id.length*7)%40<2,
-      bob:walking?((t>>1)%2?-1:0):(working&&!reduce&&(t+p.id.length)%12<6?-0:0),step:walking?1+((t>>1)%2):0,talk:talker===p.name&&t%6<3};
-    items.push({y:walking?p.pos.y+.5:p.pos.y,f:()=>person(c,p.L,p.pos.x,p.pos.y,o)});
-    if(atSeat&&!p.place.meet&&working)items.push({y:p.place.y+6.5,f:()=>{const a=reduce?0:(t%4<2?1:0);R(p.pos.x-5,p.pos.y-5-a,2,1,'#f3c9a0');R(p.pos.x+3,p.pos.y-5-(1-a),2,1,'#f3c9a0')}});
-  }
-  items.sort((a,b)=>a.y-b.y).forEach(i=>i.f());
-  // 고른 직원: 머리 위 화살표
-  if(sel){const s=people.find(p=>p.id===sel);if(s){
-    const ay=s.pos.y-30+(reduce?0:t%6<3?-1:0);R(s.pos.x-3,ay,7,2,'#f2c45c');R(s.pos.x-2,ay+2,5,1,'#f2c45c');R(s.pos.x-1,ay+3,3,1,'#f2c45c');R(s.pos.x,ay+4,1,1,'#f2c45c')}}
-  if(phaseOf(D.generated)==='밤'){c.fillStyle='rgba(20,24,60,.16)';c.fillRect(0,46,213,134)}
+  const map=mapNow(),talker=talkerName();
+  const desks={};
+  for(const p of people)if(Office.SEATS[p.seat])desks[p.seat]={item:ITEM[p.id],papers:p.papers};
+  const list=people.filter(p=>where(p)===map).map(p=>{
+    if(walking(p))return{id:p.id,map,x:p.pos.x,y:p.pos.y,dir:p.dir==='back'||p.dir==='front'?null:p.dir,back:p.dir==='back',bob:reduce?0:(t>>1)%2?-1:0};
+    return{id:p.id,map,...p.spot,state:p.state,color:sc(p.state),papers:p.papers,item:ITEM[p.id],talk:talker===p.name&&t%6<3,blink:(t+p.id.length*7)%40<2}});
+  c.setTransform(K,0,0,K,0,0);c.imageSmoothingEnabled=false;
+  tags=Office.render(c,map,{phase:phaseOf(D.generated),stage:D.stage,stages:STAGES,meeting:D.meeting,lines:(D.minutes||[]).length,desks},list,reduce?0:t);
+  if(phaseOf(D.generated)==='밤'){c.fillStyle='rgba(20,24,60,.16)';c.fillRect(0,Office.WALL,LW,LH-Office.WALL)}
 }
 function pairOf(a,b){const P=D.pairs||{};return P[a+'|'+b]??P[b+'|'+a]??null}
 
+// 맵 고르기(탭). 누르지 않으면 상황에 맞는 맵을 보여 준다
+function mapTabs(){
+  const el=document.getElementById('maptabs'),cur=mapNow();
+  el.innerHTML=MAPS.map(m=>`<button role="tab" aria-selected="${m===cur}" data-m="${m}">${MAPN[m]} <b>${people.filter(p=>where(p)===m).length}</b></button>`).join('')+
+    (view?`<button class="auto" data-m="">자동</button>`:'');
+  el.querySelectorAll('button').forEach(b=>b.onclick=()=>{view=b.dataset.m||null;mapTabs();draw();place()});
+}
 // 장면 위 글자(이름표, 말풍선, 누르는 자리)
 function buildOverlay(){
   ov.innerHTML=people.map(p=>`<div class="tag" data-t="${esc(p.id)}"><span class="bub" hidden><i></i></span><span class="plate"><em>${esc(p.rank)}</em><span>${esc(p.name)}</span></span></div><button class="hit" data-id="${esc(p.id)}" aria-label="${esc(p.rank+' '+p.name)} 업무 대화 보기"></button>`).join('');
   ov.querySelectorAll('.hit').forEach(b=>b.onclick=()=>select(b.dataset.id));
   place();
 }
+let lastMap=null;
 function place(){
-  const talker=D.minutes&&D.minutes.length?D.minutes[D.minutes.length-1].name:null;
+  const talker=talkerName(),map=mapNow();
+  if(map!==lastMap){lastMap=map;mapTabs()}
+  const placed=[];
   for(const p of people){const tag=ov.querySelector(`.tag[data-t="${CSS.escape(p.id)}"]`),hit=ov.querySelector(`.hit[data-id="${CSS.escape(p.id)}"]`);if(!tag)continue;
-    tag.style.left=p.pos.x/3.2+'%';tag.style.top=(p.pos.y-21)/1.8+'%';
-    hit.style.left=(p.pos.x-8)/3.2+'%';hit.style.top=(p.pos.y-22)/1.8+'%';hit.style.width=5+'%';hit.style.height=13+'%';
-    const b=tag.querySelector('.bub');const walking=p.path&&p.path.length;
-    const txt=walking?(p.place.meet?'회의실로 이동':'자리로 복귀'):p.place.meet?(talker===p.name?'발언 중':''):p.state!=='대기'?cut(p.task,13):'';
-    b.hidden=!txt;b.firstChild.textContent=txt;tag.querySelector('em').hidden=!!p.place.meet&&!walking;b.classList.toggle('talk',talker===p.name&&!!p.place.meet)}
+    const g=tags.find(x=>x.id===p.id);tag.hidden=hit.hidden=!g;if(!g)continue;
+    const w=walking(p),b=tag.querySelector('.bub');
+    tag.classList.toggle('below',!!g.below);tag.classList.toggle('sel',sel===p.id);
+    tag.style.left=g.x/LW*100+'%';tag.style.top=g.y/LH*100+'%';
+    hit.style.left=(g.x-16)/LW*100+'%';hit.style.top=(g.hy-2)/LH*100+'%';hit.style.width=32/LW*100+'%';hit.style.height=(w?54:44)/LH*100+'%';
+    const goal=MAPN[p.spot.map];
+    const txt=w?(p.spot.map==='meet'?'회의실로 이동':p.spot.map==='office'?'자리로 이동':`${goal}로 이동`):p.spot.map==='meet'?(talker===p.name?'발언 중':''):p.state!=='대기'?cut(p.task,9):'';
+    b.hidden=!txt;b.firstChild.textContent=txt;tag.querySelector('em').hidden=sel!==p.id;b.classList.toggle('talk',talker===p.name&&p.spot.map==='meet');
+    tag.style.translate='0 0';placed.push(tag)}
+  // 겹치는 이름표는 위(아래 붙는 이름표는 아래)로 비켜 놓는다
+  const boxes=[];
+  for(const tag of placed.sort((a,b)=>a.offsetTop-b.offsetTop)){let r=tag.getBoundingClientRect(),dy=0;const step=tag.classList.contains('below')?1:-1;
+    for(let k=0;k<6&&boxes.some(q=>r.left<q.right&&r.right>q.left&&r.top+dy<q.bottom&&r.bottom+dy>q.top);k++)dy+=step*(r.height>20?17:r.height+1);
+    if(dy)tag.style.translate=`0 ${dy}px`;boxes.push({left:r.left,right:r.right,top:r.top+dy,bottom:r.bottom+dy})}
 }
 
 // 화면 각 창
@@ -359,13 +334,12 @@ function hud(){
   document.getElementById('gen').textContent=`갱신 ${D.generated}`;
   document.getElementById('legend').innerHTML=Object.entries(SC).map(([k,v])=>`<span style="--c:${v}">${k}${k==='대기'?'':' 중'}</span>`).join('')+'<span style="--c:#e2dccb">책상 위 서류: 마친 작업 수</span>';
 }
-function portrait(cnv,p,big){const g=cnv.getContext('2d');g.clearRect(0,0,cnv.width,cnv.height);if(big){g.fillStyle='#1c2448';g.fillRect(0,cnv.height-5,cnv.width,5)}
-  person(g,p.L,cnv.width/2,big?22:20,{pose:'sit',blink:false})}
+function portrait(cnv,p,big){const g=cnv.getContext('2d');g.clearRect(0,0,cnv.width,cnv.height);Chars.face(g,p.id,0,0,cnv.width,cnv.height)}
 function party(){
   const el=document.getElementById('party');document.getElementById('cnt').textContent=`${D.members.length}명`;
   el.querySelectorAll('.mem').forEach(n=>n.remove());
   for(const p of people){const s=p.stat||{};const b=document.createElement('button');b.className='mem'+(sel===p.id?' sel':'');b.dataset.id=p.id;
-    b.innerHTML=`<canvas width="12" height="11"></canvas><span class="nm"><span>${esc(p.rank)} ${esc(p.name)}</span><i style="--c:${sc(p.state)}">${esc(p.state)}</i></span>
+    b.innerHTML=`<canvas width="72" height="66"></canvas><span class="nm"><span>${esc(p.rank)} ${esc(p.name)}</span><i style="--c:${sc(p.state)}">${esc(p.state)}</i></span>
       <span class="bar" title="열정 ${s.열정??'-'}" style="--c:#ef7b5b"><b style="width:${s.열정??0}%"></b></span><span class="bar" title="행복도 ${s.행복도??'-'}" style="--c:#7bd389"><b style="width:${s.행복도??0}%"></b></span>`;
     b.setAttribute('aria-label',`${p.rank} ${p.name}, ${p.state}, 열정 ${s.열정??'-'}, 행복도 ${s.행복도??'-'}`);
     b.onclick=()=>select(p.id);el.appendChild(b);portrait(b.querySelector('canvas'),p)}
@@ -402,13 +376,13 @@ function info(){
   const said=(D.minutes||[]).filter(x=>x.name===p.name);
   const working=p.state!=='대기';
   const rels=people.filter(q=>q!==p).map(q=>({q,v:pairOf(p.name,q.name)})).filter(r=>r.v!=null).sort((a,b)=>b.v-a.v);
-  let msgs=hist.length?hist.map(h=>`<div class="msg"><canvas width="12" height="11"></canvas><div class="b">${esc(h.text)}<small>${esc(h.time)}${h.file?' · '+esc(h.file):''}</small></div></div>`).join('')
+  let msgs=hist.length?hist.map(h=>`<div class="msg"><canvas width="52" height="48"></canvas><div class="b">${esc(h.text)}<small>${esc(h.time)}${h.file?' · '+esc(h.file):''}</small></div></div>`).join('')
     :'<span class="sys">아직 마친 작업이 없습니다</span>';
-  if(said.length)msgs+=`<span class="sys">회의: ${esc(D.meeting||'')}</span>`+said.map(x=>`<div class="msg meet"><canvas width="12" height="11"></canvas><div class="b">${esc(x.text)}<small>${esc(x.no)}번 발언 · 회의록 원문</small></div></div>`).join('');
-  msgs+=working?`<span class="sys">지금 하는 일 · ${esc(p.state)}</span><div class="msg now"><canvas width="12" height="11"></canvas><div class="b">${esc(p.task||'')} <span class="dots"><i></i><i></i><i></i></span><small>${esc(p.updated||'')}부터</small></div></div>`
+  if(said.length)msgs+=`<span class="sys">회의: ${esc(D.meeting||'')}</span>`+said.map(x=>`<div class="msg meet"><canvas width="52" height="48"></canvas><div class="b">${esc(x.text)}<small>${esc(x.no)}번 발언 · 회의록 원문</small></div></div>`).join('');
+  msgs+=working?`<span class="sys">지금 하는 일 · ${esc(p.state)}</span><div class="msg now"><canvas width="52" height="48"></canvas><div class="b">${esc(p.task||'')} <span class="dots"><i></i><i></i><i></i></span><small>${esc(p.updated||'')}부터</small></div></div>`
     :`<span class="sys">대기 중${p.task?' · '+esc(p.task):''}</span>`;
   el.innerHTML=`<h2>업무 대화</h2><button class="x" aria-label="닫기">닫기</button>
-   <div class="who2"><canvas width="16" height="19"></canvas><div><b>${esc(p.rank)} ${esc(p.name)}</b><span style="color:var(--dim);font-size:12px">${esc(p.role||'팀원')} · ${esc(p.state)} · 마친 작업 ${p.papers}건</span>
+   <div class="who2"><canvas width="88" height="104"></canvas><div><b>${esc(p.rank)} ${esc(p.name)}</b><span style="color:var(--dim);font-size:12px">${esc(p.role||'팀원')} · ${esc(p.state)} · 마친 작업 ${p.papers}건</span>
      <div class="meter"><span>열정</span><span class="bar" style="--c:#ef7b5b"><b style="width:${s.열정??0}%"></b></span><span>${s.열정??'-'}</span></div>
      <div class="meter"><span>행복</span><span class="bar" style="--c:#7bd389"><b style="width:${s.행복도??0}%"></b></span><span>${s.행복도??'-'}</span></div></div></div>
    <details class="hr"><summary>인사 정보, 목표, 친밀도</summary><dl class="kv"><dt>성별·나이</dt><dd>${esc(p.gender)} · 만 ${esc(p.age)}세</dd><dt>연차</dt><dd>${p.employment==='비정규직'?'계약 1년':esc(p.year)+'년차'}</dd><dt>고용 형태</dt><dd>${esc(p.employment)}</dd><dt>연봉</dt><dd>${p.salary!=null?Number(p.salary).toLocaleString('ko-KR')+'만 원':'-'}</dd><dt>입사일</dt><dd>${esc(p.joined)}</dd>${p.contractEnd?`<dt>계약 만료</dt><dd>${esc(p.contractEnd)}</dd>`:''}</dl>
@@ -420,7 +394,7 @@ function info(){
   const box=el.querySelector('.msgs');box.scrollTop=box.scrollHeight;
 }
 function avg(k){const v=D.members.map(m=>m.stat&&m.stat[k]).filter(x=>typeof x==='number');return v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length):'-'}
-function select(id){sel=sel===id?null:id;party();info();place();cmdbar()}
+function select(id){sel=sel===id?null:id;const p=people.find(q=>q.id===sel);if(p&&where(p)!==mapNow()){view=where(p);mapTabs()}party();info();place();cmdbar()}
 
 
 // ── 버튼(요청)과 우체통 ──
