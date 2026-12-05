@@ -65,6 +65,29 @@ def meetings_of(project):
     return sorted(n for n in os.listdir(d) if os.path.isdir(os.path.join(d, n)))
 
 
+def archive_of(current):
+    """보관된 모든 회의록. company/meetings.json의 목록을 따르고, 목록에 없는 회의 폴더도 폴더 이름으로 넣는다. 최신순."""
+    reg = read_json("company/meetings.json", {}).get("meetings", [])
+    seen, out = set(), []
+    projects = sorted(n for n in os.listdir(path("projects")) if os.path.isdir(path("projects", n))) if os.path.isdir(path("projects")) else []
+    found = [(p, m) for p in projects for m in meetings_of(p)]
+    for r in reg + [{"project": p, "meeting": m} for p, m in found]:
+        key = (r.get("project"), r.get("meeting"))
+        if key in seen or key not in found:
+            continue
+        seen.add(key)
+        live = current.get("meeting") == key[1] and (current.get("meeting_project") or current.get("project")) == key[0]
+        title = (current.get("meeting_title") if live else None) or r.get("title") or re.sub(r"^\d+-", "", key[1]).replace("-", " ")
+        lines = minutes_of(*key)
+        out.append({
+            "project": key[0], "meeting": key[1], "title": title,
+            "request": r.get("request"), "opened": r.get("opened"), "closed": r.get("closed"),
+            "live": live, "lines": lines,
+        })
+    out.sort(key=lambda x: (x["opened"] or "", x["meeting"]), reverse=True)
+    return out
+
+
 def stat_log(limit=30):
     """stat-log.md의 표 줄(머리줄 제외)을 최근 순으로."""
     text = read_text("company/stat-log.md") or ""
@@ -131,6 +154,7 @@ def main():
         "cards": cards,
         "meetings": meetings,
         "minutes": minutes,
+        "archive": archive_of(current),
         "statLog": stat_log(),
     }
     os.makedirs(path("dashboard"), exist_ok=True)

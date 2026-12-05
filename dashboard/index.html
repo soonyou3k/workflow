@@ -104,6 +104,7 @@ html,body{height:100%;word-break:keep-all;overflow-wrap:anywhere}body{overflow:h
 .chat time{color:#6f78a3;margin-right:6px}
 .chat .who{color:var(--c);margin-right:4px}
 .chat .say{background:#141a33;border-left:3px solid var(--c);padding:6px 9px;margin:0 0 8px;white-space:pre-wrap}
+.chat.box{padding:0;overflow:hidden;display:flex;height:min(460px,calc(100vh - 330px))}.chat.box .mb{flex:1;border:0}.chat.box .mr{font-size:12px;line-height:1.7}.chat.box .mr .say{margin-top:0}
 .chat table{border-collapse:collapse;width:100%}.chat td{padding:2px 6px;border-bottom:1px solid #1c2340;vertical-align:top}
 /* 정보 창 */
 
@@ -187,7 +188,7 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
 .pop[hidden]{display:none}.pop>h2{padding-right:56px}
 .pop.left{left:14px;top:104px;width:260px}
 .pop.mid{left:50%;bottom:96px;translate:-50% 0;width:min(620px,calc(100% - 28px));max-height:min(560px,calc(100% - 200px))}
-#rep.pop.mid{width:min(900px,calc(100% - 28px));height:min(560px,calc(100% - 200px));overflow:hidden;display:flex;flex-direction:column}#rep.pop.mid[hidden]{display:none}
+#log.pop.mid{width:min(900px,calc(100% - 28px))}#rep.pop.mid{width:min(900px,calc(100% - 28px));height:min(560px,calc(100% - 200px));overflow:hidden;display:flex;flex-direction:column}#rep.pop.mid[hidden]{display:none}
 .pop.right{right:14px;top:64px;width:360px;max-height:calc(100% - 172px)}
 .pop .qlist{max-height:none}.pop .chat{min-height:200px;max-height:none}.pop .msgs{min-height:180px;max-height:340px}
 .ctabs{display:flex;gap:4px;margin:8px 0}.ctabs button{flex:1;background:#0f1328;border:2px solid #000;padding:3px 6px;font-size:12px;cursor:pointer;min-height:30px}
@@ -450,12 +451,23 @@ function quests(){
   ql.innerHTML=list.length?list.map(x=>{const m=D.members.find(q=>q.name===x.assignee);return`<div class="q"><b>${esc(x.title)}</b><span>${esc(m?m.rank+' '+m.name:x.assignee||'담당 미정')}${x.stage?' · '+esc(x.stage):''}${x.updated?' · '+esc(x.updated):''}</span></div>`}).join('')
     :`<p class="empty">${D.project?`'${esc(qtab)}' 칸에 퀘스트가 없습니다.`:'업무가 시작되면 작업보드가 퀘스트로 표시됩니다.'}</p>`;
 }
+// 보관 회의록: data.json의 archive에 저장 공간 minutes/의 새 발언을 더한다. 진행 중인 회의는 지금 회의록(D.minutes)을 쓴다
+let curMeet=null,meetKeep=null;
+function archive(){
+  const out=(D.archive||[]).map(a=>({...a,key:a.project+'/'+a.meeting,live:!!D.meeting&&a.meeting===D.meeting,lines:[...(a.lines||[])]}));
+  if(D.meeting&&!out.some(a=>a.meeting===D.meeting))out.unshift({key:'live/'+D.meeting,project:'-',meeting:D.meeting,title:mName(),opened:null,closed:null,live:true,lines:[]});
+  for(const a of out){if(a.live){a.title=mName()||a.title;a.closed=null;a.lines=[...(D.minutes||[])]}
+    const have=new Set(a.lines.map(x=>+x.no)),add=liveMin.filter(x=>x.meeting===a.meeting&&!have.has(+x.no));
+    if(add.length)a.lines=[...a.lines,...add.map(x=>({no:String(x.no).padStart(2,'0'),rank:x.rank,name:x.name,text:x.text}))].sort((p,q)=>+p.no-+q.no)}
+  return out;
+}
+document.getElementById('chat').addEventListener('click',e=>{const m=e.target.closest('.mi[data-m]');if(!m)return;curMeet=m.dataset.m;logs();const r=document.querySelector('#chat .mr');if(r)r.scrollTop=0});
 function logs(){
-  const tabs=['업무 기록',...(D.meeting||D.minutes?.length?['회의록']:[]),'수치 변동'];if(!tabs.includes(ltab))ltab=tabs[0];
+  const tabs=['업무 기록','회의록','수치 변동'];if(!tabs.includes(ltab))ltab=tabs[0];
   const lt=document.getElementById('ltabs');lt.innerHTML=tabs.map(k=>`<button aria-pressed="${k===ltab}" data-k="${k}">${k}</button>`).join('');
   lt.querySelectorAll('button').forEach(b=>b.onclick=()=>{ltab=b.dataset.k;logs()});
   const col=name=>(people.find(p=>p.name===name)||{L:{shirt:'#9aa3c9'}}).L.shirt;
-  const ch=document.getElementById('chat');let html='';
+  const ch=document.getElementById('chat');let html='';ch.classList.remove('box');
   if(ltab==='업무 기록'){const all=[];for(const m of D.members)for(const h of m.history||[])all.push({...h,m});
     // 처리를 마친 상황판 요청도 같은 줄에 시간순으로 넣는다
     for(const r of reqs)if(!pending(r))all.push({time:r.time,req:r});
@@ -463,8 +475,14 @@ function logs(){
     document.getElementById('logsub').textContent=`최근 ${Math.min(all.length,60)}건`;
     html=all.slice(0,60).map(h=>h.req?`<p><time>${esc(String(h.time).slice(5))}</time><span class="who" style="--c:#f2c45c">[요청]</span>${esc(h.req.kind)}${h.req.target?' · '+esc(h.req.target):''} · ${esc(h.req.status)}</p>`
       :`<p><time>${esc(String(h.time).slice(5))}</time><span class="who" style="--c:${shade(col(h.m.name),1.5)}">${esc(h.m.rank)} ${esc(h.m.name)}</span>${esc(h.text)}${h.file?` <span style="color:#6f78a3">(${esc(h.file)})</span>`:''}</p>`).join('')||'<p class="empty">아직 마친 작업이 없습니다. 직원이 작업 단위를 마칠 때마다 한 줄씩 쌓입니다.</p>'}
-  else if(ltab==='회의록'){document.getElementById('logsub').textContent=D.meeting?`${mName()} · 원문`:'';
-    html=(D.minutes||[]).map(x=>`<div class="say" style="--c:${shade(col(x.name),1.5)}"><span class="who" style="--c:${shade(col(x.name),1.5)}">${esc(x.no)}. ${esc(x.rank)} ${esc(x.name)}</span>\n${esc(x.text)}</div>`).join('')||'<p class="empty">아직 발언이 없습니다.</p>'}
+  else if(ltab==='회의록'){const arc=archive();document.getElementById('logsub').textContent=`보관 ${arc.length}건 · 원문`;
+    // 메일함처럼: 왼쪽에 회의 목록(최신순), 오른쪽에 고른 회의의 회의록 원문. 지난 회의록도 지우지 않고 모두 보관한다
+    if(!arc.some(a=>a.key===curMeet))curMeet=(arc.find(a=>a.live)||arc[0]||{}).key||null;
+    const a=arc.find(x=>x.key===curMeet),keep=ch.querySelector('.ml')?.scrollTop||0,keepR=ch.querySelector('.mr')?.scrollTop;
+    html=arc.length?`<div class="mb"><div class="ml" role="listbox" aria-label="회의록 목록">${arc.map(x=>`<button class="mi${x.key===curMeet?' on':''}" data-m="${esc(x.key)}" role="option" aria-selected="${x.key===curMeet}"><i aria-hidden="true" style="background:${x.live?'#7bb6f2':'transparent'}"></i><b>${esc(x.title)}</b><small>${esc(String(x.opened||'').slice(5))}${x.closed?' ~ '+esc(String(x.closed).slice(11)):''} · 발언 ${x.lines.length}건${x.live?' · 진행 중':''}</small></button>`).join('')}</div>
+    <div class="mr">${a?`<h3>${esc(a.title)}</h3><p class="mh">${a.live?'진행 중':'폐회'} · 열림 ${esc(a.opened||'-')}${a.closed?` · 닫힘 ${esc(a.closed)}`:''}<br>폴더: projects/${esc(a.project)}/minutes/${esc(a.meeting)}/${a.request?`<br>관련 요청: ${esc(a.request)}`:''}</p>${a.lines.map(x=>`<div class="say" style="--c:${shade(col(x.name),1.5)}"><span class="who" style="--c:${shade(col(x.name),1.5)}">${esc(x.no)}. ${esc(x.rank)} ${esc(x.name)}</span>\n${esc(x.text)}</div>`).join('')||'<p class="empty">아직 발언이 없습니다.</p>'}`:''}</div></div>`
+      :'<p class="empty">아직 보관된 회의록이 없습니다. 회의가 열리면 여기에 쌓입니다.</p>';
+    ch.classList.add('box');ch.innerHTML=html;const ml=ch.querySelector('.ml');if(ml)ml.scrollTop=keep;const mr=ch.querySelector('.mr');if(mr&&keepR!=null&&meetKeep===curMeet)mr.scrollTop=keepR;meetKeep=curMeet;return}
   else{document.getElementById('logsub').textContent='사건에 따라서만 바뀝니다';
     html=`<table>${(D.statLog||[]).map(r=>`<tr>${r.slice(0,5).map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`}
   ch.innerHTML=html;
