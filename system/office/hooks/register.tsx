@@ -100,7 +100,7 @@ export const register: Register = on => {
     return ran
   }).catch(($, e, next) => {
     if (next.called) return next(e)
-    // 직원 쪽은 판단이 실패하면 막는다. 팀장 쪽은 장치 고장으로 손발이 묶이지 않게 통과시킨다.
+    // 직원 쪽은 판단이 실패하면 막는다. 과장 쪽은 장치 고장으로 손발이 묶이지 않게 통과시킨다.
     return e.agentId !== undefined ? { deny: '[접근 차단] 접근 판단에 실패해 막았습니다.' } : next(e)
   })
 

@@ -5,7 +5,7 @@ const ROOT = '/home/user/workflow'
 const FILES: Record<string, string> = {
   'company/roster.json': JSON.stringify({
     members: [
-      { id: 'han-doyun', name: '한도윤', rank: '과장', role: '팀장', seat: 'lead', agent: null },
+      { id: 'han-doyun', name: '한도윤', rank: '과장', role: '과장', seat: 'lead', agent: null },
       { id: 'seo-jimin', name: '서지민', rank: '대리', role: '', seat: 'r1', agent: 'office:seo-jimin' },
     ],
   }),
@@ -90,7 +90,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await ui.find({ type: 'Text', text: /열정 72/ })).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'open-staff' })).toBeTruthy()
 
-    // 패널은 보기 전용: 무엇을 눌러도 팀장에게 요청이 가거나 파일이 생기지 않는다
+    // 패널은 보기 전용: 무엇을 눌러도 과장에게 요청이 가거나 파일이 생기지 않는다
     expect(sent.length).toBe(0)
     expect(written.length).toBe(0)
     await ui.unmount()

@@ -64,7 +64,7 @@ test('직원: 그 밖의 회사 자료와 명령줄은 막힌다', async () => {
   expect(await allowed(jimin, 'SendMessage', { to: 'jeong-taeo', message: 'x' })).toBe(false)
 })
 
-test('팀장: 우체통은 읽을 수 없다', async () => {
+test('과장: 우체통은 읽을 수 없다', async () => {
   expect(await allowed(lead, 'Read', { file_path: '/r/company/mailbox/a.md' })).toBe(false)
   expect(await allowed(lead, 'Bash', { command: 'cat company/mailbox/a.md' })).toBe(false)
   expect(await allowed(lead, 'Bash', { command: 'ls mailbox' })).toBe(false)
@@ -93,7 +93,7 @@ test('직원: 상황판 저장 공간 우체통은 자기 아이디의 새 글 �
   expect(await allowed(jimin, 'ToolSearch', { query: 'select:mcp__claude-artifacts__db_write' }, c)).toBe(true)
 })
 
-test('팀장: 상황판 저장 공간의 우체통은 읽지도 쓰지도 못한다', async () => {
+test('과장: 상황판 저장 공간의 우체통은 읽지도 쓰지도 못한다', async () => {
   expect(await allowed(lead, 'mcp__claude-artifacts__db_list', { slug: SLUG, collection: 'mailbox' })).toBe(false)
   expect(await allowed(lead, 'mcp__claude-artifacts__db_list', { slug: SLUG, collection: '/mailbox/' })).toBe(false)
   expect(await allowed(lead, 'mcp__claude-artifacts__db_query', { slug: SLUG, collection: 'mailbox', where: {} })).toBe(false)
@@ -104,7 +104,7 @@ test('팀장: 상황판 저장 공간의 우체통은 읽지도 쓰지도 못한
   expect(await allowed(other, 'mcp__claude-artifacts__db_get', { slug: SLUG, path: 'mailbox/a' })).toBe(false)
 })
 
-test('팀장과 그 밖의 에이전트: 각자 기획 단계에만 직원 작업 폴더가 막힌다', async () => {
+test('과장과 그 밖의 에이전트: 각자 기획 단계에만 직원 작업 폴더가 막힌다', async () => {
   const f = { file_path: '/r/projects/p/work/서지민/01.md' }
   expect(await allowed(lead, 'Read', f)).toBe(false)
   expect(await allowed(lead, 'Read', { file_path: '/r/projects/p/work/한도윤/01.md' })).toBe(true)
@@ -117,7 +117,7 @@ test('팀장과 그 밖의 에이전트: 각자 기획 단계에만 직원 작�
 const TR = '/root/.claude/projects/-r/sid/subagents/agent-a1.jsonl'
 const TASK = '/tmp/claude-0/-r/sid/tasks/a1.output'
 
-test('팀장과 그 밖의 에이전트: 에이전트 대화 기록은 단계와 상관없이 볼 수 없다', async () => {
+test('과장과 그 밖의 에이전트: 에이전트 대화 기록은 단계와 상관없이 볼 수 없다', async () => {
   for (const c of [ctx('각자 기획'), ctx('아이디어 회의')]) {
     for (const who of [lead, other]) {
       expect(await allowed(who, 'Read', { file_path: TR }, c)).toBe(false)
