@@ -104,6 +104,21 @@ test('과장: 상황판 저장 공간의 우체통은 읽지도 쓰지도 못한
   expect(await allowed(other, 'mcp__claude-artifacts__db_get', { slug: SLUG, path: 'mailbox/a' })).toBe(false)
 })
 
+test('부장 메모장: 과장, 직원, 그 밖의 에이전트 모두 읽지도 쓰지도 못한다', async () => {
+  const c = { ...ctx('아이디어 회의'), slug: SLUG }
+  for (const who of [lead, other]) {
+    expect(await allowed(who, 'mcp__claude-artifacts__db_list', { slug: SLUG, collection: 'memos' }, c)).toBe(false)
+    expect(await allowed(who, 'mcp__claude-artifacts__db_list', { slug: SLUG, collection: '/memos/' }, c)).toBe(false)
+    expect(await allowed(who, 'mcp__claude-artifacts__db_query', { slug: SLUG, collection: 'memos', where: {} }, c)).toBe(false)
+    expect(await allowed(who, 'mcp__claude-artifacts__db_get', { slug: SLUG, path: 'memos/m1' }, c)).toBe(false)
+    expect(await allowed(who, W, one('memos/m1'), c)).toBe(false)
+    expect(await allowed(who, 'mcp__claude-artifacts__db_str_replace', { slug: SLUG, path: 'memos/m1', field: 'text' }, c)).toBe(false)
+  }
+  expect(await allowed(jimin, W, one('memos/m1'), c)).toBe(false)
+  expect(await allowed(jimin, 'mcp__claude-artifacts__db_get', { slug: SLUG, path: 'memos/m1' }, c)).toBe(false)
+  expect(await allowed(lead, 'mcp__claude-artifacts__db_get', { slug: SLUG, path: 'memosx/m1' }, c)).toBe(true)
+})
+
 test('과장과 그 밖의 에이전트: 각자 기획 단계에만 직원 작업 폴더가 막힌다', async () => {
   const f = { file_path: '/r/projects/p/work/서지민/01.md' }
   expect(await allowed(lead, 'Read', f)).toBe(false)

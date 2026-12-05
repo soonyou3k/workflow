@@ -30,6 +30,12 @@ const touchesMailbox = (p: unknown) => {
   const t = p.replace(/^\/+|\/+$/g, '')
   return t === '' || t === 'mailbox' || t.startsWith('mailbox/')
 }
+// 부장 개인 메모장(상황판 저장 공간 memos/). 과장, 직원, 그 밖의 에이전트 모두 읽거나 쓸 수 없다(부장 결정, 2026-12-06)
+const touchesMemos = (p: unknown) => {
+  if (typeof p !== 'string') return false
+  const t = p.replace(/^\/+|\/+$/g, '')
+  return t === 'memos' || t.startsWith('memos/')
+}
 function dbPaths(input: Record<string, unknown>): unknown[] {
   const out: unknown[] = []
   if ('path' in input) out.push(input.path)
@@ -203,6 +209,9 @@ async function judgeOthers(
 
   if (DB_TOOLS.test(tool) && dbPaths(input).some(touchesMailbox)) {
     return no('우체통은 부장 전용입니다(상황판 저장 공간의 mailbox/ 차단).')
+  }
+  if (DB_TOOLS.test(tool) && dbPaths(input).some(touchesMemos)) {
+    return no('메모장은 부장 개인용입니다(상황판 저장 공간의 memos/ 차단).')
   }
 
   if (tool === 'Bash' || tool === 'Monitor') {

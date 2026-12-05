@@ -189,6 +189,12 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
 .pop.left{left:14px;top:104px;width:260px}
 .pop.mid{left:50%;bottom:96px;translate:-50% 0;width:min(620px,calc(100% - 28px));max-height:min(560px,calc(100% - 200px))}
 #log.pop.mid{width:min(900px,calc(100% - 28px))}#rep.pop.mid{width:min(900px,calc(100% - 28px));height:min(560px,calc(100% - 200px));overflow:hidden;display:flex;flex-direction:column}#rep.pop.mid[hidden]{display:none}
+#memo.pop.mid{width:min(900px,calc(100% - 28px));height:min(560px,calc(100% - 200px));overflow:hidden;display:flex;flex-direction:column}#memo.pop.mid[hidden]{display:none}
+/* 부장 개인 메모장: 왼쪽 목록(고정 먼저, 최근 고친 순), 오른쪽 편집. 고치면 잠시 뒤 저절로 저장된다 */
+#memobox{flex:1;min-height:0;display:flex;flex-direction:column}#memobox .rk input{flex:1;min-width:0;background:#0a0d1c;color:var(--ink);border:2px solid #000;font:12px Galmuri11,sans-serif;padding:3px 6px}
+#memobox .mi b{color:#fff}#memobox .mi i{background:transparent}#memobox .mi.pin i{background:var(--gold)}
+#memobox .mr{display:flex;flex-direction:column;gap:6px}#memobox textarea{flex:1;min-height:160px;width:100%;resize:none;background:#0a0d1c;color:var(--ink);border:2px solid #000;font:14px/1.6 Galmuri11,sans-serif;padding:8px}
+#memobox .mt{display:flex;gap:6px;align-items:center;font-size:11px;color:var(--dim)}#memobox .mt span{margin-right:auto}#memobox .mt .kb{font-size:11px;min-height:28px}
 .pop.right{right:14px;top:64px;width:360px;max-height:calc(100% - 172px)}
 .pop .qlist{max-height:none}.pop .chat{min-height:200px;max-height:none}.pop .msgs{min-height:180px;max-height:340px}
 .ctabs{display:flex;gap:4px;margin:8px 0}.ctabs button{flex:1;background:#0f1328;border:2px solid #000;padding:3px 6px;font-size:12px;cursor:pointer;min-height:30px}
@@ -219,6 +225,7 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
     <button data-w="work" aria-pressed="false"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3h8v6H1zM3 1h4v2H6V2H4v1H3zM1 5h8v1H1z"/></svg>업무 요청<b id="rn" hidden></b></button>
     <button data-w="hr" aria-pressed="false"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1h4v3H3zM1 5h8v4H1zM4 6h2v2H4z"/></svg>인사</button>
     <button data-w="rep" aria-pressed="false"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1h6v8H2zM3 3h4v1H3zM3 5h4v1H3zM3 7h2v1H3z"/></svg>보고함<b id="pn" hidden></b></button>
+    <button data-w="memo" aria-pressed="false"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1h5l2 2v6H2zM3 3h3v1H3zM3 5h4v1H3zM3 7h4v1H3z"/></svg>메모</button>
     <button class="mb" id="mbtn"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 2h8v6H1zM2 3l3 2 3-2v1L5 6 2 4z"/></svg>우체통<b id="mn" hidden></b></button>
   </nav>
   <section class="win pop left party" id="party" hidden><h2>팀원</h2><button class="x" data-close>닫기</button><div class="legend" id="legend"></div></section>
@@ -229,6 +236,7 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
   <section class="win pop mid" id="hr" hidden><h2>인사</h2><button class="x" data-close>닫기</button><div class="cmd" id="cmdh"></div>
     <p class="hint">업무평가, 정규직 전환, 승진, 포상, 연봉협상, 징계, 감봉, 해고는 장면이나 팀원 창에서 직원을 누르면 열리는 직원 창에서 합니다.</p></section>
   <section class="win pop mid" id="rep" hidden><h2>보고함 <small>과장이 올린 보고</small></h2><button class="x" data-close>닫기</button><div id="replist"></div></section>
+  <section class="win pop mid" id="memo" hidden><h2>메모 <small>부장님 개인 메모장 · 과장과 직원은 볼 수 없음</small></h2><button class="x" data-close>닫기</button><div id="memobox"></div></section>
   <div class="notice" id="notice" role="status" hidden><b>새 보고</b><span id="ntext"></span><button id="nopen">보기</button><button id="nclose">닫기</button></div>
   <section class="win pop right info" id="info" hidden></section>
   <div class="modal" id="modal" hidden><section class="win dlg" id="dlg" role="dialog" aria-modal="true"></section></div><p class="toast" id="toast" hidden></p>
@@ -669,7 +677,9 @@ async function initCaps(){
     db.collection('reports').onSnapshot(q=>{const list=q.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
       const fresh=list.filter(r=>!r.read&&!(repSeen&&repSeen.has(r.id)));repSeen=new Set(list.map(r=>r.id));reports=list;reportsUI();
       if(fresh.length)notice(fresh)},()=>{});
+    if(owner)db.collection('memos').onSnapshot(q=>{memos=q.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()}));memoUI()},()=>{});
   }
+  memoUI();
   cmdbar();
 }
 // status/<직원 아이디>: {state, task, updated, at}, status/team: {project, stage, meeting, at}
@@ -718,6 +728,48 @@ function hideNotice(){document.getElementById('notice').hidden=true}
 document.getElementById('nopen').onclick=()=>{if(document.getElementById('rep').hidden)openWin('rep');const r=reports.find(x=>!x.read);if(r)showRep(r.id);hideNotice()};
 document.getElementById('nclose').onclick=hideNotice;
 reportsUI();
+// ── 부장 개인 메모장(저장 공간 memos/: {text, pinned, created, updated}) ──
+// 부장만 쓰고 본다. 과장, 직원, 그 밖의 에이전트는 차단 장치로 memos/를 읽거나 쓸 수 없다(부장 결정, 2026-12-06)
+let memos=[],curMemo=null,memoQ='',memoTimer=null,memoDirty=false,memoDel=false;
+const memoTitle=m=>(String(m.text||'').split('\n').find(l=>l.trim())||'빈 메모').trim();
+function memoSorted(){const q=memoQ.trim();return memos.filter(m=>!q||String(m.text||'').includes(q)).sort((a,b)=>(!!b.pinned-!!a.pinned)||String(b.updated||'').localeCompare(String(a.updated||''))||String(b.id).localeCompare(String(a.id)))}
+function memoList(){
+  const el=document.querySelector('#memobox .ml');if(!el)return;const keep=el.scrollTop,list=memoSorted();
+  el.innerHTML=list.length?list.map(m=>`<button class="mi${m.pinned?' pin':''}${m.id===curMemo?' on':''}" data-id="${esc(m.id)}" role="option" aria-selected="${m.id===curMemo}"><i aria-hidden="true"></i><b>${esc(memoTitle(m))}</b><small>${m.pinned?'고정 · ':''}${esc(String(m.updated||'').slice(5,16))}</small></button>`).join(''):`<p class="empty">${memoQ?'찾는 메모가 없습니다.':'메모가 없습니다. [새 메모]를 눌러 쓰십시오.'}</p>`;
+  el.scrollTop=keep;
+}
+function memoEditor(){
+  const el=document.querySelector('#memobox .mr');if(!el)return;const m=memos.find(x=>x.id===curMemo);memoDel=false;
+  if(!m){el.innerHTML='<p class="none">왼쪽에서 메모를 고르거나 [새 메모]를 누르십시오.</p>';return}
+  el.innerHTML=`<div class="mt"><span id="mst">만든 시각 ${esc(m.created||'-')} · 고친 시각 ${esc(m.updated||'-')}</span><button class="kb" data-a="pin">${m.pinned?'고정 해제':'위에 고정'}</button><button class="kb warn" data-a="del">삭제</button></div><textarea id="mtext" aria-label="메모 내용" placeholder="첫 줄이 제목이 됩니다.">${esc(m.text||'')}</textarea>`;
+  const ta=el.querySelector('#mtext');ta.oninput=()=>{memoDirty=true;document.getElementById('mst').textContent='저장 중…';clearTimeout(memoTimer);memoTimer=setTimeout(memoSave,700)};ta.onblur=()=>{if(memoDirty){clearTimeout(memoTimer);memoSave()}};
+  el.querySelector('[data-a="pin"]').onclick=async()=>{await memoSave();try{await db.doc('memos/'+m.id).update({pinned:!m.pinned});m.pinned=!m.pinned;memoList();memoEditor()}catch(e){toast('고정하지 못했습니다.')}};
+  el.querySelector('[data-a="del"]').onclick=e=>{memoDel=true;const row=e.target.parentElement;row.innerHTML='<span style="margin-right:auto">이 메모를 지웁니다. 되돌릴 수 없습니다.</span><button class="kb" data-n>취소</button><button class="kb warn" data-y>삭제</button>';
+    row.querySelector('[data-n]').onclick=memoEditor;
+    row.querySelector('[data-y]').onclick=async()=>{clearTimeout(memoTimer);memoDirty=false;try{await db.doc('memos/'+m.id).delete();memos=memos.filter(x=>x.id!==m.id);curMemo=null;memoList();memoEditor();toast('메모를 지웠습니다.')}catch(e){toast('지우지 못했습니다.')}}};
+}
+async function memoSave(){
+  if(!memoDirty||!db)return;const m=memos.find(x=>x.id===curMemo),ta=document.getElementById('mtext');if(!m||!ta)return;
+  memoDirty=false;const text=ta.value,updated=kstNow().text;
+  try{await db.doc('memos/'+m.id).update({text,updated});m.text=text;m.updated=updated;const st=document.getElementById('mst');if(st)st.textContent=`저장함 · 고친 시각 ${updated}`;memoList()}
+  catch(e){memoDirty=true;const st=document.getElementById('mst');if(st)st.textContent='저장하지 못했습니다. 다시 시도합니다.';clearTimeout(memoTimer);memoTimer=setTimeout(memoSave,3000)}
+}
+function memoUI(){
+  const box=document.getElementById('memobox');
+  if(!db||!owner){box.innerHTML='<p class="empty">메모장은 부장님 계정에서 저장 공간이 연결되어야 쓸 수 있습니다.</p>';return}
+  if(!box.querySelector('.mb')){
+    box.innerHTML=`<div class="rk"><button data-a="new">새 메모</button><input type="search" placeholder="메모 찾기" aria-label="메모 찾기" value="${esc(memoQ)}"><span>${memos.length}건</span></div><div class="mb"><div class="ml" role="listbox" aria-label="메모 목록"></div><div class="mr"></div></div>`;
+    box.querySelector('[data-a="new"]').onclick=async()=>{await memoSave();const now=kstNow(),id=`${now.id}-${Math.random().toString(36).slice(2,6)}`,m={text:'',pinned:false,created:now.text,updated:now.text};
+      try{await db.doc('memos/'+id).set(m);memos.push({id,...m});curMemo=id;memoQ='';box.querySelector('input').value='';memoList();memoEditor();document.getElementById('mtext')?.focus()}catch(e){toast('새 메모를 만들지 못했습니다.')}};
+    box.querySelector('input').oninput=e=>{memoQ=e.target.value;memoList()};
+    box.querySelector('.ml').addEventListener('click',async e=>{const b=e.target.closest('.mi');if(!b||b.dataset.id===curMemo)return;await memoSave();curMemo=b.dataset.id;memoList();memoEditor()});
+    memoList();memoEditor();return}
+  box.querySelector('.rk span').textContent=memos.length+'건';memoList();
+  // 쓰는 중인 메모는 편집 칸을 다시 그리지 않는다. 다른 곳에서 지워졌으면 비운다
+  if(curMemo&&!memos.find(x=>x.id===curMemo)){curMemo=null;memoEditor()}
+  else if(!document.getElementById('mtext')||(document.activeElement!==document.getElementById('mtext')&&!memoDirty&&!memoDel))memoEditor();
+}
+memoUI();
 function render(){sync();hud();buildOverlay();party();quests();logs();info();cmdbar()}
 async function load(){
   try{const r=await fetch('data.json',{cache:'no-store'});if(!r.ok)throw new Error(r.status);D=await r.json();applyLive();render()}
