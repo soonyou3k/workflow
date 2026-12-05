@@ -62,6 +62,7 @@ test('직원: 그 밖의 회사 자료와 명령줄은 막힌다', async () => {
   expect(await allowed(jimin, 'Bash', { command: 'ls' })).toBe(false)
   expect(await allowed(jimin, 'Agent', { prompt: 'x' })).toBe(false)
   expect(await allowed(jimin, 'WebSearch', { query: '메이플스토리 스토리 구조' })).toBe(true)
+  expect(await allowed(jimin, 'SubagentHandback', { message: '보고' })).toBe(true)
 })
 
 test('팀장: 우체통은 읽을 수 없다', async () => {

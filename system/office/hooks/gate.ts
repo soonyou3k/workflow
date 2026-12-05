@@ -79,7 +79,7 @@ function patternEscapes(input: Record<string, unknown>): boolean {
   return pattern.startsWith('/') || pattern.split('/').includes('..') || pattern.startsWith('~')
 }
 
-const STAFF_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'SendMessage'])
+const STAFF_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'SendMessage', 'SubagentHandback'])
 
 export async function judge(
   who: Who,

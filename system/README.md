@@ -84,7 +84,8 @@ system/
 | 인턴 윤재민 | `office:yoon-jaemin` |
 
 - 직원마다 이 종류로 **따로** 띄운다. 한 에이전트가 여러 명을 연기하지 않는다.
-- 띄울 때 이름(`name`)을 직원 이름으로 준다. 업무가 끝날 때까지 SendMessage로 같은 에이전트를 이어서 쓴다.
+- 띄울 때 이름(`name`)은 영문 아이디로 준다(예: `seo-jimin`). 한글은 이름으로 쓸 수 없다. 업무가 끝날 때까지 SendMessage로 같은 에이전트를 이어서 쓴다.
+- 직원의 보고는 보고 도구(SubagentHandback)로 팀장에게 돌아온다. 차단 장치는 이 도구를 허용한다.
 - 처음 맡길 때 알려 줄 것: 저장소 위치(ROOT), 과제 이름, 지시 내용, `shared/`에 둔 자료, 자기 개인 업무 기록 위치.
 - 직원은 명령줄을 쓸 수 없고, 파일 도구와 웹 검색만 쓴다.
 - 직원을 새로 뽑거나 내보내면 `company/roster.json`을 고치고 `python3 system/seed.py`를 돌린 뒤 `bash system/install-mod.sh`로 다시 설치한다.
