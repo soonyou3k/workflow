@@ -68,6 +68,8 @@ test('직원: 그 밖의 회사 자료와 명령줄은 막힌다', async () => {
 test('팀장: 우체통은 읽을 수 없다', async () => {
   expect(await allowed(lead, 'Read', { file_path: '/r/company/mailbox/a.md' })).toBe(false)
   expect(await allowed(lead, 'Bash', { command: 'cat company/mailbox/a.md' })).toBe(false)
+  expect(await allowed(lead, 'Bash', { command: 'ls mailbox' })).toBe(false)
+  expect(await allowed(lead, 'Bash', { command: 'grep -n mailboxView hooks/register.tsx' })).toBe(true)
   expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/r' })).toBe(false)
   expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/r/company' })).toBe(false)
   expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/' })).toBe(false)

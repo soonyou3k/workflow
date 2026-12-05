@@ -3,16 +3,17 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { View } from '../types'
-import { findRoot, kst, label, loadOffice, readJson, readText, STAGES, type Member, type Office } from './data'
+import { COLUMNS, findRoot, kst, label, loadOffice, readJson, readText, type Member, type Office } from './data'
 import { judge, type Who } from './gate'
-import { meetingSvg, officeSvg, relColor, STATE_COLOR } from './svg'
+import { lookOf, officePixelSvg, relColor, STATE_COLOR } from './pixel'
+
+const COLUMN_COLOR: Record<string, string> = { '할 일': '#8a8f98', '진행 중': '#3d7fd6', 검토: '#e08a2a', 완료: '#2a9d8f' }
 
 const PANE = 'office'
 const TITLE = '스토리기획팀 상황판'
 
 const view = atom({ plugin: 'office', key: 'view' } as const, 'office' as View)
 const selected = atom({ plugin: 'office', key: 'selected' } as const, null as string | null)
-const showAll = atom({ plugin: 'office', key: 'showAll' } as const, false)
 const tick = atom({ plugin: 'office', key: 'tick' } as const, 0)
 
 const WORK_BUTTONS = ['내부회의', '보고'] as const
@@ -133,55 +134,80 @@ export const register: Register = on => {
 
   // ── 상황판 그리기 ──
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const T = $.ui.resolve(e) as unknown as Record<string, (props: Record<string, unknown>, ...children: unknown[]) => unknown>
-    const { Box, Text, Button, Markdown } = T as any
-    const Svg = (T as any).Svg as any
+    const T = $.ui.resolve(e) as any
+    const { Box, Text, Button, Markdown } = T
+    const Svg = T.Svg as any
 
     await read($, tick)
     const v = await read($, view)
     const sel = await read($, selected)
-    const all = await read($, showAll)
     const r = await getRoot($)
     const o = await loadOffice($, r)
     const selMember = o.members.find(m => m.name === sel) ?? null
+    const E = { Box, Text, Button, Markdown }
 
-    const flow = (
+    const back = (
+      <Button key="back" onPress={() => update($, view, () => 'office' as View)}>
+        ← 사무실로
+      </Button>
+    )
+
+    if (v === 'mailbox') {
+      return <Box flexDirection="column">{await mailboxView($, r, E, back)}</Box>
+    }
+    if (v === 'staff' && selMember) {
+      return <Box flexDirection="column">{await staffView($, o, selMember, E, back)}</Box>
+    }
+
+    const header = (
       <Box flexDirection="row" flexWrap="wrap">
-        <Text dimColor>{o.current.project ? `과제: ${o.current.project}  ` : '과제 없음  '}</Text>
-        {STAGES.map((s, i) => (
-          <Text bold={s === o.current.stage} color={s === o.current.stage ? '#d07a1f' : undefined} dimColor={s !== o.current.stage}>
-            {i > 0 ? ' → ' : ''}
-            {s === o.current.stage ? `[${s}]` : s}
-          </Text>
-        ))}
+        <Text bold>{o.current.project ? `과제: ${o.current.project}` : '진행 중인 과제 없음'}</Text>
+        <Text dimColor>{`  ·  단계: ${o.current.stage}${o.current.meeting ? `  ·  회의: ${o.current.meeting}` : ''}`}</Text>
       </Box>
     )
 
-    const pick = (m: Member) => async () => {
-      await update($, selected, () => m.name)
-      await update($, view, () => 'staff' as View)
-    }
+    const office = Svg ? (
+      <Svg
+        source={officePixelSvg(o, sel)}
+        alt="스토리기획팀 사무실: 직원 캐릭터, 지금 하는 일, 상태, 열정과 행복도, 회의실"
+        isInteractive
+      />
+    ) : (
+      <Box flexDirection="column">{textOffice(o, sel, Text)}</Box>
+    )
 
-    const seatButtons = (
+    const toggle = (m: Member) => () => update($, selected, cur => (cur === m.name ? null : m.name))
+    const nameTags = (
       <Box flexDirection="row" flexWrap="wrap">
+        <Text dimColor>직원 고르기 </Text>
         {o.members.map(m => (
-          <Button key={`seat-${m.id}`} onPress={pick(m)} variant={sel === m.name ? 'primary' : 'secondary'}>
+          <Button key={`seat-${m.id}`} onPress={toggle(m)} variant={sel === m.name ? 'primary' : 'secondary'}>
             {label(m)}
           </Button>
         ))}
       </Box>
     )
 
+    const profile = selMember
+      ? profileCard(
+          o,
+          selMember,
+          E,
+          () => update($, view, () => 'staff' as View),
+          () => update($, selected, () => null),
+        )
+      : null
+
     const targetPress = (kind: string) => async () => {
       if (!selMember) {
-        $.ui.toast('먼저 배치도에서 직원을 고르십시오.')
+        $.ui.toast('먼저 직원을 고르십시오.')
         return
       }
       await request($, kind, selMember)
     }
 
     const buttons = (
-      <Box flexDirection="column">
+      <Box flexDirection="column" borderStyle="round" paddingX={1}>
         <Box flexDirection="row" flexWrap="wrap">
           <Text bold>업무 </Text>
           {WORK_BUTTONS.map(k => (
@@ -207,66 +233,139 @@ export const register: Register = on => {
             </Button>
           ))}
         </Box>
-        <Text dimColor>
-          {selMember ? `선택: ${label(selMember)} (인사 버튼은 이 직원에게 적용됩니다)` : '직원 대상 인사 버튼은 직원을 먼저 고른 뒤 누릅니다.'}
-        </Text>
+        <Text dimColor>{selMember ? `대상: ${label(selMember)}` : '직원 대상 인사 버튼은 직원을 먼저 고른 뒤 누릅니다.'}</Text>
       </Box>
     )
 
-    const back = (
-      <Button key="back" onPress={() => update($, view, () => 'office' as View)}>
-        ← 배치도로
-      </Button>
-    )
-
-    let body: unknown
-
-    if (v === 'mailbox') {
-      body = await mailboxView($, r, { Box, Text, Button, Markdown }, back)
-    } else if (v === 'staff' && selMember) {
-      body = await staffView($, o, selMember, { Box, Text, Markdown }, back)
-    } else if (o.current.meeting) {
-      const recent = o.minutes.slice(-30)
-      body = (
-        <Box flexDirection="column">
-          {Svg ? <Svg source={meetingSvg(o)} alt={`회의실: ${o.current.meeting}, 발언 ${o.minutes.length}건`} /> : <Text bold>회의실 · {o.current.meeting}</Text>}
-          <Text bold>회의록 (원문, 발언 순)</Text>
-          {recent.length === 0 && <Text dimColor>아직 기록된 발언이 없습니다.</Text>}
-          {recent.map(mi => (
-            <Markdown key={`mi-${mi.file}`} text={mi.text} />
-          ))}
-        </Box>
-      )
-    } else if (Svg) {
-      body = (
-        <Box flexDirection="column">
-          <Svg source={officeSvg(o, sel, all)} alt="스토리기획팀 사무실 배치도: 직원별 자리, 상태, 열정, 행복도, 친밀도 선" />
-          <Box flexDirection="row">
-            <Button key="toggle-all" onPress={() => update($, showAll, x => !x)}>
-              {all ? '친밀도 숫자 감추기' : '친밀도 숫자 전체 보기'}
-            </Button>
-            {sel && (
-              <Button key="clear-sel" onPress={() => update($, selected, () => null)}>
-                선택 해제
-              </Button>
-            )}
-          </Box>
-        </Box>
-      )
-    } else {
-      body = <Box flexDirection="column">{textOffice(o, sel, Text)}</Box>
-    }
-
     return (
       <Box flexDirection="column">
-        {flow}
-        {body}
-        <Text bold>자리 (누르면 인사 파일)</Text>
-        {seatButtons}
+        {header}
+        {office}
+        {nameTags}
+        {profile}
+        <Box flexDirection="row" flexWrap="wrap">
+          <Box flexDirection="column" flexGrow={3} minWidth={40}>
+            {boardView(o, E)}
+          </Box>
+          <Box flexDirection="column" flexGrow={2} minWidth={30}>
+            {timelineView(o, E)}
+          </Box>
+        </Box>
+        {o.current.meeting ? minutesView(o, E) : null}
         {buttons}
       </Box>
     )
   })
+}
+
+type Entry = { time: string; text: string; m: Member }
+
+function timeline(o: Office, only?: string): Entry[] {
+  const out: Entry[] = []
+  for (const m of o.members) {
+    if (only && m.name !== only) continue
+    for (const h of o.status[m.name]?.history ?? []) out.push({ time: h.time, text: h.text, m })
+  }
+  return out.sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : 0))
+}
+
+function boardView(o: Office, E: any) {
+  const { Box, Text } = E
+  const byName = new Map(o.members.map(m => [m.name, m]))
+  return (
+    <Box flexDirection="column">
+      <Text bold>작업보드</Text>
+      {o.cards.length === 0 && (
+        <Text dimColor>{o.current.project ? '등록된 업무 카드가 없습니다.' : '과제가 시작되면 업무 카드가 여기에 쌓입니다.'}</Text>
+      )}
+      {o.cards.length > 0 && (
+        <Box flexDirection="row">
+          {COLUMNS.map(col => {
+            const cards = o.cards.filter(c => c.column === col)
+            return (
+              <Box key={`col-${col}`} flexDirection="column" flexGrow={1} width="25%" borderStyle="round" borderColor={COLUMN_COLOR[col]} paddingX={1}>
+                <Text bold color={COLUMN_COLOR[col]}>{`${col} ${cards.length}`}</Text>
+                {cards.map(c => {
+                  const m = byName.get(c.assignee)
+                  const color = lookOf(o, c.assignee).shirt
+                  return (
+                    <Box key={`card-${c.id}`} flexDirection="column" borderStyle="single" borderColor={color} paddingX={1}>
+                      <Text>{c.title}</Text>
+                      <Text color={color}>{`■ ${m ? label(m) : c.assignee}`}</Text>
+                      {c.stage ? <Text dimColor>{c.stage}</Text> : null}
+                    </Box>
+                  )
+                })}
+              </Box>
+            )
+          })}
+        </Box>
+      )}
+    </Box>
+  )
+}
+
+function timelineView(o: Office, E: any) {
+  const { Box, Text } = E
+  const items = timeline(o).slice(0, 15)
+  return (
+    <Box flexDirection="column" borderStyle="round" paddingX={1}>
+      <Text bold>한 일 (최근 순)</Text>
+      {items.length === 0 && <Text dimColor>아직 기록된 업무가 없습니다.</Text>}
+      {items.map(it => (
+        <Text>
+          <Text dimColor>{`${it.time.slice(5)} `}</Text>
+          <Text color={lookOf(o, it.m.name).shirt} bold>{`${it.m.rank} ${it.m.name} `}</Text>
+          {it.text}
+        </Text>
+      ))}
+    </Box>
+  )
+}
+
+function minutesView(o: Office, E: any) {
+  const { Box, Text, Markdown } = E
+  const recent = o.minutes.slice(-12)
+  return (
+    <Box flexDirection="column" borderStyle="round" paddingX={1}>
+      <Text bold>{`회의록 · ${o.current.meeting} (원문, 발언 순)`}</Text>
+      {recent.length === 0 && <Text dimColor>아직 기록된 발언이 없습니다.</Text>}
+      {recent.map(mi => (
+        <Markdown key={`mi-${mi.file}`} text={mi.text} />
+      ))}
+    </Box>
+  )
+}
+
+function profileCard(o: Office, m: Member, E: any, open: () => unknown, clear: () => unknown) {
+  const { Box, Text, Button } = E
+  const st = o.status[m.name]
+  const s = o.stats[m.name]
+  const color = lookOf(o, m.name).shirt
+  const done = timeline(o, m.name).slice(0, 5)
+  return (
+    <Box flexDirection="column" borderStyle="round" borderColor={color} paddingX={1}>
+      <Text bold color={color}>{`${label(m)}${m.role ? ` (${m.role})` : ''}`}</Text>
+      <Text>
+        <Text color={STATE_COLOR[st?.state ?? '대기']} bold>{`[${st?.state ?? '대기'}] `}</Text>
+        {st?.task ?? ''}
+      </Text>
+      {s && <Text dimColor>{`열정 ${s.열정} · 행복도 ${s.행복도} · 목표: ${s.목표.내용} (${s.목표.달성도}%)`}</Text>}
+      <Text bold>한 일</Text>
+      {done.length === 0 && <Text dimColor>기록 없음</Text>}
+      {done.map(d => (
+        <Text>{`· ${d.time.slice(5)} ${d.text}`}</Text>
+      ))}
+      <Box flexDirection="row">
+        <Button key="open-staff" onPress={open}>
+          인사 파일 전체
+        </Button>
+        <Button key="clear-sel" onPress={clear}>
+          선택 해제
+        </Button>
+      </Box>
+    </Box>
+  )
 }
 
 // 그림을 못 그리는 화면(터미널)용 글자 배치도
@@ -294,12 +393,10 @@ async function staffView($: EngineInterface, o: Office, m: Member, E: any, back:
     .slice(-10)
   const s = o.stats[m.name]
   const st = o.status[m.name]
+  const done = timeline(o, m.name)
   const rel = o.members
     .filter(x => x.name !== m.name)
-    .map(x => {
-      const v = o.pairs[`${m.name}|${x.name}`] ?? o.pairs[`${x.name}|${m.name}`]
-      return { x, v }
-    })
+    .map(x => ({ x, v: o.pairs[`${m.name}|${x.name}`] ?? o.pairs[`${x.name}|${m.name}`] }))
   return (
     <Box flexDirection="column">
       {back}
@@ -312,8 +409,15 @@ async function staffView($: EngineInterface, o: Office, m: Member, E: any, back:
           <Text color={v === undefined ? undefined : relColor(v)}>{`${x.name} ${v ?? '-'}  `}</Text>
         ))}
       </Box>
+      <Text bold>한 일</Text>
+      {done.length === 0 && <Text dimColor>기록 없음</Text>}
+      {done.map(d => (
+        <Text>{`· ${d.time} ${d.text}`}</Text>
+      ))}
       <Markdown text={file} />
-      {lines.length > 0 && <Markdown text={`### 최근 수치 변동\n\n| 일시 | 대상 | 항목 | 변경 | 사건 | 근거 |\n|---|---|---|---|---|---|\n${lines.join('\n')}`} />}
+      {lines.length > 0 && (
+        <Markdown text={`### 최근 수치 변동\n\n| 일시 | 대상 | 항목 | 변경 | 사건 | 근거 |\n|---|---|---|---|---|---|\n${lines.join('\n')}`} />
+      )}
       <Markdown text={log} />
     </Box>
   )

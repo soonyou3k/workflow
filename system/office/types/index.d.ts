@@ -5,7 +5,6 @@ declare module 'claude-code' {
     office: {
       view: View
       selected: string | null
-      showAll: boolean
       tick: number
     }
   }

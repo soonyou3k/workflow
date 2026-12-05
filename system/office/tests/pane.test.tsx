@@ -17,7 +17,16 @@ const FILES: Record<string, string> = {
   }),
   'company/relations.json': JSON.stringify({ pairs: { '한도윤|서지민': 58 } }),
   'company/current.json': JSON.stringify({ project: '신작', stage: '각자 기획', meeting: null }),
-  'company/status/서지민.json': JSON.stringify({ name: '서지민', state: '조사 중', task: '참고작 분석', updated: '' }),
+  'company/status/서지민.json': JSON.stringify({
+    name: '서지민',
+    state: '조사 중',
+    task: '참고작 분석',
+    updated: '',
+    history: [{ time: '2026-12-05 14:02', text: '메이플스토리 구조 분석 1절 저장' }],
+  }),
+  'projects/신작/board.json': JSON.stringify({
+    cards: [{ id: 'C01', title: '서지민 예시안', assignee: '서지민', column: '진행 중', stage: '각자 기획' }],
+  }),
   'company/staff/서지민.md': '# 인사 파일: 대리 서지민',
   'company/stat-log.md': '| a | 서지민 | 열정 | 70 → 72 | 3안 진입 | x |',
   'company/mailbox/20261205-1200-서지민.md': '# 불만\n업무가 몰렸습니다.',
@@ -64,8 +73,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     engine(on, sent, written)
     const ui = await $.ui.mount({ ...PANE, surface })
 
-    expect(await ui.find({ type: 'Text', text: /\[각자 기획\]/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /단계: 각자 기획/ })).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'w-내부회의' })).toBeTruthy()
+    // 작업보드 카드와 한 일 기록
+    expect(await ui.find({ type: 'Text', text: /^서지민 예시안$/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /진행 중 1/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /메이플스토리 구조 분석 1절 저장/ })).toBeTruthy()
     if (surface === 'desktop') {
       expect(await ui.find({ type: 'Svg' })).toBeTruthy()
     }
@@ -80,9 +93,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.press({ key: 't-포상' })
     expect(sent.length).toBe(before)
 
-    // 자리를 누르면 인사 파일, 그 뒤 포상 버튼은 대상과 함께 전달
+    // 직원을 고르면 프로필 카드, 그 뒤 포상 버튼은 대상과 함께 전달
     await ui.press({ key: 'seat-seo-jimin' })
     expect(await ui.find({ type: 'Text', text: /열정 72/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Button', key: 'open-staff' })).toBeTruthy()
     await ui.press({ key: 't-포상' })
     expect(sent.some(t => t.includes('포상 (대상: 대리 서지민)'))).toBe(true)
 

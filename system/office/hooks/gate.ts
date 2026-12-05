@@ -161,7 +161,7 @@ async function judgeOthers(
 
   if (tool === 'Bash' || tool === 'Monitor') {
     const cmd = String(input.command ?? '')
-    if (/mailbox/.test(cmd)) return no('우체통은 부장 전용입니다(명령줄 접근 차단).')
+    if (/(^|[\s'"=:/])mailbox(\/|[\s'"]|$)/.test(cmd)) return no('우체통은 부장 전용입니다(명령줄 접근 차단).')
     if (individual && /\/work\//.test(cmd)) return no('각자 기획 단계에는 직원 작업 폴더를 볼 수 없습니다(명령줄 접근 차단).')
     return OK
   }

@@ -24,7 +24,26 @@ export type Stat = {
   목표: { 내용: string; 기준: string; 달성도: number }
 }
 
-export type Status = { name: string; state: string; task: string; updated: string }
+export type HistoryItem = { time: string; text: string; file?: string }
+
+export type Status = {
+  name: string
+  state: string
+  task: string
+  updated: string
+  history?: HistoryItem[]
+}
+
+export type Card = {
+  id: string
+  title: string
+  assignee: string
+  column: string
+  stage?: string
+  updated?: string
+}
+
+export const COLUMNS = ['할 일', '진행 중', '검토', '완료'] as const
 
 export type Current = {
   project: string | null
@@ -43,6 +62,7 @@ export type Office = {
   status: Record<string, Status>
   current: Current
   minutes: Minute[]
+  cards: Card[]
 }
 
 export const STAGES = ['각자 기획', '아이디어 회의', '3안 디벨롭', '2안 압축', '최종안 결정', '보고'] as const
@@ -125,6 +145,12 @@ export async function loadOffice($: EngineInterface, root: string): Promise<Offi
     }
   }
 
+  let cards: Card[] = []
+  if (current.project) {
+    const board = await readJson<{ cards?: Card[] }>($, `${root}/projects/${current.project}/board.json`, {})
+    cards = Array.isArray(board.cards) ? board.cards : []
+  }
+
   return {
     root,
     members: roster.members,
@@ -133,6 +159,7 @@ export async function loadOffice($: EngineInterface, root: string): Promise<Offi
     status,
     current,
     minutes,
+    cards,
   }
 }
 
