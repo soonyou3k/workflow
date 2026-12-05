@@ -224,8 +224,8 @@ const cut=(s,n)=>{const a=[...String(s||'')];return a.length>n?a.slice(0,n-1).jo
 const relColor=v=>v>=70?'#7bd389':v>=55?'#c6e07a':v>=45?'#e8e3c8':v>=30?'#f0a868':'#ef6b5b';
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 // 이름표 색은 직급을 따른다(부장 지정, 2026-12-05): 은색 인턴, 연두 신입사원, 하늘 사원, 보라 주임, 노랑 대리, 빨강 과장, 남색 차장.
-// 승진하면 이름표도 바뀐다. 은색은 그림이 두 가지라 같은 직급 안에서 명단 순서대로 나눠 쓴다
-const RANK_PLATE={'인턴':[0,7],'신입사원':[1],'사원':[2],'주임':[3],'대리':[4],'과장':[5],'차장':[6]};
+// 승진하면 이름표도 바뀐다. 여덟째 그림(p7, 날개, 은색 테두리에 짙은 녹색 바탕)은 부장이 직급을 정하지 않아 쓰지 않는다
+const RANK_PLATE={'인턴':[0],'신입사원':[1],'사원':[2],'주임':[3],'대리':[4],'과장':[5],'차장':[6]};
 const plateOf=p=>{const l=RANK_PLATE[p.rank]||[0],same=people.filter(q=>q.rank===p.rank);return l[Math.max(0,same.indexOf(p))%l.length]};
 const CT=['업무 대화','인사 파일','친밀도'];let ctab='업무 대화';
 let D=null,sel=null,qtab='진행 중',ltab='업무 기록',people=[],view=null,autoView='office',tags=[];
