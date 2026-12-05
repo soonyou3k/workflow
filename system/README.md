@@ -45,6 +45,7 @@ company/
   requests/<요청 번호>.md          상황판 버튼 요청 기록(과장이 댓글을 받아 기록)
   dashboard.json                  HTML 상황판 주소와 slug
   status/<이름>.json              현재 상태(상황판 표시)
+system/requests/<요청 번호>.md    시스템 업무 기록(시스템 구축 담당). 스토리기획팀 업무가 아니므로 상황판 업무 목록에 올리지 않는다(부장 지적, 2026-12-06)
 projects/<업무>/
   brief.md                        부장 지시 원문
   board.json                      작업보드(과장이 관리)
