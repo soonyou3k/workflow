@@ -49,6 +49,18 @@ html,body{height:100%;word-break:keep-all;overflow-wrap:anywhere}body{overflow:h
 .bub{background:#fffbea;color:#26201a;border:calc(1.5px*var(--u)) solid #000;padding:calc(1px*var(--u)) calc(5px*var(--u));font-size:calc(9px*var(--u));line-height:calc(13px*var(--u));white-space:nowrap;position:relative;overflow:hidden;text-overflow:ellipsis}
 .bub{overflow:visible}.bub>i{display:block;font-style:normal;overflow:hidden;text-overflow:ellipsis}.bub::after{content:"";position:absolute;left:50%;bottom:calc(-6px*var(--u));margin-left:calc(-3px*var(--u));border:calc(3px*var(--u)) solid transparent;border-top-color:#000}
 .bub.talk{background:var(--gold)}
+/* 회의 중 발언: 지금 말하는 직원의 말풍선은 조금 넓게, 세 줄까지(옆자리 이름표를 가리지 않는 폭). 발언을 준비하는 직원은 옅은 말풍선 */
+.tag .bub.talk{max-width:calc(112px*var(--u));white-space:normal;text-align:left}.bub.talk>i{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;white-space:normal;word-break:keep-all}
+.bub.prep{background:#dfe3ff;color:#3b4270}.tag:has(.bub.talk){z-index:3}
+/* 보고 알림 */
+.notice{position:absolute;top:96px;left:50%;translate:-50% 0;z-index:8;display:flex;gap:8px;align-items:center;background:#fffbea;color:#26201a;border:2px solid #000;box-shadow:0 4px 0 #05060d;padding:7px 8px 7px 12px;font-size:13px;max-width:min(560px,calc(100% - 28px));animation:ring .5s ease-in-out 4}
+.notice[hidden]{display:none}.notice b{color:#8a5a00;white-space:nowrap}.notice span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.notice button{flex:none;font:inherit;font-size:12px;padding:3px 9px;border:2px solid #000;background:var(--gold);color:#1d1400;cursor:pointer}.notice button+button{background:#e6e0cc}
+@keyframes ring{0%,100%{translate:-50% 0}25%{translate:calc(-50% - 4px) 0}75%{translate:calc(-50% + 4px) 0}}
+.dock button.ring{animation:ringb .5s ease-in-out 6}@keyframes ringb{0%,100%{translate:0}25%{translate:-3px}75%{translate:3px}}
+.rp{border-bottom:1px solid #2c3458;padding:10px 0}.rp h3{margin:0;font-size:14px;color:var(--ink)}.rp h3 i{font-style:normal;background:var(--gold);color:#000;font-size:11px;padding:0 5px;margin-right:6px}
+.rp small{color:var(--dim);font-size:11px}.rb{white-space:pre-wrap;font-size:12px;margin-top:6px;line-height:1.6}.rf{color:#6f78a3;font-size:11px;margin:6px 0 0}
+@media(prefers-reduced-motion:reduce){.notice,.dock button.ring{animation:none}}
 .hit{position:absolute;background:none;border:0;padding:0;cursor:pointer}
 .tag[hidden],.hit[hidden]{display:none}
 .tag.below{transform:translate(-50%,0);flex-direction:column-reverse}.tag.below .bub::after{bottom:auto;top:calc(-6px*var(--u));border-top-color:transparent;border-bottom-color:#000}
@@ -187,6 +199,7 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
     <button data-w="log" aria-pressed="false"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 1h8v6H5L3 9V7H1zM2 3h6v1H2zM2 5h4v1H2z"/></svg>기록</button>
     <button data-w="work" aria-pressed="false"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3h8v6H1zM3 1h4v2H6V2H4v1H3zM1 5h8v1H1z"/></svg>업무 요청<b id="rn" hidden></b></button>
     <button data-w="hr" aria-pressed="false"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1h4v3H3zM1 5h8v4H1zM4 6h2v2H4z"/></svg>인사</button>
+    <button data-w="rep" aria-pressed="false"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1h6v8H2zM3 3h4v1H3zM3 5h4v1H3zM3 7h2v1H3z"/></svg>보고함<b id="pn" hidden></b></button>
     <button class="mb" id="mbtn"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 2h8v6H1zM2 3l3 2 3-2v1L5 6 2 4z"/></svg>우체통<b id="mn" hidden></b></button>
   </nav>
   <section class="win pop left party" id="party" hidden><h2>팀원</h2><button class="x" data-close>닫기</button><div class="legend" id="legend"></div></section>
@@ -196,6 +209,8 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
     <p class="foot">버튼을 누르면 이 화면의 댓글로 팀장에게 요청이 전달됩니다(처음 한 번은 허용 여부를 묻습니다). 처리를 마친 요청은 기록 창 '업무 기록'에 남습니다.</p></section>
   <section class="win pop mid" id="hr" hidden><h2>인사</h2><button class="x" data-close>닫기</button><div class="cmd" id="cmdh"></div>
     <p class="hint">업무평가, 정규직 전환, 승진, 포상, 연봉협상, 징계, 감봉, 해고는 장면이나 팀원 창에서 직원을 누르면 열리는 직원 창에서 합니다.</p></section>
+  <section class="win pop mid" id="rep" hidden><h2>보고함 <small>팀장이 올린 보고</small></h2><button class="x" data-close>닫기</button><div id="replist"></div></section>
+  <div class="notice" id="notice" role="status" hidden><b>새 보고</b><span id="ntext"></span><button id="nopen">보기</button><button id="nclose">닫기</button></div>
   <section class="win pop right info" id="info" hidden></section>
   <div class="modal" id="modal" hidden><section class="win dlg" id="dlg" role="dialog" aria-modal="true"></section></div><p class="toast" id="toast" hidden></p>
 </main>
@@ -311,6 +326,17 @@ function frame(ts){
 }
 function phaseOf(g){const h=+(String(g||'').slice(11,13)||12);return h>=7&&h<17?'낮':h>=17&&h<19?'저녁':'밤'}
 const talkerName=()=>D.minutes&&D.minutes.length?D.minutes[D.minutes.length-1].name:null;
+// 발언을 요청받고 쓰는 중인 직원(status/team의 speaker, 이름 하나 또는 목록)
+const speakers=()=>[].concat(D.speaker||[]);
+// 마지막 발언자의 말풍선: 회의록 원문을 문장 단위로 잘라 차례로 보여 준다(지어낸 말은 넣지 않는다)
+const TALK=new Map();let talkKey=null,talkAt=0;
+function talkLines(x){const k=x.no+'|'+x.name;if(TALK.has(k))return TALK.get(k);
+  const body=String(x.text||'').split('\n').filter(l=>!/^\s*(#|작성\s*:|---)/.test(l)).join(' ').replace(/\s+/g,' ').trim();
+  const out=[];for(let v of body.split(/(?<=[.?!])\s+/)){v=v.replace(/^[-\d.)\s]+/,'').trim();if(v.length<2)continue;
+    while(v.length>34){let i=v.lastIndexOf(' ',32);if(i<16)i=32;out.push(v.slice(0,i).trim()+' …');v=v.slice(i).trim()}out.push(v)}
+  const r=out.length?out:['…'];TALK.set(k,r);return r}
+function talkText(){const m=D.minutes[D.minutes.length-1],k=m.no+'|'+m.name;if(k!==talkKey){talkKey=k;talkAt=performance.now()}
+  const s=talkLines(m);return s[Math.floor((performance.now()-talkAt)/3500)%s.length]}
 function draw(){
   const map=mapNow(),talker=talkerName();
   const list=people.filter(p=>where(p)===map).map(p=>{
@@ -362,16 +388,18 @@ function place(){
     tag.classList.toggle('below',!!g.below);tag.classList.toggle('sel',sel===p.id);
     tag.style.left=g.x/LW*100+'%';tag.style.top=g.y/LH*100+'%';
     hit.style.left=(g.x-16)/LW*100+'%';hit.style.top=(g.hy-2)/LH*100+'%';hit.style.width=32/LW*100+'%';hit.style.height=(w?54:44)/LH*100+'%';
-    const txt=w?(p.spot.map==='meet'?'회의실로 이동':p.spot.map==='office'?'자리로 이동':'휴게 공간으로'):p.spot.map==='meet'?(talker===p.name?'발언 중':''):p.state!=='대기'?cut(p.task,7):'';
-    b.hidden=!txt;b.firstChild.textContent=txt;b.classList.toggle('talk',talker===p.name&&p.spot.map==='meet');
+    const talking=!w&&p.spot.map==='meet'&&talker===p.name,prep=!w&&p.spot.map==='meet'&&!talking&&speakers().includes(p.name);
+    const txt=w?(p.spot.map==='meet'?'회의실로 이동':p.spot.map==='office'?'자리로 이동':'휴게 공간으로'):talking?talkText():prep?'발언 준비 중…':p.spot.map==='meet'?'':p.state!=='대기'?cut(p.task,7):'';
+    b.hidden=!txt;if(b.firstChild.textContent!==txt)b.firstChild.textContent=txt;b.classList.toggle('talk',talking);b.classList.toggle('prep',prep);
     tag.style.translate='0 0';plateBg(tag.querySelector('.plate'));placed.push(tag)}
   // 겹치는 이름표는 위(아래 붙는 이름표는 아래)로 비켜 놓는다
   const boxes=[];
-  for(const tag of placed.sort((a,b)=>a.offsetTop-b.offsetTop)){let r=tag.getBoundingClientRect(),dy=0;const step=tag.classList.contains('below')?1:-1;
-    for(let k=0;k<6&&boxes.some(q=>r.left<q.right&&r.right>q.left&&r.top+dy<q.bottom&&r.bottom+dy>q.top);k++)dy+=step*(r.height>20*U?17*U:r.height+1);
+  // 회의에서 말하는 직원의 이름표는 머리 위 제자리에 두고 다른 이름표보다 앞에 그린다(넓은 말풍선 때문에 이름표가 캐릭터에서 떨어지지 않게)
+  for(const tag of placed.sort((a,b)=>a.offsetTop-b.offsetTop)){let r=tag.getBoundingClientRect(),dy=0;const step=tag.classList.contains('below')?1:-1,fixed=!!tag.querySelector('.bub.talk:not([hidden])');
+    for(let k=0;k<6&&!fixed&&boxes.some(q=>r.left<q.right&&r.right>q.left&&r.top+dy<q.bottom&&r.bottom+dy>q.top);k++)dy+=step*(r.height>20*U?17*U:r.height+1);
     // 이름표가 화면 픽셀 경계에 오도록 맞춘다(소수 픽셀에 놓이면 글자만 픽셀에 붙어 이름표 그림과 위아래가 어긋난다)
     const pr=tag.querySelector('.plate').getBoundingClientRect(),dpr=devicePixelRatio||1,snap=v=>(Math.round(v*dpr)-v*dpr)/dpr;
-    tag.style.translate=`${snap(pr.left)}px ${dy+snap(pr.top+dy)}px`;boxes.push({left:r.left,right:r.right,top:r.top+dy,bottom:r.bottom+dy})}
+    tag.style.translate=`${snap(pr.left)}px ${dy+snap(pr.top+dy)}px`;if(!fixed)boxes.push({left:r.left,right:r.right,top:r.top+dy,bottom:r.bottom+dy})}
 }
 
 // 화면 각 창
@@ -544,19 +572,45 @@ async function initCaps(){
     db.collection('requests').orderBy('time','desc').limit(30).onSnapshot(q=>{reqs=q.docs.map(d=>d.data());cmdbar();if(D)logs()},()=>{});
     // 실시간 상태: 팀장이 저장 공간 status/에 직원 상태와 팀 상황을 쓰면 다시 올리지 않아도 바로 반영되고, 자리가 바뀐 직원은 걸어서 옮긴다
     db.collection('status').onSnapshot(q=>{live=Object.fromEntries(q.docs.filter(d=>d.exists).map(d=>[d.id,d.data()]));if(D&&applyLive())render()},()=>{});
+    // 회의 발언(minutes/): {meeting, no, rank, name, text, at}
+    db.collection('minutes').onSnapshot(q=>{liveMin=q.docs.filter(d=>d.exists).map(d=>d.data());if(D&&applyLive())render()},()=>{});
+    // 보고(reports/): {title, body, author, at, files, request, read}. 읽지 않은 보고가 오면 알림을 띄운다
+    db.collection('reports').onSnapshot(q=>{const list=q.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+      const fresh=list.filter(r=>!r.read&&!(repSeen&&repSeen.has(r.id)));repSeen=new Set(list.map(r=>r.id));reports=list;reportsUI();
+      if(!document.getElementById('rep').hidden)markRead();else if(fresh.length)notice(fresh)},()=>{});
   }
   cmdbar();
 }
 // status/<직원 아이디>: {state, task, updated, at}, status/team: {project, stage, meeting, at}
 // at(YYYY-MM-DD HH:MM:SS)이 data.json 갱신 시각보다 늦을 때만 덮어쓴다. 팀장이 data.json을 새로 올리면 그쪽이 앞선다
-let live={};
+let live={},liveMin=[];
 function applyLive(){
   let ch=false;const newer=x=>x&&x.at&&String(x.at)>=String(D.generated||'');
   for(const m of D.members){const x=live[m.id];if(!newer(x))continue;
     for(const k of ['state','task','updated'])if(x[k]!=null&&m[k]!==x[k]){m[k]=x[k];ch=true}}
   const t=live.team;if(newer(t))for(const k of ['project','stage','meeting'])if(k in t&&D[k]!==t[k]){D[k]=t[k];ch=true}
+  // 회의 발언: 저장 공간 minutes/에 올라온 발언을 지금 회의의 회의록 뒤에 붙인다(게시를 기다리지 않는다)
+  if(D.meeting){const have=new Set((D.minutes||[]).map(x=>+x.no)),add=liveMin.filter(x=>x.meeting===D.meeting&&!have.has(+x.no));
+    if(add.length){D.minutes=[...(D.minutes||[]),...add.map(x=>({no:String(x.no).padStart(2,'0'),rank:x.rank,name:x.name,text:x.text}))].sort((a,b)=>+a.no-+b.no);ch=true}}
+  const sp=t&&D.meeting&&t.meeting===D.meeting?t.speaker||null:null;if(JSON.stringify(D.speaker||null)!==JSON.stringify(sp)){D.speaker=sp;ch=true}
   return ch;
 }
+// ── 보고함과 알림 ──
+let reports=[],repSeen=null;
+function reportsUI(){
+  const n=reports.filter(r=>!r.read).length,pn=document.getElementById('pn');pn.textContent=n;pn.hidden=!n;
+  document.getElementById('replist').innerHTML=reports.length?reports.map(r=>`<article class="rp"><h3>${r.read?'':'<i>새 보고</i>'}${esc(r.title||'보고')}</h3><small>${esc(r.at||'')}${r.author?' · '+esc(r.author):''}</small><div class="rb">${esc(r.body||'')}</div>${(r.files||[]).length?`<p class="rf">관련 파일: ${[].concat(r.files).map(esc).join(', ')}</p>`:''}</article>`).join('')
+    :'<p class="empty">아직 들어온 보고가 없습니다. 팀장이 보고를 올리면 여기에 쌓이고 화면 위에 알림이 뜹니다.</p>';
+}
+function markRead(){hideNotice();if(!db)return;const at=kstNow().text;let n=0;for(const r of reports)if(!r.read){n++;db.doc('reports/'+r.id).update({read:at}).catch(()=>{})}
+  if(n){const pn=document.getElementById('pn');pn.hidden=true}}
+function notice(list){document.getElementById('ntext').textContent=(list[0].title||'보고')+(list.length>1?` 외 ${list.length-1}건`:'');document.getElementById('notice').hidden=false;
+  const b=document.querySelector('#dock [data-w="rep"]');b.classList.remove('ring');void b.offsetWidth;b.classList.add('ring')}
+function hideNotice(){document.getElementById('notice').hidden=true}
+document.getElementById('nopen').onclick=()=>{if(document.getElementById('rep').hidden)openWin('rep');markRead()};
+document.getElementById('nclose').onclick=hideNotice;
+document.querySelector('#dock [data-w="rep"]').addEventListener('click',()=>{if(!document.getElementById('rep').hidden)markRead()});
+reportsUI();
 function render(){sync();hud();buildOverlay();party();quests();logs();info();cmdbar()}
 async function load(){
   try{const r=await fetch('data.json',{cache:'no-store'});if(!r.ok)throw new Error(r.status);D=await r.json();applyLive();render()}
