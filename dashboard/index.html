@@ -17,7 +17,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.5 Galmuri11,"App
   background-image:radial-gradient(circle at 20% 0,#1b2350 0,transparent 55%),radial-gradient(circle at 90% 100%,#22163d 0,transparent 50%)}
 button{font:inherit;color:inherit}
 .wrap{position:fixed;inset:0;overflow:hidden;--u:1}
-html,body{height:100%}body{overflow:hidden}
+html,body{height:100%;word-break:keep-all;overflow-wrap:anywhere}body{overflow:hidden}
 .win{background:var(--panel);border:3px solid #05060d;box-shadow:inset 0 0 0 2px var(--edge),inset 0 0 0 4px #10142a,0 4px 0 #05060d;padding:10px 12px 12px;position:relative}
 .win>h2{margin:-2px 0 8px;font:700 13px/1.4 Galmuri11,sans-serif;color:var(--gold);display:flex;align-items:center;gap:6px;text-shadow:0 1px 0 #000}
 .win>h2::before{content:"";width:7px;height:7px;background:var(--gold);transform:rotate(45deg);box-shadow:0 0 0 1px #000}
@@ -351,10 +351,10 @@ function plateBg(el){
     url=c.toDataURL();PBG.set(key,url)}
   el.style.backgroundImage=`url(${url})`;el.dataset.pk=key;
 }
-let lastMap=null;
+let lastMap=null,lastCount='';
 function place(){
-  const talker=talkerName(),map=mapNow();
-  if(map!==lastMap){lastMap=map;mapTabs()}
+  const talker=talkerName(),map=mapNow(),cnt=MAPS.map(m=>people.filter(p=>where(p)===m).length).join();
+  if(map!==lastMap||cnt!==lastCount){lastMap=map;lastCount=cnt;mapTabs()}
   const placed=[];
   for(const p of people){const tag=ov.querySelector(`.tag[data-t="${CSS.escape(p.id)}"]`),hit=ov.querySelector(`.hit[data-id="${CSS.escape(p.id)}"]`);if(!tag)continue;
     const g=tags.find(x=>x.id===p.id);tag.hidden=hit.hidden=!g;if(!g)continue;
@@ -362,8 +362,7 @@ function place(){
     tag.classList.toggle('below',!!g.below);tag.classList.toggle('sel',sel===p.id);
     tag.style.left=g.x/LW*100+'%';tag.style.top=g.y/LH*100+'%';
     hit.style.left=(g.x-16)/LW*100+'%';hit.style.top=(g.hy-2)/LH*100+'%';hit.style.width=32/LW*100+'%';hit.style.height=(w?54:44)/LH*100+'%';
-    const goal=MAPN[p.spot.map];
-    const txt=w?(p.spot.map==='meet'?'회의실로 이동':p.spot.map==='office'?'자리로 이동':`${goal}로 이동`):p.spot.map==='meet'?(talker===p.name?'발언 중':''):p.state!=='대기'?cut(p.task,7):'';
+    const txt=w?(p.spot.map==='meet'?'회의실로 이동':p.spot.map==='office'?'자리로 이동':'휴게 공간으로'):p.spot.map==='meet'?(talker===p.name?'발언 중':''):p.state!=='대기'?cut(p.task,7):'';
     b.hidden=!txt;b.firstChild.textContent=txt;b.classList.toggle('talk',talker===p.name&&p.spot.map==='meet');
     tag.style.translate='0 0';plateBg(tag.querySelector('.plate'));placed.push(tag)}
   // 겹치는 이름표는 위(아래 붙는 이름표는 아래)로 비켜 놓는다
@@ -466,8 +465,8 @@ function select(id){sel=sel===id?null:id;if(sel)ctab='업무 대화';const p=peo
 
 
 // ── 버튼(요청)과 우체통 ──
-const WORK=['내부회의','보고'],HRG=['채용 공고','면접'],HRT=['업무평가','정규직 전환','승진','포상','연봉협상','징계','감봉','해고'];
-const KID={'내부회의':'meeting','보고':'report','채용 공고':'posting','면접':'interview','업무평가':'evaluation','정규직 전환':'conversion','승진':'promotion','포상':'award','연봉협상':'salary','징계':'discipline','감봉':'paycut','해고':'dismissal'};
+const WORK=['업무 지시','내부회의','보고'],HRG=['채용 공고','면접'],HRT=['업무평가','정규직 전환','승진','포상','연봉협상','징계','감봉','해고'];
+const KID={'업무 지시':'order','내부회의':'meeting','보고':'report','채용 공고':'posting','면접':'interview','업무평가':'evaluation','정규직 전환':'conversion','승진':'promotion','포상':'award','연봉협상':'salary','징계':'discipline','감봉':'paycut','해고':'dismissal'};
 let db=null,cm=null,owner=true,mail=[],reqs=[],seen=new Set();
 const pending=r=>!r.status||['전달됨','대기','처리 중'].includes(r.status);
 try{seen=new Set(JSON.parse(localStorage.getItem('office-mail-seen')||'[]'))}catch(e){}
@@ -491,12 +490,14 @@ function cmdbar(){
 }
 function askRequest(kind,t){
   const dlg=document.getElementById('dlg');
-  dlg.innerHTML=`<h2>[${esc(kind)}] 요청</h2><p>${t?`대상: ${esc(t.rank)} ${esc(t.name)}<br>`:''}팀장(과장 한도윤)에게 요청을 보냅니다. 전할 말이 있으면 적어 주십시오.</p>
-    <label for="memo" style="font-size:12px;color:var(--dim)">메모(선택)</label><textarea id="memo" maxlength="1500"></textarea>
+  const order=kind==='업무 지시';
+  dlg.innerHTML=`<h2>[${esc(kind)}] 요청</h2><p>${t?`대상: ${esc(t.rank)} ${esc(t.name)}<br>`:''}${order?'팀장(과장 한도윤)에게 업무를 지시합니다. 팀장이 받는 즉시 수행하고, 직원들은 상황판에서 바로 움직입니다.':'팀장(과장 한도윤)에게 요청을 보냅니다. 팀장이 받는 즉시 처리합니다. 전할 말이 있으면 적어 주십시오.'}</p>
+    <label for="memo" style="font-size:12px;color:var(--dim)">${order?'지시 내용':'메모(선택)'}</label><textarea id="memo" maxlength="1500"></textarea>
     <div class="row"><button class="kb" id="cx">취소</button><button class="kb" id="go" style="background:#8a6a1f">보내기</button></div>`;
   document.getElementById('modal').hidden=false;dlg.querySelector('#memo').focus();
   dlg.querySelector('#cx').onclick=closeModal;
-  dlg.querySelector('#go').onclick=async e=>{e.currentTarget.disabled=true;await sendRequest(kind,t,dlg.querySelector('#memo').value.trim());closeModal()};
+  dlg.querySelector('#go').onclick=async e=>{const memo=dlg.querySelector('#memo').value.trim();if(order&&!memo){toast('지시 내용을 적어 주십시오.');return}
+    e.currentTarget.disabled=true;await sendRequest(kind,t,memo);closeModal()};
 }
 async function toClaude(text){
   if(!cm)return'unavailable';
@@ -541,12 +542,24 @@ async function initCaps(){
   if(db){
     if(owner)db.collection('mailbox').onSnapshot(q=>{mail=q.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.id.localeCompare(a.id));cmdbar()},()=>{});
     db.collection('requests').orderBy('time','desc').limit(30).onSnapshot(q=>{reqs=q.docs.map(d=>d.data());cmdbar();if(D)logs()},()=>{});
+    // 실시간 상태: 팀장이 저장 공간 status/에 직원 상태와 팀 상황을 쓰면 다시 올리지 않아도 바로 반영되고, 자리가 바뀐 직원은 걸어서 옮긴다
+    db.collection('status').onSnapshot(q=>{live=Object.fromEntries(q.docs.filter(d=>d.exists).map(d=>[d.id,d.data()]));if(D&&applyLive())render()},()=>{});
   }
   cmdbar();
 }
+// status/<직원 아이디>: {state, task, updated, at}, status/team: {project, stage, meeting, at}
+// at(YYYY-MM-DD HH:MM:SS)이 data.json 갱신 시각보다 늦을 때만 덮어쓴다. 팀장이 data.json을 새로 올리면 그쪽이 앞선다
+let live={};
+function applyLive(){
+  let ch=false;const newer=x=>x&&x.at&&String(x.at)>=String(D.generated||'');
+  for(const m of D.members){const x=live[m.id];if(!newer(x))continue;
+    for(const k of ['state','task','updated'])if(x[k]!=null&&m[k]!==x[k]){m[k]=x[k];ch=true}}
+  const t=live.team;if(newer(t))for(const k of ['project','stage','meeting'])if(k in t&&D[k]!==t[k]){D[k]=t[k];ch=true}
+  return ch;
+}
 function render(){sync();hud();buildOverlay();party();quests();logs();info();cmdbar()}
 async function load(){
-  try{const r=await fetch('data.json',{cache:'no-store'});if(!r.ok)throw new Error(r.status);D=await r.json();render()}
+  try{const r=await fetch('data.json',{cache:'no-store'});if(!r.ok)throw new Error(r.status);D=await r.json();applyLive();render()}
   catch(e){const d=document.createElement('p');d.className='err';d.textContent='상황판 자료(data.json)를 불러오지 못했습니다. 팀장이 자료를 올리면 다시 표시됩니다.';document.getElementById('app').prepend(d)}
 }
 load();requestAnimationFrame(frame);initCaps();
