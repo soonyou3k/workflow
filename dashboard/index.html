@@ -58,7 +58,11 @@ html,body{height:100%;word-break:keep-all;overflow-wrap:anywhere}body{overflow:h
 .notice button{flex:none;font:inherit;font-size:12px;padding:3px 9px;border:2px solid #000;background:var(--gold);color:#1d1400;cursor:pointer}.notice button+button{background:#e6e0cc}
 @keyframes ring{0%,100%{translate:-50% 0}25%{translate:calc(-50% - 4px) 0}75%{translate:calc(-50% + 4px) 0}}
 .dock button.ring{animation:ringb .5s ease-in-out 6}@keyframes ringb{0%,100%{translate:0}25%{translate:-3px}75%{translate:3px}}
-.rp{border-bottom:1px solid #2c3458;padding:10px 0}.rp h3{margin:0;font-size:14px;color:var(--ink)}.rp h3 i{font-style:normal;background:var(--gold);color:#000;font-size:11px;padding:0 5px;margin-right:6px}
+.rk{display:flex;gap:6px;align-items:center;margin:0 0 8px;font-size:11px;color:var(--dim)}.rk button{font:inherit;font-size:12px;padding:2px 9px;border:2px solid #000;background:#2a3157;color:var(--ink);cursor:pointer}.rk button[aria-pressed="true"]{background:var(--gold);color:#1d1400}.rk span{margin-left:auto}
+#replist{flex:1;min-height:0;display:flex;flex-direction:column}.mb{flex:1;min-height:0;display:grid;grid-template-columns:minmax(220px,38%) 1fr;border:2px solid #000;background:#10142a}
+.ml{overflow:auto;border-right:2px solid #000}.mi{all:unset;box-sizing:border-box;display:grid;grid-template-columns:10px 1fr;gap:2px 6px;width:100%;padding:8px 10px;border-bottom:1px solid #2c3458;cursor:pointer}.mi:hover{background:#1d2342}.mi:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}.mi.on{background:#2a3157}
+.mi i{grid-row:span 2;width:8px;height:8px;margin-top:5px;background:transparent}.mi.new i{background:var(--gold)}.mi b{font-size:13px;font-weight:normal;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mi.new b{color:#fff;font-weight:bold}.mi small{font-size:11px;color:#6f78a3}
+.mr{overflow:auto;padding:12px 14px}.mr h3{margin:0 0 4px;font-size:15px;color:#fff}.mr .mh{font-size:11px;color:var(--dim);border-bottom:1px solid #2c3458;padding-bottom:8px;margin:0 0 8px}.mr .none{color:var(--dim);font-size:12px;margin-top:40px;text-align:center}
 .rp small{color:var(--dim);font-size:11px}.rb{white-space:pre-wrap;font-size:12px;margin-top:6px;line-height:1.6}.rf{color:#6f78a3;font-size:11px;margin:6px 0 0}
 @media(prefers-reduced-motion:reduce){.notice,.dock button.ring{animation:none}}
 .hit{position:absolute;background:none;border:0;padding:0;cursor:pointer}
@@ -183,6 +187,7 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
 .pop[hidden]{display:none}.pop>h2{padding-right:56px}
 .pop.left{left:14px;top:104px;width:260px}
 .pop.mid{left:50%;bottom:96px;translate:-50% 0;width:min(620px,calc(100% - 28px));max-height:min(560px,calc(100% - 200px))}
+#rep.pop.mid{width:min(900px,calc(100% - 28px));height:min(560px,calc(100% - 200px));overflow:hidden;display:flex;flex-direction:column}#rep[hidden]{display:none}
 .pop.right{right:14px;top:64px;width:360px;max-height:calc(100% - 172px)}
 .pop .qlist{max-height:none}.pop .chat{min-height:200px;max-height:none}.pop .msgs{min-height:180px;max-height:340px}
 .ctabs{display:flex;gap:4px;margin:8px 0}.ctabs button{flex:1;background:#0f1328;border:2px solid #000;padding:3px 6px;font-size:12px;cursor:pointer;min-height:30px}
@@ -637,7 +642,7 @@ async function initCaps(){
     // 보고(reports/): {title, body, author, at, files, request, read}. 읽지 않은 보고가 오면 알림을 띄운다
     db.collection('reports').onSnapshot(q=>{const list=q.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
       const fresh=list.filter(r=>!r.read&&!(repSeen&&repSeen.has(r.id)));repSeen=new Set(list.map(r=>r.id));reports=list;reportsUI();
-      if(!document.getElementById('rep').hidden)markRead();else if(fresh.length)notice(fresh)},()=>{});
+      if(fresh.length)notice(fresh)},()=>{});
   }
   cmdbar();
 }
@@ -658,19 +663,30 @@ function applyLive(){
 }
 // ── 보고함과 알림 ──
 let reports=[],repSeen=null;
+// 보고함은 메일함처럼: 왼쪽에 받은 보고가 최신순으로 쌓이고, 누르면 오른쪽에서 읽는다. 보고는 지우지 않고 모두 보관한다.
+// 보고함을 열거나 알림을 닫아도 읽음이 되지 않는다. 부장이 열어 본 보고만 읽음으로 바뀌고, 읽은 보고도 언제든 다시 열 수 있다
+let curRep=null,repTab='all';
 function reportsUI(){
   const n=reports.filter(r=>!r.read).length,pn=document.getElementById('pn');pn.textContent=n;pn.hidden=!n;
-  document.getElementById('replist').innerHTML=reports.length?reports.map(r=>`<article class="rp"><h3>${r.read?'':'<i>새 보고</i>'}${esc(r.title||'보고')}</h3><small>${esc(r.at||'')}${r.author?' · '+esc(r.author):''}</small><div class="rb">${esc(r.body||'')}</div>${(r.files||[]).length?`<p class="rf">관련 파일: ${[].concat(r.files).map(esc).join(', ')}</p>`:''}</article>`).join('')
-    :'<p class="empty">아직 들어온 보고가 없습니다. 팀장이 보고를 올리면 여기에 쌓이고 화면 위에 알림이 뜹니다.</p>';
+  const el=document.getElementById('replist');
+  if(!reports.length){el.innerHTML='<p class="empty">아직 들어온 보고가 없습니다. 팀장이 보고를 올리면 여기에 쌓이고 화면 위에 알림이 뜹니다.</p>';return}
+  const list=repTab==='new'?reports.filter(r=>!r.read||r.id===curRep):reports,r=reports.find(x=>x.id===curRep);
+  const keep=document.querySelector('#replist .ml')?.scrollTop||0;
+  el.innerHTML=`<div class="rk"><button data-t="all" aria-pressed="${repTab==='all'}">전체 ${reports.length}</button><button data-t="new" aria-pressed="${repTab==='new'}">안 읽음 ${n}</button><span>보고는 지우지 않고 보관합니다</span></div>
+  <div class="mb"><div class="ml" role="listbox" aria-label="받은 보고">${list.length?list.map(x=>`<button class="mi${x.read?'':' new'}${x.id===curRep?' on':''}" data-id="${esc(x.id)}" role="option" aria-selected="${x.id===curRep}"><i aria-hidden="true"></i><b>${esc(x.title||'보고')}</b><small>${esc(x.author||'')} · ${esc(String(x.at||'').slice(5,16))}${x.read?'':' · 안 읽음'}</small></button>`).join(''):'<p class="empty">안 읽은 보고가 없습니다.</p>'}</div>
+  <div class="mr">${r?`<h3>${esc(r.title||'보고')}</h3><p class="mh">보낸 사람: ${esc(r.author||'-')}<br>받은 시각: ${esc(r.at||'-')}${r.read?`<br>읽은 시각: ${esc(r.read)}`:''}${r.request?`<br>관련 요청: ${esc(r.request)}`:''}</p><div class="rb">${esc(r.body||'')}</div>${(r.files||[]).length?`<p class="rf">관련 파일: ${[].concat(r.files).map(esc).join(', ')}</p>`:''}`:'<p class="none">왼쪽 목록에서 보고를 고르면 여기에서 읽습니다.</p>'}</div></div>`;
+  el.querySelector('.ml').scrollTop=keep;
 }
-function markRead(){hideNotice();if(!db)return;const at=kstNow().text;let n=0;for(const r of reports)if(!r.read){n++;db.doc('reports/'+r.id).update({read:at}).catch(()=>{})}
-  if(n){const pn=document.getElementById('pn');pn.hidden=true}}
+function showRep(id){curRep=id;readOne(id);reportsUI();const m=document.querySelector('#replist .mr');if(m)m.scrollTop=0}
+document.getElementById('replist').addEventListener('click',e=>{const t=e.target.closest('.rk button');if(t){repTab=t.dataset.t;reportsUI();return}
+  const m=e.target.closest('.mi');if(m)showRep(m.dataset.id)});
+function readOne(id){const r=reports.find(x=>x.id===id);if(!r||r.read)return;r.read=kstNow().text;if(db)db.doc('reports/'+id).update({read:r.read}).catch(()=>{});hideNotice()}
 function notice(list){document.getElementById('ntext').textContent=(list[0].title||'보고')+(list.length>1?` 외 ${list.length-1}건`:'');document.getElementById('notice').hidden=false;
   const b=document.querySelector('#dock [data-w="rep"]');b.classList.remove('ring');void b.offsetWidth;b.classList.add('ring')}
 function hideNotice(){document.getElementById('notice').hidden=true}
-document.getElementById('nopen').onclick=()=>{if(document.getElementById('rep').hidden)openWin('rep');markRead()};
+// 알림의 [보기]: 보고함을 열고 가장 최근의 안 읽은 보고를 연다. [닫기]는 알림만 내리고 보고는 안 읽음으로 남긴다
+document.getElementById('nopen').onclick=()=>{if(document.getElementById('rep').hidden)openWin('rep');const r=reports.find(x=>!x.read);if(r)showRep(r.id);hideNotice()};
 document.getElementById('nclose').onclick=hideNotice;
-document.querySelector('#dock [data-w="rep"]').addEventListener('click',()=>{if(!document.getElementById('rep').hidden)markRead()});
 reportsUI();
 function render(){sync();hud();buildOverlay();party();quests();logs();info();cmdbar()}
 async function load(){
