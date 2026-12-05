@@ -1,4 +1,4 @@
-// 접근 차단 규칙 시험. 작성: 시스템 구축 담당(과장 한도윤)
+// 접근 차단 규칙 시험. 작성: 시스템 구축 담당
 import { expect, test } from 'claude-code/testing'
 
 import { judge, type Ctx, type Who } from '../hooks/gate'

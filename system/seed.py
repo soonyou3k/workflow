@@ -1,4 +1,4 @@
-"""초기 자료 생성기. 작성: 시스템 구축 담당(과장 한도윤)
+"""초기 자료 생성기. 작성: 시스템 구축 담당
 
 company/roster.json을 기준으로 인사 파일, 계약서, 수치, 친밀도, 상태 파일,
 직원 에이전트 정의를 만든다. 이미 있는 파일은 덮어쓰지 않는다(--force 제외).
@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FORCE = "--force" in sys.argv
 TODAY = "2026-12-05"
-AUTHOR = "시스템 구축 담당(과장 한도윤)"
+AUTHOR = "시스템 구축 담당"
 
 roster = json.loads((ROOT / "company/roster.json").read_text())["members"]
 

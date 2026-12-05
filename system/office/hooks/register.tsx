@@ -1,4 +1,4 @@
-// 스토리기획팀 상황판과 접근 차단 장치. 작성: 시스템 구축 담당(과장 한도윤)
+// 스토리기획팀 상황판과 접근 차단 장치. 작성: 시스템 구축 담당
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 

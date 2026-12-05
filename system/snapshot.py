@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """HTML 상황판(dashboard/)이 읽는 자료를 한 파일로 모은다.
 
-작성: 시스템 구축 담당(과장 한도윤)
+작성: 시스템 구축 담당
 
     python3 system/snapshot.py        # dashboard/data.json 생성
 

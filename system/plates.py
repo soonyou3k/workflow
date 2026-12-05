@@ -1,5 +1,5 @@
 # 상황판 이름표 그림을 직원별 한 장씩 자른다.
-# 작성: 시스템 구축 담당(과장 한도윤)
+# 작성: 시스템 구축 담당
 # 원본: dashboard/plates/src/plates.webp (부장 제공, 이름표 8개를 4개씩 2줄로 그린 그림)
 # 결과: dashboard/plates/p0.png ~ p7.png (높이 32px. 화면에서는 13px 높이로 줄여 쓴다)
 # 번호는 원본의 왼쪽 위부터 오른쪽으로, 윗줄 다음 아랫줄 순서다. 직원별 배정은 dashboard/index.html의 PLATE에 있다.

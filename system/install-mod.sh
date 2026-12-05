@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 상황판 장치(system/office)를 현재 세션에 설치한다. 작성: 시스템 구축 담당(과장 한도윤)
+# 상황판 장치(system/office)를 현재 세션에 설치한다. 작성: 시스템 구축 담당
 # 새 세션을 시작할 때마다 과장이 한 번 실행한다. 원본은 항상 system/office 이다.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"

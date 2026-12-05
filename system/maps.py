@@ -1,5 +1,5 @@
 # 상황판 맵 그림 세 장을 바탕 그림과 앞쪽 조각으로 나눈다.
-# 작성: 시스템 구축 담당(과장 한도윤)
+# 작성: 시스템 구축 담당
 # 원본: dashboard/maps/src/{office,meet,lounge}.webp (부장 제공, 사람 없는 그림)
 # 결과: dashboard/maps/<맵>.webp(바탕, 1536×864), dashboard/maps/<맵>-fg.png(조각 모음), dashboard/maps/pieces.js(조각 위치)
 # 조각은 사람보다 앞에 오는 집기(책상, 의자 등받이, 팔걸이, 탁자 등)다. 상황판은 조각을 z(장면 단위 앞뒤 기준선) 순서로 사람과 섞어 그린다.
