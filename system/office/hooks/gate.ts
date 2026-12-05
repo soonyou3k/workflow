@@ -1,4 +1,4 @@
-// 접근 차단 규칙. 작성: 시스템 구축 담당(과장 한도윤)
+// 접근 차단 규칙. 작성: 시스템 구축 담당
 //
 // 직원 에이전트(office:<id>)는 자기 영역만 읽고 쓴다.
 // 메인 세션(과장)과 그 밖의 에이전트는 우체통을 읽을 수 없고,
@@ -6,6 +6,16 @@
 // 우체통은 HTML 상황판(아티팩트)의 저장 공간 mailbox/ 에 있다. 직원은 자기 글을 새로 쓰기만 하고,
 // 과장과 그 밖의 에이전트는 mailbox/ 를 읽거나 쓸 수 없다. 우체통 파일(company/mailbox/)은 쓰지 않는다.
 // 과장과 그 밖의 에이전트는 직원 에이전트의 대화 기록(저장소 밖)도 읽을 수 없다.
+//
+// 세션 역할(부장 지시, 2026-12-06): 과장 세션(lead)과 시스템 세션(system)을 기능으로 나눈다.
+// 시스템팀 시스템 구축 담당은 스토리기획팀 과장 한도윤과 다른 사람이다.
+// - 시스템 세션은 과장 업무를 할 수 없다: 직원 에이전트 띄우기, 회사 기록(company/)과 업무 폴더(projects/) 쓰기,
+//   과장 전용 직원 연락처(company/agents.json) 읽기, 각자 기획 단계의 작업 폴더(한도윤 포함) 읽기,
+//   상황판 버튼 요청 받기와 답하기, 저장 공간의 요청·상태·회의록 쓰기, 상황판 자료(data.json) 올리기.
+// - 과장 세션은 시스템을 고칠 수 없다: system/ 와 상황판 코드·그림(dashboard/, data.json 제외) 쓰기,
+//   상황판 페이지 코드 올리기와 기능 선언.
+// - 두 세션 모두 설치된 장치(.claude/dev-mods/)를 고치거나 역할을 바꿔 다시 설치할 수 없다.
+// 명령줄(Bash)은 문자열 검사 수준이라 완전한 봉쇄가 아니다. 빈틈은 규칙으로 지킨다.
 
 export type Who =
   | { kind: 'lead' }
@@ -14,7 +24,10 @@ export type Who =
 
 export type Verdict = { allow: true } | { allow: false; reason: string }
 
+export type Role = 'lead' | 'system'
+
 export type Ctx = {
+  role?: Role // 이 세션의 역할(설치 때 정함). 없으면 과장 세션
   root: string // 저장소 절대 경로, 끝에 / 없음
   cwd: string
   stage: string // company/current.json 의 stage
@@ -127,7 +140,115 @@ export async function judge(
   ctx: Ctx,
 ): Promise<Verdict> {
   if (who.kind === 'staff') return judgeStaff(who, tool, input, ctx)
+  const byRole = judgeRole(tool, input, ctx)
+  if (!byRole.allow) return byRole
   return judgeOthers(who, tool, input, ctx)
+}
+
+// ── 세션 역할에 따른 분리 ──
+
+const FILE_WRITES = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+const SPAWN = new Set(['Agent', 'Task'])
+const DB_MUTATE = /^mcp__claude-artifacts__db_(write|str_replace)$/
+const ART = 'mcp__claude-artifacts__'
+const AGENTS_FILE = 'company/agents.json'
+// 과장 세션이 저장 공간에 쓰는 과장 업무 자리
+const LEAD_DB = /^\/*(requests|status|minutes)(\/|$)/
+// 명령줄에서 시스템 파일과 상황판 코드에 쓰는 모양(sed -i, 리디렉션, tee, mv, cp, rm 등). data.json 은 과장 몫이라 뺀다
+const SYSTEM_WRITE_CMD = /(\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\btee\b|>|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bln\b)[^;&|\n]*?(?<![\w.-])(\.\/)?(system|dashboard)\/(?!data\.json\b)/
+
+const roleName = (role: Role) => (role === 'system' ? '시스템 세션' : '과장 세션')
+
+function judgeRole(tool: string, input: Record<string, unknown>, ctx: Ctx): Verdict {
+  const role: Role = ctx.role ?? 'lead'
+
+  // 두 세션 공통: 설치본 고치기와 역할 바꾸기 금지
+  if (FILE_WRITES.has(tool)) {
+    const raw = targetOf(tool, input)
+    if (raw !== undefined && /\/\.claude\/dev-mods(\/|$)/.test(normalize(raw, ctx.cwd))) {
+      return no('설치된 장치는 고칠 수 없습니다. 원본(system/office)을 고친 뒤 install-mod.sh로 설치합니다.')
+    }
+  }
+  if (tool === 'Bash' || tool === 'Monitor') {
+    const cmd = String(input.command ?? '')
+    if (/dev-mods/.test(cmd)) return no('설치된 장치는 명령줄로 다룰 수 없습니다(명령줄 접근 차단).')
+    if (/install-mod\.sh/.test(cmd)) {
+      const asSystem = /install-mod\.sh\s+system\b/.test(cmd)
+      if (asSystem !== (role === 'system')) {
+        return no(`${roleName(role)}의 역할은 바꿀 수 없습니다. 다른 역할은 새 세션에서 설치합니다.`)
+      }
+    }
+  }
+
+  const slug = typeof input.slug === 'string' ? input.slug : undefined
+  const onDashboard = ctx.slug !== undefined && slug === ctx.slug
+
+  if (role === 'system') {
+    if (SPAWN.has(tool) && String(input.subagent_type ?? '').startsWith('office:')) {
+      return no('시스템 세션은 직원 에이전트를 띄울 수 없습니다(과장 업무).')
+    }
+    if (FILE_WRITES.has(tool)) {
+      const raw = targetOf(tool, input)
+      const r = raw === undefined ? null : rel(normalize(raw, ctx.cwd), ctx.root)
+      if (r !== null && (isUnder(r, 'company') || isUnder(r, 'projects'))) {
+        return no('시스템 세션은 회사 기록(company/)과 업무 폴더(projects/)에 쓸 수 없습니다(과장 업무).')
+      }
+    }
+    const op = opOf(tool)
+    if (op === 'read' || op === 'search') {
+      const raw = targetOf(tool, input)
+      const r = rel(normalize(raw ?? ctx.cwd, ctx.cwd), ctx.root)
+      if (r === AGENTS_FILE) return no('직원 연락처는 과장 전용입니다.')
+      if (op === 'search' && r !== null && covers(r, AGENTS_FILE)) {
+        return no('과장 전용 직원 연락처가 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
+      }
+    }
+    if ((tool === 'Bash' || tool === 'Monitor') && /agents\.json/.test(String(input.command ?? ''))) {
+      return no('직원 연락처는 과장 전용입니다(명령줄 접근 차단).')
+    }
+    if (DB_MUTATE.test(tool) && dbPaths(input).some(p => typeof p === 'string' && LEAD_DB.test(p))) {
+      return no('시스템 세션은 상황판 저장 공간의 요청, 직원 상태, 회의록을 쓸 수 없습니다(과장 업무).')
+    }
+    if (onDashboard && [`${ART}watch`, `${ART}reply_comment`, `${ART}resolve_comment`].includes(tool)) {
+      return no('상황판 버튼 요청은 과장 세션이 받고 답합니다.')
+    }
+    if (onDashboard && tool === `${ART}publish_files`) {
+      const files = Array.isArray(input.files) ? (input.files as { as?: unknown }[]) : []
+      if (files.some(f => f?.as === 'data.json')) return no('상황판 자료(data.json)는 과장 세션이 올립니다.')
+    }
+    if (onDashboard && tool === `${ART}edit_version` && input.path === 'data.json') {
+      return no('상황판 자료(data.json)는 과장 세션이 올립니다.')
+    }
+    return OK
+  }
+
+  // 과장 세션
+  if (FILE_WRITES.has(tool)) {
+    const raw = targetOf(tool, input)
+    const r = raw === undefined ? null : rel(normalize(raw, ctx.cwd), ctx.root)
+    if (r !== null && (isUnder(r, 'system') || (isUnder(r, 'dashboard') && r !== 'dashboard/data.json'))) {
+      return no('시스템 파일과 상황판 코드는 시스템팀 시스템 구축 담당이 고칩니다.')
+    }
+  }
+  if ((tool === 'Bash' || tool === 'Monitor') && SYSTEM_WRITE_CMD.test(String(input.command ?? ''))) {
+    return no('시스템 파일과 상황판 코드는 시스템팀 시스템 구축 담당이 고칩니다(명령줄 접근 차단).')
+  }
+  if (onDashboard) {
+    if (tool === `${ART}publish_version` || tool === `${ART}declare_capabilities`) {
+      return no('상황판 페이지 코드와 기능 선언은 시스템팀 시스템 구축 담당이 올립니다.')
+    }
+    if (tool === `${ART}edit_version` && input.path !== 'data.json') {
+      return no('상황판 페이지 코드는 시스템팀 시스템 구축 담당이 올립니다.')
+    }
+    if (tool === `${ART}publish_files`) {
+      const files = Array.isArray(input.files) ? (input.files as { as?: unknown }[]) : []
+      const removes = Array.isArray(input.remove) && input.remove.length > 0
+      if (removes || input.mode === 'replace' || files.some(f => f?.as !== 'data.json')) {
+        return no('과장 세션은 상황판 자료(data.json)만 올립니다. 화면 코드는 시스템팀 시스템 구축 담당이 올립니다.')
+      }
+    }
+  }
+  return OK
 }
 
 async function judgeStaff(
@@ -254,10 +375,12 @@ async function judgeOthers(
   if (isUnder(r, MAILBOX)) return no('우체통은 부장 전용입니다.')
 
   const work = WORK.exec(r)
-  if (work && individual && who.kind === 'lead' && work[1] !== '한도윤') {
+  const system = ctx.role === 'system'
+  if (work && individual && who.kind === 'lead' && !system && work[1] !== '한도윤') {
     if (op === 'read' || op === 'search') return no('각자 기획 단계에는 직원 작업 폴더를 볼 수 없습니다.')
   }
-  if (work && individual && who.kind === 'other') {
+  // 시스템 세션은 과장이 아니므로 한도윤 작업 폴더도 막는다
+  if (work && individual && (who.kind === 'other' || system)) {
     return no('각자 기획 단계에는 직원 작업 폴더를 볼 수 없습니다.')
   }
   return OK
