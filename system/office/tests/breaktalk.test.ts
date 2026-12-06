@@ -8,7 +8,7 @@ const ROOT = '/home/user/workflow'
 const START = Date.UTC(2026, 11, 6, 3, 0, 0)
 
 // logs: 장치가 남긴 알림(ui.log). 직원 간의 대화를 부르다 실패하면 여기에 남는다
-function world(on: any, files: Record<string, string>, spawned: { prompt: string; subagentType?: string }[], opts: { team?: object; logs?: string[] } = {}) {
+function world(on: any, files: Record<string, string>, spawned: { prompt: string; subagentType?: string }[], opts: { team?: object; logs?: string[]; docs?: Record<string, object> } = {}) {
   on('session.cwd', () => ({ value: ROOT }))
   on('session.start', () => ({ cwd: ROOT }))
   on('command.register', () => ({ value: undefined }))
@@ -34,10 +34,8 @@ function world(on: any, files: Record<string, string>, spawned: { prompt: string
   })
   // 저장 공간 읽기: 부장 [질문]으로 멈춘 상태(status/team.hold)만 흉내 내고, 나머지 문서는 없는 것으로 답한다
   on('tool.call', (_: unknown, e: { tool: string; path?: string }) => {
-    const text =
-      e.tool === 'mcp__claude-artifacts__db_get' && e.path === 'status/team' && opts.team
-        ? `{"exists":true,"version":1}<untrusted-document-ab12>\n${JSON.stringify(opts.team)}\n</untrusted-document-ab12>`
-        : '{"exists":false}'
+    const doc = e.tool === 'mcp__claude-artifacts__db_get' ? (e.path === 'status/team' ? opts.team : opts.docs?.[String(e.path)]) : undefined
+    const text = doc ? `{"exists":true,"version":1}<untrusted-document-ab12>\n${JSON.stringify(doc)}\n</untrusted-document-ab12>` : '{"exists":false}'
     return { result: {}, text }
   })
   on('ui.log', (_: unknown, e: { text?: string }) => {
@@ -104,4 +102,48 @@ test('부장 질문으로 멈춰 있으면 부르지 않는다', { timeoutMs: 20
   await $.session.start({ cwd: ROOT, surface: null, isInteractive: false })
   await clock.advance(3 * 60 * 60 * 1000)
   expect(spawned.length).toBe(0)
+})
+
+// 일하는 직원(부장 지시, 2026-12-06): 과장이 직원 에이전트를 부르면 지시 끝에 [직원 간의 대화] 안내가 붙는다
+test('과장이 직원을 부르면 작업 단위를 마칠 때 동료에게 말할 때를 지시 끝에 붙인다', { timeoutMs: 20000 }, async ($, on) => {
+  const files = base()
+  const spawned: { prompt: string; subagentType?: string }[] = []
+  world(on, files, spawned)
+  await $.session.start({ cwd: ROOT, surface: null, isInteractive: false })
+  await $.agent.spawn({ prompt: '조사해 주십시오.', subagentType: 'office:seo-jimin', description: '조사' })
+  expect(spawned.length).toBe(1)
+  expect(spawned[0]!.prompt.startsWith('조사해 주십시오.')).toBe(true)
+  expect(spawned[0]!.prompt).toContain('[직원 간의 대화]')
+})
+
+test('직원 간의 대화가 꺼져 있거나 회의 중이면 지시 끝에 붙이지 않는다', { timeoutMs: 20000 }, async ($, on) => {
+  const files = base()
+  const spawned: { prompt: string; subagentType?: string }[] = []
+  world(on, files, spawned, { docs: { 'status/breaktalk': { on: false, everyMin: 60, perDay: 10 } } })
+  await $.session.start({ cwd: ROOT, surface: null, isInteractive: false })
+  await $.agent.spawn({ prompt: '조사해 주십시오.', subagentType: 'office:seo-jimin', description: '조사' })
+  expect(spawned[0]!.prompt).not.toContain('[직원 간의 대화]')
+})
+
+test('회의 중에 부른 직원에게는 붙이지 않는다', { timeoutMs: 20000 }, async ($, on) => {
+  const files = base()
+  files['company/current.json'] = JSON.stringify({ project: null, stage: '아이디어 회의', meeting: '01' })
+  const spawned: { prompt: string; subagentType?: string }[] = []
+  world(on, files, spawned)
+  await $.session.start({ cwd: ROOT, surface: null, isInteractive: false })
+  await $.agent.spawn({ prompt: '발언해 주십시오.', subagentType: 'office:seo-jimin', description: '회의' })
+  expect(spawned[0]!.prompt).not.toContain('[직원 간의 대화]')
+})
+
+test('같은 세션에서 장치가 다시 시작해도 간격을 처음부터 세지 않는다', { timeoutMs: 20000 }, async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const files = base()
+  const spawned: { prompt: string; subagentType?: string }[] = []
+  world(on, files, spawned)
+  await $.session.start({ cwd: ROOT, surface: null, isInteractive: false })
+  await clock.advance(5 * 60 * 1000) // 첫 확인: 이때부터 간격을 센다
+  await clock.advance(40 * 60 * 1000)
+  await $.session.start({ cwd: ROOT, surface: null, isInteractive: false }) // 다시 읽힌 것처럼 다시 시작
+  await clock.advance(25 * 60 * 1000)
+  expect(spawned.length).toBe(1) // 첫 확인에서 1시간이 지났으니 부른다(다시 세었다면 아직 0)
 })

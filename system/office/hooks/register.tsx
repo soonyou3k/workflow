@@ -6,7 +6,7 @@ import type { View } from '../types'
 import { COLUMNS, findRoot, label, loadOffice, readJson, readText, type Member, type Office } from './data'
 import { FEEL_TOOL, isPrivate, judge, LOG_DIR, normalize, NOW_TOOL, rel, TALK_TOOL, type Who } from './gate'
 import {
-  BREAK_DOC, BREAK_FILE, breakPick, breakSettings, breakText, convKey, deliveryText, FEELS, feelDelta, GAP_MS, hearers,
+  BREAK_DOC, BREAK_FILE, breakPick, breakSettings, breakText, workTalkText, convKey, deliveryText, FEELS, feelDelta, GAP_MS, hearers,
   label as plabel, longNotice, longText, pairKey, parseTalk, roomOf, TALK_DIR, talkBatches,
   type BreakSettings, type BreakState, type Feel, type Person, type TalkLine,
 } from './talk'
@@ -28,6 +28,7 @@ const selected = atom({ plugin: 'office', key: 'selected' } as const, null as st
 const tick = atom({ plugin: 'office', key: 'tick' } as const, 0)
 // 이 세션에서 업무 에이전트로 띄운 직원 에이전트와 업무(이어받기, takeover.ts). 세션 동안 남고 장치를 다시 읽어도 남는다
 const spawns = atom({ plugin: 'office', key: 'spawns' } as const, [] as SpawnRec[])
+const breakSeen = atom({ plugin: 'office', key: 'breakSeen' } as const, false)
 
 
 const WRITES = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash'])
@@ -747,14 +748,15 @@ async function feelRun($: EngineInterface, agentId: string | undefined, input: R
   return `느낌을 남겼습니다. ${plabel(other)}와(과)의 친밀도 ${before} → ${after}.`
 }
 
-// ── 직원 간의 대화(부장 승인, 2026-12-06) ──
-// 기획팀 세션이 켜져 있는 동안 장치가 5분마다 때가 되었는지 보고, 정해진 간격(처음 1시간)이 지났으면
-// 탕비실에서 쉬는 직원 한 명을 불러 같은 방 동료에게 말을 걸게 한다. 그 차례의 답은 장치가 거둔다(과장에게 가지 않는다).
+// ── 직원 간의 대화(부장 승인, 2026-12-06. 모든 방으로 넓힘, 부장 지시 2026-12-06) ──
+// 직원 에이전트는 누가 불러야만 움직이므로, 장치가 말을 꺼낼 때를 만든다.
+// - 일하는 직원: 과장이 직원 에이전트를 부를 때 지시 끝에 workTalkText 를 붙인다(agent.spawn). 따로 부르지 않는다.
+// - 쉬는 직원: 장치가 5분마다 때가 되었는지 보고, 정해진 간격(처음 1시간)이 지났으면
+//   탕비실에서 쉬는 직원 한 명을 불러 같은 방 동료에게 말을 걸게 한다. 그 차례의 답은 장치가 거둔다(과장에게 가지 않는다).
 // 부르지 못할 때(회의 중, 부장 질문으로 멈춤, 쉬는 직원이 둘보다 적음)는 다음 확인 때 다시 본다.
 // 설정(켜기·끄기, 간격, 하루 한도)은 부장이 상황판에서 바꾼다(저장 공간 status/breaktalk, 과장과 직원은 쓸 수 없다).
 const BREAK_CHECK_MS = 5 * 60 * 1000
 let breakBusy = false
-let breakFresh = true // 이 세션에서 아직 한 번도 보지 않았다(세션이 새로 시작되면 바로 부르지 않고 그때부터 간격을 센다)
 
 async function breakTick($: EngineInterface) {
   if (ROLE !== 'lead' || breakBusy) return
@@ -767,9 +769,10 @@ async function breakTick($: EngineInterface) {
     const st = await readJson<BreakState>($, file, { day, count: 0, lastRun: 0, called: {} })
     st.called ??= {}
     const save = () => $.fs.write(file, `${JSON.stringify(st)}\n`)
-    // 세션이 새로 시작되었으면 바로 부르지 않고 지금부터 간격을 센다
-    if (breakFresh || !st.lastRun) {
-      breakFresh = false
+    // 세션이 새로 시작되었으면 바로 부르지 않고 지금부터 간격을 센다.
+    // 장치를 다시 설치해 다시 읽힐 때는 세지 않는다(예전에는 다시 읽힐 때마다 처음부터 세어 한 번도 부르지 못했다, 2026-12-06)
+    if (!(await read($, breakSeen)) || !st.lastRun) {
+      await update($, breakSeen, () => true)
       st.lastRun = now
       await save()
       return
@@ -1056,10 +1059,21 @@ export const register: Register = on => {
       const r = await getRoot($)
       member = await staffOfType($, r, e.subagentType)
       project = member ? await nowProject($, r) : null
+      // 직원 간의 대화가 켜져 있고 회의 중이 아니면, 작업 단위를 마칠 때 동료에게 말할 때를 지시 끝에 붙인다
+      if (member && ROLE === 'lead') {
+        try {
+          const cur = await readJson<{ meeting?: string | null }>($, `${r}/company/current.json`, {})
+          const dash = await readJson<{ slug?: string }>($, `${r}/company/dashboard.json`, {})
+          const set = breakSettings(dash.slug ? await dbData($, dash.slug, BREAK_DOC) : null)
+          if (set.on && !cur.meeting) ev = { ...ev, prompt: `${ev.prompt}\n\n${workTalkText()}` }
+        } catch {
+          $.ui.log('장치가 직원 간의 대화 안내를 붙이지 못했습니다. 에이전트는 안내 없이 그대로 부릅니다.')
+        }
+      }
       if (member && project) {
         const t = await tracesOf($, r, project, member.name)
         if (t.work > 0 || t.minutes.length > 0) {
-          ev = { ...e, prompt: `${e.prompt}\n\n${takeoverText(r, member.rank, member.name, project, t.work, t.minutes)}` }
+          ev = { ...ev, prompt: `${ev.prompt}\n\n${takeoverText(r, member.rank, member.name, project, t.work, t.minutes)}` }
           // 직원이 일을 시작하기 전에 상태 파일에 남긴다(직원이 상태 파일을 통째로 쓰기 전)
           const path = `${r}/company/status/${member.name}.json`
           const prev = await readText($, path)
