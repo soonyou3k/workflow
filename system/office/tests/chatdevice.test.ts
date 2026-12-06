@@ -52,7 +52,11 @@ function world(on: any, files: Record<string, string>, db: Map<string, Doc>, log
   on('tool.call', async (_: unknown, e: Record<string, unknown>) => {
     const A = 'mcp__claude-artifacts__'
     if (e.tool === `${A}db_write`) {
-      for (const op of e.ops as { path: string; data: Record<string, unknown> }[]) {
+      // 실제 저장 공간처럼: 이미 있는 문서를 고쳐 쓰려면 지금 판 번호(ifVersion)를 함께 보내야 한다. 아니면 하나도 쓰지 않는다
+      const ops = e.ops as { path: string; data: Record<string, unknown>; ifVersion?: number }[]
+      const bad = ops.findIndex(op => db.has(op.path) && op.ifVersion !== db.get(op.path)!.version)
+      if (bad >= 0) return { result: {}, isError: true, text: `{"error":{"code":"version_mismatch","index":${bad},"status":409}}` }
+      for (const op of ops) {
         const prev = db.get(op.path)
         db.set(op.path, { id: op.path, data: op.data, version: (prev?.version ?? 0) + 1 })
       }
@@ -229,4 +233,28 @@ test('장치의 찾기 둘이 겹쳐도 둘 다 지나고, 장치가 아닌 같�
   const ran = (await $.tool.call({ tool: 'mcp__claude-artifacts__db_query', slug: 'slug-1', collection: 'bosstalk', where: [{ field: 'state', op: '==', value: '대기' }], limit: 50 } as never)) as { deny?: string }
   expect(String(ran.deny ?? '')).toContain('부장님 말씀')
   expect(log.queries.length).toBe(before)
+})
+
+// 이미 있는 방 요약은 판 번호를 함께 보내 고쳐 쓴다. 켜질 때 요약을 다시 만들지 못해도 채팅은 전한다(2026-12-06)
+test('켜질 때 이미 있는 방 요약을 판 번호와 함께 고쳐 쓰고, 채팅을 전한다', { timeoutMs: 20000 }, async ($, on) => {
+  const files: Record<string, string> = {
+    'company/dashboard.json': JSON.stringify({ slug: 'slug-1' }),
+    'company/roster.json': JSON.stringify(ROSTER),
+    'system/채팅기록/lead.받음': '0\n',
+  }
+  const db = new Map<string, Doc>()
+  db.set('chatteam/system', { id: 'chatteam/system', version: 1, data: { team: 'system', members: [{ id: 'oh-sejin', name: '오세진', rank: '과장', lead: true }] } })
+  const room = 'dm:han-doyun|oh-sejin'
+  db.set('chat/z1', { id: 'chat/z1', version: 1, data: { day: '2026-12-06', t: '23:54:00', at: 1000, room, from: 'oh-sejin', fromName: '오세진', fromRank: '과장', text: '다시 설치한 뒤 시험 한 줄입니다.', members: ['han-doyun', 'oh-sejin'] } })
+  // 처음 만든 뒤 한 번도 고쳐지지 않은 요약(판 번호 1)
+  db.set('chatroom/dm_han-doyun_oh-sejin', { id: 'chatroom/dm_han-doyun_oh-sejin', version: 1, data: { room, count: 0 } })
+  const log = { spawns: [] as string[], submits: [] as string[], sends: [] as string[] }
+  world(on, files, db, log)
+  await $.session.start({ cwd: ROOT, surface: null, isInteractive: false })
+  await settle(() => log.submits.some(t => t.includes('다시 설치한 뒤 시험 한 줄입니다.')))
+  expect(log.submits.some(t => t.includes('다시 설치한 뒤 시험 한 줄입니다.'))).toBe(true)
+  expect(log.submits.some(t => t.includes('[장치 알림]'))).toBe(false)
+  await settle(() => Number(db.get('chatroom/dm_han-doyun_oh-sejin')!.data.count) === 1)
+  expect(db.get('chatroom/dm_han-doyun_oh-sejin')!.version).toBeGreaterThan(1)
+  expect(db.get('chatroom/dm_han-doyun_oh-sejin')!.data).toMatchObject({ room, count: 1 })
 })

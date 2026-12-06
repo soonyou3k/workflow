@@ -1188,8 +1188,23 @@ async function refreshRooms($: EngineInterface, slug: string, rooms?: Set<string
   const byRoom = new Map<string, ChatMsg[]>()
   if (rooms) for (const room of rooms) byRoom.set(room, await read([{ field: 'room', op: '==', value: room }]))
   else for (const m of await read()) byRoom.set(m.room, [...(byRoom.get(m.room) ?? []), m])
+  if (!byRoom.size) return
+  // 이미 있는 요약 문서는 지금 판 번호(ifVersion)를 함께 보내야 고쳐 쓸 수 있다. 빠뜨리면 저장 공간이 거절한다
+  // (2026-12-06: 판 번호 없이 보내 요약이 처음 한 번만 만들어지고, 세션이 켜질 때 다시 만들기가 거절되어 채팅을 전하지 못했다)
+  const versions = new Map<string, number>()
+  let cursor: string | null = null
+  for (let i = 0; i < 100; i++) {
+    const text = await dbCall($, 'db_list', { slug, collection: CHAT_ROOM, limit: 1000, ...(cursor ? { cursor } : {}) })
+    for (const d of docsOf(text)) versions.set(d.id.includes('/') ? d.id : `${CHAT_ROOM}/${d.id}`, d.version)
+    cursor = nextCursorOf(text)
+    if (!cursor) break
+  }
   const at = kstNow()
-  const ops = [...byRoom].map(([room, msgs]) => ({ op: 'set', path: `${CHAT_ROOM}/${roomDocId(room)}`, data: summarizeRoom(room, msgs, rosters, at) }))
+  const ops = [...byRoom].map(([room, msgs]) => {
+    const path = `${CHAT_ROOM}/${roomDocId(room)}`
+    const version = versions.get(path) ?? 0
+    return { op: 'set', path, data: summarizeRoom(room, msgs, rosters, at), ...(version > 0 ? { ifVersion: version } : {}) }
+  })
   for (let i = 0; i < ops.length; i += 50) await dbCall($, 'db_write', { slug, ops: ops.slice(i, i + 50) })
 }
 
@@ -1205,9 +1220,12 @@ async function pollChatOnce($: EngineInterface) {
     if (!slug) return
     await syncRosters($, r, slug)
     // 세션마다 처음 한 번은 방 요약을 모두 다시 만든다(꺼져 있던 동안 상황판에서 부장님이 보낸 말, 보관으로 지운 말)
+    // 요약을 만들지 못해도 채팅 전하기는 멈추지 않는다. 다음 차례에 다시 만든다
     if (!roomsBuilt) {
-      await refreshRooms($, slug)
-      roomsBuilt = true
+      await refreshRooms($, slug).then(
+        () => void (roomsBuilt = true),
+        err => $.ui.log(`채팅 방 요약을 모두 다시 만들지 못했습니다. 다음 차례에 다시 만듭니다. 오류: ${String((err as Error)?.message ?? err).slice(0, 300)}`),
+      )
     }
     let saved0 = Number((await readText($, lastFile(r)))?.trim() ?? NaN)
     if (!Number.isFinite(saved0)) {
