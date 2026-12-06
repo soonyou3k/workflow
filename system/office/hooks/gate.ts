@@ -67,6 +67,8 @@ import { SYS_DIR, SYS_NOTE_DIR, sysStaffOf } from './systeam'
 
 const DB_WRITE = 'mcp__claude-artifacts__db_write'
 export const NOW_TOOL = 'mcp__office__now'
+// 기다리기(시험, 부장 허락 2026-12-06): 에이전트가 멈추지 않고 깨어 있는 채로 말을 기다린다. 지금은 시스템구축팀 세션의 사원만
+export const WAIT_TOOL = 'mcp__office__wait'
 const LEAD_NAME = '한도윤'
 const LEAD_ID = 'han-doyun'
 const DB_TOOLS = /^mcp__claude-artifacts__db_/
@@ -560,7 +562,7 @@ function judgeStaffMailbox(who: { id: string }, input: Record<string, unknown>, 
 // 시스템구축팀 세션에서만 일한다. system/ 과 상황판 코드를 읽고 고치고 시험을 돌린다.
 // 커밋·올리기·상황판 게시·장치 설치는 과장 몫이다(사원이 한 일은 늘 시스템구축팀 과장이 검토한 뒤 올린다).
 // 회사 기록·업무 폴더 쓰기, 다른 사람의 인사 파일과 기억 노트, 그 밖의 에이전트에게 막힌 것은 모두 막는다.
-const SYS_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'Bash', 'WebSearch', 'WebFetch', 'TodoWrite', 'SubagentHandback', 'ToolSearch', NOW_TOOL])
+const SYS_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'Bash', 'WebSearch', 'WebFetch', 'TodoWrite', 'SubagentHandback', 'ToolSearch', NOW_TOOL, WAIT_TOOL])
 // 명령줄에서 쓰는 모양(리디렉션, tee, sed -i, mv, cp, rm 등) 뒤에 회사 기록·업무 폴더가 오는 것
 const SYS_OUTSIDE_WRITE = /(\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\btee\b|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bln\b|\bmkdir\b|\btouch\b)[^;&|\n]*?(?<![\w.-])(\.\/)?(company|projects)\//
 // > 와 >> 는 바로 뒤에 오는 경로만 본다(SYSTEM_REDIRECT와 같은 까닭. awk 'n>3' company/x 같은 읽기는 쓰기가 아니다. 부장 지시, 2026-12-06)

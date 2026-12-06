@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { View } from '../types'
 import { COLUMNS, findRoot, label, loadOffice, readJson, readText, type Member, type Office } from './data'
-import { FEEL_TOOL, isPrivate, judge, LOG_DIR, normalize, NOW_TOOL, rel, TALK_TOOL, type Who } from './gate'
+import { FEEL_TOOL, isPrivate, judge, LOG_DIR, normalize, NOW_TOOL, rel, TALK_TOOL, WAIT_TOOL, type Who } from './gate'
 import {
   BREAK_DOC, BREAK_FILE, breakPick, breakSettings, breakText, workTalkText, convKey, deliveryText, FEELS, feelDelta, GAP_MS, hearers,
   label as plabel, longNotice, longText, pairKey, parseTalk, roomOf, TALK_DIR, talkBatches,
@@ -117,7 +117,7 @@ const ACT: Record<string, string> = {
   Glob: '파일 찾기', Grep: '내용 찾기', Bash: '명령줄', Monitor: '명령줄 지켜보기', WebSearch: '웹 검색', WebFetch: '웹 페이지 읽기',
   Agent: '에이전트 부르기', Task: '에이전트 부르기', SendMessage: '메시지 보내기', SubagentHandback: '과장에게 보고',
   TodoWrite: '할 일 목록', ToolSearch: '도구 불러오기', Skill: '업무 매뉴얼 불러오기', AskUserQuestion: '부장님께 질문',
-  [NOW_TOOL]: '시각 확인', [TALK_TOOL]: '말하기', [FEEL_TOOL]: '느낌 남기기',
+  [NOW_TOOL]: '시각 확인', [WAIT_TOOL]: '기다리기', [TALK_TOOL]: '말하기', [FEEL_TOOL]: '느낌 남기기',
   [SEND_TOOL]: '다른 세션에 글 보내기', [SESSION_TOOL]: '다른 세션 정보 보기',
 }
 const ART_ACT: Record<string, string> = {
@@ -412,6 +412,8 @@ async function splitMonths($: EngineInterface, r: string) {
 //   과장이 일하는 중이면 장치가 말을 건 직원에게 과장 대신 '잠시만요.'라고 답한다(차례마다 한 사람에 한 번, 부장 지시 2026-12-06).
 // - 모든 말은 system/대화기록/<달>/<날>.jsonl 에 남기고 저장 공간 talk/ 에 올린다(부장과 시스템구축팀 과장만 봄).
 type Held = { lines: TalkLine[]; notes: string[] }
+// 기다리기 도구로 깨어 있는 채 기다리는 에이전트(시험, 부장 허락 2026-12-06): 에이전트 아이디 → 말이 오면 깨우는 함수
+const waiters = new Map<string, { resolve: (text: string) => void }>()
 const chatRuns = new Set<string>() // 장치가 대화로 부른 에이전트(그 차례의 답은 거둔다)
 const held = new Map<string, Held>() // 일하는 중이라 미뤄 둔 말(사람 아이디별)
 const convs = new Map<string, { count: number; last: number }>()
@@ -906,6 +908,25 @@ export const register: Register = on => {
     } catch {
       $.ui.log('시각 도구를 등록하지 못했습니다.')
     }
+    // 기다리기(시험, 부장 허락 2026-12-06): 시스템구축팀 세션에만. 멈추지 않고 깨어 있는 채로 말을 기다린다
+    if (ROLE === 'system') {
+      try {
+        await $.tool.register({
+          name: 'wait',
+          description:
+            '할 일을 마쳤을 때 답을 끝내지 말고 이 도구로 깨어 있는 채로 기다립니다. ' +
+            '누가 말을 보내면 그 말을 돌려주며 바로 끝나고, minutes 분이 지나도록 아무 말이 없으면 그렇게 알리며 끝납니다.',
+          inputSchema: {
+            type: 'object',
+            properties: { minutes: { type: 'number', description: '말이 없을 때 기다릴 최대 시간(분, 1~120)' } },
+            required: ['minutes'],
+          },
+          isDeferred: false,
+        })
+      } catch {
+        $.ui.log('기다리기 도구를 등록하지 못했습니다.')
+      }
+    }
     // 대화 도구: 기획팀 세션에만(과장과 직원이 쓴다)
     if (ROLE === 'lead') {
       try {
@@ -966,6 +987,20 @@ export const register: Register = on => {
   })
 
   on('tool.run', { tool: NOW_TOOL }, async () => ({ result: `지금 시각: ${kstLong()}` }))
+  on('tool.run', { tool: WAIT_TOOL }, async ($, e) => {
+    const id = e.agentId
+    if (!id) return { result: '기다리기는 직원 에이전트만 씁니다.' }
+    const raw = Number((e as unknown as Record<string, unknown>).minutes)
+    const minutes = Number.isFinite(raw) ? Math.min(120, Math.max(1, raw)) : 10
+    const start = await $.clock.now()
+    const stop = new AbortController()
+    const got = new Promise<string>(res => waiters.set(id, { resolve: (t: string) => { stop.abort(); res(t) } }))
+    const slept = $.clock.sleep(minutes * 60 * 1000, { signal: stop.signal }).then(() => null, () => null)
+    const text = await Promise.race([got, slept])
+    waiters.delete(id)
+    const took = Math.round(((await $.clock.now()) - start) / 1000)
+    return { result: text === null ? `[기다리기 끝] ${minutes}분 동안 아무 말도 없었습니다(${took}초 기다림, ${kstLong()}).` : `[말이 왔습니다] ${text}\n(${took}초 기다림, ${kstLong()})` }
+  })
   on('tool.run', { tool: TALK_TOOL }, async ($, e) => ({ result: await talkRun($, e.agentId, e as unknown as Record<string, unknown>) })).catch(() => ({
     result: '장치 고장으로 말을 전하지 못했습니다. 잠시 뒤 다시 말하십시오.',
   }))
@@ -1171,6 +1206,16 @@ export const register: Register = on => {
         if (why) {
           act($, r, who, e.tool, input, `막힘: ${why.split('\n')[0]}`)
           return { deny: `[기억 노트] ${why}` }
+        }
+      }
+      // 기다리기로 깨어 있는 에이전트에게 보낸 말은 장치가 바로 건넨다(시험, 부장 허락 2026-12-06)
+      if (e.tool === 'SendMessage' && e.agentId === undefined && waiters.size) {
+        const to = String(input.to ?? '')
+        const hit = (await $.agent.list()).find(a => waiters.has(a.id) && (a.id === to || a.name === to))
+        if (hit) {
+          waiters.get(hit.id)!.resolve(String(input.message ?? ''))
+          act($, r, who, e.tool, input, '통과(기다리던 에이전트에게 바로 건넴)')
+          return { result: { success: true, message: `기다리던 에이전트(${to})에게 장치가 바로 건넸습니다.` } } as never
         }
       }
       const ran = await next(e)
