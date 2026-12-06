@@ -582,7 +582,7 @@ function popNum(name,d){const p=people.find(x=>x.name===name);if(!p)return;const
   n.setAttribute('aria-label',`${p.name} 친밀도 ${d>0?'+'+d:d<0?'−'+(-d):'±0'}`);tag.appendChild(n);setTimeout(()=>n.remove(),2000)}
 setInterval(liveTalk,60000);
 function logs(){
-  const tabs=owner&&db?['업무 기록','회의록','수치 변동','대화 기록','시스템 기록']:['업무 기록','회의록','수치 변동'];if(!tabs.includes(ltab))ltab=tabs[0];
+  const tabs=owner&&db?['업무 기록','회의록','스텟 기록','대화 기록','시스템 기록']:['업무 기록','회의록','스텟 기록'];if(!tabs.includes(ltab))ltab=tabs[0];
   const lt=document.getElementById('ltabs');lt.innerHTML=tabs.map(k=>`<button aria-pressed="${k===ltab}" data-k="${k}">${k}</button>`).join('');
   lt.querySelectorAll('button').forEach(b=>b.onclick=()=>{ltab=b.dataset.k;logs()});
   const col=name=>(people.find(p=>p.name===name)||{L:{shirt:'#9aa3c9'}}).L.shirt;
