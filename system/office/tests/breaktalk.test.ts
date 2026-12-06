@@ -1,0 +1,94 @@
+// 쉬는 시간 대화 시계 시험. 작성: 시스템 구축 담당
+// 가짜 시계를 돌려, 세션이 시작되고 간격(1시간)이 지나면 탕비실에서 쉬는 직원 한 명을 부르는지 본다.
+import { expect, mock, test } from 'claude-code/testing'
+
+const ROOT = '/home/user/workflow'
+const START = Date.UTC(2026, 11, 6, 3, 0, 0)
+
+function world(on: any, files: Record<string, string>, spawned: { prompt: string; subagentType?: string }[], opts: { team?: object } = {}) {
+  on('session.cwd', () => ({ value: ROOT }))
+  on('session.start', () => ({ cwd: ROOT }))
+  on('command.register', () => ({ value: undefined }))
+  on('tool.register', () => ({ value: undefined }))
+  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: e.path.slice(ROOT.length + 1) in files || e.path === `${ROOT}/company/roster.json` }))
+  on('fs.read', (_: unknown, e: { path: string }) => {
+    const rel = e.path.slice(ROOT.length + 1)
+    if (rel in files) return { value: files[rel] }
+    throw new Error(`없음: ${rel}`)
+  })
+  on('fs.list', () => ({ value: [] }))
+  on('fs.write', (_: unknown, e: { path: string; text: string }) => {
+    files[e.path.slice(ROOT.length + 1)] = e.text
+    return { value: undefined }
+  })
+  on('agent.list', () => ({ value: [] }))
+  on('agent.spawn', (_: unknown, e: { prompt: string; subagentType?: string; subagent_type?: string }) => {
+    spawned.push({ prompt: e.prompt, subagentType: e.subagentType ?? e.subagent_type })
+    return { agentId: `a${spawned.length}`, model: 'm' }
+  })
+  // 저장 공간 읽기: 부장 [질문]으로 멈춘 상태(status/team.hold)만 흉내 내고, 나머지 문서는 없는 것으로 답한다
+  on('tool.call', (_: unknown, e: { tool: string; path?: string }) => {
+    const text =
+      e.tool === 'mcp__claude-artifacts__db_get' && e.path === 'status/team' && opts.team
+        ? `{"exists":true,"version":1}<untrusted-document-ab12>\n${JSON.stringify(opts.team)}\n</untrusted-document-ab12>`
+        : '{"exists":false}'
+    return { result: {}, text }
+  })
+  on('ui.log', () => ({ value: undefined }))
+}
+
+const base = (): Record<string, string> => ({
+  'company/roster.json': JSON.stringify({
+    members: [
+      { id: 'han-doyun', name: '한도윤', rank: '과장', agent: null },
+      { id: 'seo-jimin', name: '서지민', rank: '대리', agent: 'office:seo-jimin' },
+      { id: 'jeong-taeo', name: '정태오', rank: '주임', agent: 'office:jeong-taeo' },
+    ],
+  }),
+  'company/current.json': JSON.stringify({ project: null, stage: '대기', meeting: null }),
+  'company/dashboard.json': JSON.stringify({ slug: 'slug-1' }),
+  'company/status/한도윤.json': JSON.stringify({ state: '대기' }),
+  'company/status/서지민.json': JSON.stringify({ state: '대기' }),
+  'company/status/정태오.json': JSON.stringify({ state: '대기' }),
+})
+
+test('세션이 시작되고 1시간이 지나면 탕비실에서 쉬는 직원 한 명을 부른다', { timeoutMs: 20000 }, async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const files = base()
+  const spawned: { prompt: string; subagentType?: string }[] = []
+  world(on, files, spawned)
+  await $.session.start({ cwd: ROOT, surface: null, isInteractive: false })
+  await clock.advance(5 * 60 * 1000) // 첫 확인: 이때부터 간격을 센다
+  expect(spawned.length).toBe(0)
+  await clock.advance(50 * 60 * 1000)
+  expect(spawned.length).toBe(0) // 아직 1시간이 안 됐다
+  await clock.advance(15 * 60 * 1000)
+  expect(spawned.length).toBe(1)
+  expect(spawned[0]!.prompt).toContain('[쉬는 시간]')
+  expect(['office:seo-jimin', 'office:jeong-taeo']).toContain(spawned[0]!.subagentType)
+  await clock.advance(30 * 60 * 1000)
+  expect(spawned.length).toBe(1) // 다음은 부른 때부터 다시 1시간 뒤
+  await clock.advance(35 * 60 * 1000)
+  expect(spawned.length).toBe(2)
+  expect(spawned[1]!.subagentType).not.toBe(spawned[0]!.subagentType) // 가장 오래 불리지 않은 사람
+})
+
+test('회의가 열려 있으면 부르지 않는다', { timeoutMs: 20000 }, async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const files = base()
+  files['company/current.json'] = JSON.stringify({ project: '신작', stage: '아이디어 회의', meeting: '01' })
+  const spawned: { prompt: string; subagentType?: string }[] = []
+  world(on, files, spawned)
+  await $.session.start({ cwd: ROOT, surface: null, isInteractive: false })
+  await clock.advance(3 * 60 * 60 * 1000)
+  expect(spawned.length).toBe(0)
+})
+
+test('부장 질문으로 멈춰 있으면 부르지 않는다', { timeoutMs: 20000 }, async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const spawned: { prompt: string; subagentType?: string }[] = []
+  world(on, base(), spawned, { team: { hold: { request: 'x', at: '2026-12-06 12:00' } } })
+  await $.session.start({ cwd: ROOT, surface: null, isInteractive: false })
+  await clock.advance(3 * 60 * 60 * 1000)
+  expect(spawned.length).toBe(0)
+})

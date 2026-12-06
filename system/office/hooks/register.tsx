@@ -6,8 +6,9 @@ import type { View } from '../types'
 import { COLUMNS, findRoot, label, loadOffice, readJson, readText, type Member, type Office } from './data'
 import { FEEL_TOOL, isPrivate, judge, LOG_DIR, normalize, NOW_TOOL, rel, TALK_TOOL, type Who } from './gate'
 import {
-  convKey, deliveryText, FEELS, feelDelta, GAP_MS, hearers, label as plabel, longNotice, longText, pairKey, parseTalk, roomOf,
-  TALK_DIR, talkBatches, type Feel, type Person, type TalkLine,
+  BREAK_DOC, BREAK_FILE, breakPick, breakSettings, breakText, convKey, deliveryText, FEELS, feelDelta, GAP_MS, hearers,
+  label as plabel, longNotice, longText, pairKey, parseTalk, roomOf, TALK_DIR, talkBatches,
+  type BreakSettings, type BreakState, type Feel, type Person, type TalkLine,
 } from './talk'
 import { BATCH, batches, parseRows } from './syslog'
 import { applyEdits, checkNote, HEADINGS, kstLong, kstNow, mergeLog, NOTE_DIR, noteFile, splitHistory, splitLog, stampNote, type FileEdit } from './memo'
@@ -384,13 +385,13 @@ async function splitMonths($: EngineInterface, r: string) {
 
 // ── 직원 대화(부장 지시, 2026-12-06) ──
 // 말은 장치가 바로 전한다(과장이 중간에서 전하지 않는다). 규칙은 talk.ts 에 있다.
-// - 쉬고 있는 직원 에이전트는 장치가 말을 보내 깨운다. 그렇게 깨운 차례의 마지막 답은 장치가 거두어 과장에게 가지 않는다.
+// - 쉬고 있는 직원 에이전트에게는 장치가 말을 보내 답하게 한다. 그 차례의 마지막 답은 장치가 거두어 과장에게 가지 않는다.
 // - 일하는 중인 직원에게는 작업 단위(보고)를 마친 뒤 모아서 전한다. 급한 말(urgent)은 바로 전한다.
 // - 과장(메인)에게는 메인 대화에 붙인다. 일하는 중이면 그 차례가 끝날 때, 급한 말은 바로 붙인다.
 //   과장이 일하는 중이면 장치가 말을 건 직원에게 과장 대신 '잠시만요.'라고 답한다(차례마다 한 사람에 한 번, 부장 지시 2026-12-06).
 // - 모든 말은 system/대화기록/<달>/<날>.jsonl 에 남기고 저장 공간 talk/ 에 올린다(부장과 시스템 구축 담당만 봄).
 type Held = { lines: TalkLine[]; notes: string[] }
-const chatRuns = new Set<string>() // 장치가 대화로 깨운 에이전트(그 차례의 답은 거둔다)
+const chatRuns = new Set<string>() // 장치가 대화로 부른 에이전트(그 차례의 답은 거둔다)
 const held = new Map<string, Held>() // 일하는 중이라 미뤄 둔 말(사람 아이디별)
 const convs = new Map<string, { count: number; last: number }>()
 const talked = new Map<string, Set<string>>() // 이름 → 느낌을 남길 수 있는 상대(함께 대화한 뒤 아직 느낌을 안 남김)
@@ -533,6 +534,21 @@ async function dbSet($: EngineInterface, slug: string, path: string, data: Recor
   if (ran.deny || ran.isError) throw new Error('올리지 못함')
 }
 
+// 장치가 저장 공간 문서 하나를 읽는다(차단 검사를 건너뛰는 장치 호출). 없거나 읽지 못하면 null
+async function dbData($: EngineInterface, slug: string, path: string): Promise<Record<string, unknown> | null> {
+  const getIn = { slug, path }
+  deviceCalls.add(callKey('mcp__claude-artifacts__db_get', getIn))
+  const got = String(((await $.tool.call({ tool: 'mcp__claude-artifacts__db_get', ...getIn } as never)) as { text?: unknown }).text ?? '')
+  if (!/"exists"\s*:\s*true/.test(got)) return null
+  const m = /<untrusted-document-([0-9a-f]+)>\s*\n([^\n]*)\n/.exec(got)
+  try {
+    const o = m ? (JSON.parse(m[2]!) as unknown) : null
+    return o && typeof o === 'object' ? (o as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
 const nowTime = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(11, 19)
 const toList = (v: unknown): string[] =>
   Array.isArray(v) ? v.map(String).filter(Boolean) : typeof v === 'string' && v.trim() ? v.split(/[,，]/).map(x => x.trim()).filter(Boolean) : []
@@ -628,6 +644,68 @@ async function feelRun($: EngineInterface, agentId: string | undefined, input: R
   return `느낌을 남겼습니다. ${plabel(other)}와(과)의 친밀도 ${before} → ${after}.`
 }
 
+// ── 쉬는 시간 대화(부장 승인, 2026-12-06) ──
+// 과장 세션이 켜져 있는 동안 장치가 5분마다 때가 되었는지 보고, 정해진 간격(처음 1시간)이 지났으면
+// 탕비실에서 쉬는 직원 한 명을 불러 같은 방 동료에게 말을 걸 기회를 준다. 그 차례의 답은 장치가 거둔다(과장에게 가지 않는다).
+// 부르지 못할 때(회의 중, 부장 질문으로 멈춤, 쉬는 직원이 둘보다 적음)는 다음 확인 때 다시 본다.
+// 설정(켜기·끄기, 간격, 하루 한도)은 부장이 상황판에서 바꾼다(저장 공간 status/breaktalk, 과장과 직원은 쓸 수 없다).
+const BREAK_CHECK_MS = 5 * 60 * 1000
+let breakBusy = false
+let breakFresh = true // 이 세션에서 아직 한 번도 보지 않았다(세션이 새로 시작되면 바로 부르지 않고 그때부터 간격을 센다)
+
+async function breakTick($: EngineInterface) {
+  if (ROLE !== 'lead' || breakBusy) return
+  breakBusy = true
+  try {
+    const r = await getRoot($)
+    const file = `${r}/${BREAK_FILE}`
+    const now = await $.clock.now()
+    const day = new Date(now + 9 * 3600 * 1000).toISOString().slice(0, 10)
+    const st = await readJson<BreakState>($, file, { day, count: 0, lastRun: 0, called: {} })
+    st.called ??= {}
+    const save = () => $.fs.write(file, `${JSON.stringify(st)}\n`)
+    // 세션이 새로 시작되었으면 바로 부르지 않고 지금부터 간격을 센다
+    if (breakFresh || !st.lastRun) {
+      breakFresh = false
+      st.lastRun = now
+      await save()
+      return
+    }
+    const dash = await readJson<{ slug?: string }>($, `${r}/company/dashboard.json`, {})
+    const set: BreakSettings = breakSettings(dash.slug ? await dbData($, dash.slug, BREAK_DOC) : null)
+    if (now - st.lastRun < set.everyMin * 60 * 1000) return
+    if (st.day !== day) Object.assign(st, { day, count: 0 })
+    const team = dash.slug ? await dbData($, dash.slug, 'status/team') : null
+    const cur = await readJson<{ meeting?: string | null }>($, `${r}/company/current.json`, {})
+    const people = await loadPeople($, r)
+    const busy = new Set<string>()
+    for (const p of people) if (p.agent && (await agentOf($, p.agent))?.busy) busy.add(p.id)
+    const pick = breakPick(people, st, set, { day, meeting: !!cur.meeting || !!team?.meeting, hold: !!team?.hold, busy: p => busy.has(p.id) })
+    if ('skip' in pick) return
+    const me = pick.who
+    // 부르다 실패해도 다음 간격까지 기다린다(실패한 부르기를 5분마다 되풀이하지 않는다)
+    st.lastRun = now
+    st.called[me.id] = now
+    await save()
+    const text = breakText(me, people.filter(p => p.room === me.room))
+    const a = await agentOf($, me.agent!)
+    if (a) {
+      chatRuns.add(a.id)
+      await $.session.send({ to: { agentId: a.id }, text })
+    } else {
+      const ran = await $.agent.spawn({ prompt: text, subagentType: me.agent!, description: `쉬는 시간 · ${me.name}` })
+      if (!('agentId' in ran) || !ran.agentId) throw new Error('부르지 못함')
+      chatRuns.add(ran.agentId)
+    }
+    st.count += 1
+    await save()
+  } catch {
+    $.ui.log('쉬는 시간 대화를 시작하지 못했습니다. 다음 확인 때 다시 봅니다.')
+  } finally {
+    breakBusy = false
+  }
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const ran = await next(e)
@@ -703,6 +781,10 @@ export const register: Register = on => {
       } catch {
         $.ui.log('지난 기록 나누기를 하지 못했습니다.')
       }
+      // 쉬는 시간 대화: 5분마다 때가 되었는지 본다
+      $.clock.every(BREAK_CHECK_MS, () => {
+        void breakTick($)
+      })
     }
     return ran
   })
@@ -751,7 +833,7 @@ export const register: Register = on => {
 
   // 직원이 보고를 마칠 때 노트를 고치지 않았으면 과장에게 알린다
   on('agent.report', async ($, e, next) => {
-    // 장치가 대화로 깨운 차례의 답은 거둔다(과장에게 가지 않는다). 말은 talk 도구로만 전해진다
+    // 장치가 대화로 부른 차례의 답은 거둔다(과장에게 가지 않는다). 말은 talk 도구로만 전해진다
     const chat = chatRuns.delete(e.agentId)
     // 작업 단위를 마친 직원에게 미뤄 둔 말을 전한다(보고가 과장에게 간 뒤)
     if (ROLE === 'lead' && held.size) {
@@ -799,7 +881,7 @@ export const register: Register = on => {
     const dk = callKey(e.tool, input)
     if (e.agentId === undefined && deviceCalls.delete(dk)) return next(e)
     const r = await getRoot($)
-    // 장치가 대화를 전하려고 직원 에이전트를 깨우거나 띄우는 호출. 검사하지 않고 기록만 남긴다
+    // 장치가 대화를 전하려고 직원 에이전트를 부르거나 새로 띄우는 호출. 검사하지 않고 기록만 남긴다
     if (e.agentId === undefined && next.origin.plugin === 'office' && (e.tool === 'SendMessage' || e.tool === 'Agent')) {
       const ran = await next(e)
       act($, r, { kind: 'other', type: DEVICE }, e.tool, input, ('deny' in ran && ran.deny) || (ran as { isError?: boolean }).isError ? '실패' : '통과')

@@ -1,7 +1,7 @@
 // 직원 대화 규칙 시험. 작성: 시스템 구축 담당
 import { expect, test } from 'claude-code/testing'
 
-import { convKey, deliveryText, feelDelta, hearers, LONG_AT, LONG_EVERY, longNotice, pairKey, parseTalk, roomOf, talkBatches, TALK_DOC_MAX, type Person, type TalkLine } from '../hooks/talk'
+import { BREAK_DEFAULT, breakPick, breakSettings, breakText, convKey, deliveryText, feelDelta, hearers, LONG_AT, LONG_EVERY, longNotice, pairKey, parseTalk, roomOf, talkBatches, TALK_DOC_MAX, type BreakState, type Person, type TalkLine } from '../hooks/talk'
 
 const P = (id: string, name: string, rank: string, room: Person['room'], lead = false): Person => ({ id, name, rank, room, lead, agent: lead ? undefined : `office:${id}` })
 const han = P('han', '한도윤', '과장', '탕비실', true)
@@ -65,4 +65,33 @@ test('대화 기록을 문서로 나누고, 덜 찬 마지막 문서는 다시 �
   expect(again.length).toBe(1)
   expect(again[0]!.end).toBe(TALK_DOC_MAX + 5)
   expect((again[0]!.data.lines as unknown[]).length).toBe(5)
+})
+
+test('쉬는 시간 대화 설정: 없으면 처음 값(1시간, 하루 10번), 범위 밖은 가장자리로', () => {
+  expect(breakSettings(null)).toEqual(BREAK_DEFAULT)
+  expect(BREAK_DEFAULT.everyMin).toBe(60)
+  expect(breakSettings({ on: false, everyMin: 5, perDay: 100 })).toEqual({ on: false, everyMin: 30, perDay: 48 })
+  expect(breakSettings({ everyMin: '90', perDay: '3' })).toEqual({ on: true, everyMin: 90, perDay: 3 })
+  expect(breakSettings({ everyMin: 'x', perDay: null })).toEqual(BREAK_DEFAULT)
+})
+
+test('쉬는 시간 대화: 탕비실에서 쉬는 직원 가운데 가장 오래 불리지 않은 사람을 부른다', () => {
+  const day = '2026-12-06'
+  const st: BreakState = { day, count: 0, lastRun: 1, called: { jimin: 100 } }
+  const o = { day, meeting: false, hold: false, rand: () => 0 }
+  const got = breakPick(people, st, BREAK_DEFAULT, o)
+  expect('who' in got && got.who.name).toBe('정태오')                // 과장은 부르지 않고, 서지민은 최근에 불렸다
+  expect(breakPick(people, st, BREAK_DEFAULT, { ...o, busy: p => p.id === 'taeo' })).toEqual({ who: jimin })
+  expect(breakPick(people, st, { ...BREAK_DEFAULT, on: false }, o)).toEqual({ skip: '꺼져 있음' })
+  expect(breakPick(people, st, BREAK_DEFAULT, { ...o, meeting: true })).toEqual({ skip: '회의 중' })
+  expect(breakPick(people, st, BREAK_DEFAULT, { ...o, hold: true })).toEqual({ skip: '부장 질문으로 멈춤' })
+  expect(breakPick(people, { ...st, count: 10 }, BREAK_DEFAULT, o)).toEqual({ skip: '오늘 한도를 다 씀' })
+  expect('who' in breakPick(people, { ...st, day: '2026-12-05', count: 10 }, BREAK_DEFAULT, o)).toBe(true) // 날이 바뀌면 다시 센다
+  expect(breakPick([han, jimin, yuna], st, BREAK_DEFAULT, o)).toEqual({ skip: '탕비실에서 쉬는 직원이 둘보다 적음' })
+})
+
+test('쉬는 시간에 부른 직원에게 보내는 글: 같은 방 사람과, 할 말이 없으면 말하지 않는다는 지침', () => {
+  const s = breakText(taeo, [han, jimin, taeo])
+  expect(s).toContain('같은 방: 과장 한도윤, 대리 서지민')
+  expect(s).toContain('할 말이 없으면 아무것도 하지 말고 끝냅니다')
 })

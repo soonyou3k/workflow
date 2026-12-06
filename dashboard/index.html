@@ -96,6 +96,11 @@ html,body{height:100%;word-break:keep-all;overflow-wrap:anywhere}body{overflow:h
 .legend span::before{content:"";display:inline-block;width:9px;height:9px;margin-right:4px;background:var(--c);box-shadow:0 0 0 1px #000;vertical-align:-1px}
 /* 파티 창 */
 .party{display:flex;flex-direction:column;gap:6px}
+/* 쉬는 시간 대화 설정(부장만, 저장 공간 status/breaktalk) */
+.brk{margin-top:4px;background:var(--panel2);border:2px solid #0a0c18;padding:7px 8px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:12px}
+.brk>b{flex:1 0 100%;color:var(--gold);font-size:12px}.brk label{display:flex;align-items:center;gap:5px}
+.brk select,.brk input{background:#0a0d1c;color:var(--ink);border:2px solid #000;font:12px Galmuri11,sans-serif;padding:2px 4px}.brk input{width:46px}
+.brk small{flex:1 0 100%;color:var(--dim);font-size:11px;line-height:1.45}
 .mem{display:grid;grid-template-columns:36px 1fr;gap:2px 8px;align-items:center;text-align:left;background:var(--panel2);border:2px solid #0a0c18;padding:5px 6px;cursor:pointer;min-height:44px}
 .mem:hover{border-color:var(--edge)}.mem.sel{border-color:var(--gold)}
 .mem canvas{grid-row:span 3;width:36px;height:33px;image-rendering:pixelated;background:#2a3260}
@@ -245,7 +250,7 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
     <button data-w="memo" aria-pressed="false"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1h5l2 2v6H2zM3 3h3v1H3zM3 5h4v1H3zM3 7h4v1H3z"/></svg>메모</button>
     <button class="mb" id="mbtn"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 2h8v6H1zM2 3l3 2 3-2v1L5 6 2 4z"/></svg>우체통<b id="mn" hidden></b></button>
   </nav>
-  <section class="win pop left party" id="party" hidden><h2>팀원</h2><button class="x" data-close>닫기</button><div class="legend" id="legend"></div></section>
+  <section class="win pop left party" id="party" hidden><h2>팀원</h2><button class="x" data-close>닫기</button><div class="legend" id="legend"></div><div class="brk" id="brk" hidden></div></section>
   <section class="win pop mid questwin" id="questwin" hidden><h2>퀘스트 <small>작업보드</small></h2><button class="x" data-close>닫기</button><div class="tabs" id="qtabs"></div><div class="qlist" id="qlist"></div></section>
   <section class="win pop mid log" id="log" hidden><h2>기록 <small id="logsub"></small></h2><button class="x" data-close>닫기</button><div class="tabs" id="ltabs"></div><div class="chat" id="chat"></div></section>
   <section class="win pop mid" id="work" hidden><h2>업무 요청</h2><button class="x" data-close>닫기</button><div class="cmd" id="cmdw"></div><div class="reqs" id="reqs" aria-live="polite"></div>
@@ -568,7 +573,26 @@ function party(){
     b.innerHTML=`<canvas width="72" height="66"></canvas><span class="nm"><span>${esc(p.rank)} ${esc(p.name)}</span><i style="--c:${sc(p.state)}">${esc(p.state)}</i></span>
       <span class="bar" title="열정 ${s.열정??'-'}" style="--c:#ef7b5b"><b style="width:${s.열정??0}%"></b></span><span class="bar" title="행복도 ${s.행복도??'-'}" style="--c:#7bd389"><b style="width:${s.행복도??0}%"></b></span>`;
     b.setAttribute('aria-label',`${p.rank} ${p.name}, ${p.state}, 열정 ${s.열정??'-'}, 행복도 ${s.행복도??'-'}`);
-    b.onclick=()=>select(p.id);el.appendChild(b);portrait(b.querySelector('canvas'),p)}
+    b.onclick=()=>select(p.id);el.insertBefore(b,document.getElementById('brk'));portrait(b.querySelector('canvas'),p)}
+  brkUI();
+}
+// 쉬는 시간 대화 설정(부장 승인, 2026-12-06): 과장 세션이 켜져 있는 동안 장치가 정한 간격마다 탕비실에서 쉬는 직원 한 명을 불러
+// 같은 방 동료에게 말을 걸 기회를 준다. 부장만 바꾼다(과장과 직원은 차단 장치로 쓸 수 없다). 없으면 처음 값: 켬, 1시간, 하루 10번
+const BRK_EVERY=[[30,'30분'],[60,'1시간'],[120,'2시간'],[180,'3시간'],[240,'4시간'],[360,'6시간'],[480,'8시간']];
+let brkMine=null;  // 방금 저장한 설정(저장 공간 갱신이 늦게 도착해도 되돌아가지 않게)
+function brkNow(){const v=live.breaktalk,x=(brkMine&&(!v||String(v.at||'')<String(brkMine.at))?brkMine:v)||{};return{on:typeof x.on==='boolean'?x.on:true,everyMin:+x.everyMin||60,perDay:Number.isFinite(+x.perDay)&&x.perDay!==''&&x.perDay!=null?+x.perDay:10}}
+function brkUI(){
+  const el=document.getElementById('brk');if(!el)return;el.hidden=!(db&&owner);if(el.hidden)return;
+  if(document.activeElement&&document.activeElement.matches('#brk input'))return;  // 횟수를 입력하는 중에는 다시 그리지 않는다
+  const b=brkNow();
+  el.innerHTML=`<b>쉬는 시간 대화</b><button type="button" data-on aria-pressed="${b.on}">${b.on?'켜짐':'꺼짐'}</button>
+    <label>간격 <select data-every>${BRK_EVERY.map(([v,t])=>`<option value="${v}"${v===b.everyMin?' selected':''}>${t}</option>`).join('')}</select></label>
+    <label>하루 <input data-day type="number" min="0" max="48" value="${b.perDay}"> 번</label>
+    <small>과장 세션이 켜져 있으면 간격마다 탕비실에서 쉬는 직원 한 명을 불러 동료에게 말을 걸 기회를 줍니다. 회의 중이거나 질문으로 멈춰 있을 때는 부르지 않습니다.</small>`;
+  const save=async o=>{const v={...brkNow(),...o,at:new Date(Date.now()+9*3600e3).toISOString().slice(0,19).replace('T',' ')};brkMine=v;brkUI();try{await db.doc('status/breaktalk').set(v)}catch(e){brkMine=null;brkUI();toast('설정을 저장하지 못했습니다.')}};
+  el.querySelector('[data-on]').onclick=()=>save({on:!b.on});
+  el.querySelector('[data-every]').onchange=e=>save({everyMin:+e.target.value});
+  el.querySelector('[data-day]').onchange=e=>{const n=Math.max(0,Math.min(48,Math.round(+e.target.value)));if(Number.isFinite(n))save({perDay:n})};
 }
 function quests(){
   const cards=D.cards||[];const n=k=>cards.filter(x=>x.column===k).length;
@@ -847,7 +871,7 @@ async function initCaps(){
     if(owner)db.collection('mailbox').onSnapshot(q=>{mail=q.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.id.localeCompare(a.id));cmdbar()},()=>{});
     db.collection('requests').orderBy('time','desc').limit(30).onSnapshot(q=>{reqs=q.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()}));cmdbar();if(D)logs()},()=>{});
     // 실시간 상태: 과장이 저장 공간 status/에 직원 상태와 팀 상황을 쓰면 다시 올리지 않아도 바로 반영되고, 자리가 바뀐 직원은 걸어서 옮긴다
-    db.collection('status').onSnapshot(q=>{live=Object.fromEntries(q.docs.filter(d=>d.exists).map(d=>[d.id,d.data()]));if(D&&applyLive())render()},()=>{});
+    db.collection('status').onSnapshot(q=>{live=Object.fromEntries(q.docs.filter(d=>d.exists).map(d=>[d.id,d.data()]));brkUI();if(D&&applyLive())render()},()=>{});
     // 회의 발언(minutes/): {meeting, no, rank, name, text, at}
     db.collection('minutes').onSnapshot(q=>{liveMin=q.docs.filter(d=>d.exists).map(d=>d.data());if(D&&applyLive())render()},()=>{});
     // 보고(reports/): {title, body, author, at, files, request, read}. 읽지 않은 보고가 오면 알림을 띄운다

@@ -7,6 +7,7 @@
 // - 일하는 중인 사람에게는 하던 작업 단위를 마친 뒤 모아서 전하고, 업무 관련이거나 급한 말은 바로 전한다.
 // - 모든 말은 장치가 빠짐없이 원문으로 남긴다. 부장과 시스템 구축 담당만 본다.
 // - 대화한 상대에 대한 느낌(좋았다, 보통, 불편했다)을 남기면 친밀도에 +1, 0, −1로 반영한다(임시).
+// - 쉬는 시간 대화: 장치가 정해진 간격마다 탕비실에서 쉬는 직원 한 명을 불러 말을 걸 기회를 준다(부장 승인, 2026-12-06).
 // 이 파일은 바깥에 기대지 않는 규칙만 둔다. 실제로 전하고 남기는 일은 register.tsx가 한다.
 
 export type Room = '회의실' | '사무실' | '탕비실' | '부장실' | '비서실'
@@ -128,4 +129,63 @@ export function talkBatches(rows: TalkLine[], sent: number, day: string) {
     })
   }
   return out
+}
+
+// ── 쉬는 시간 대화(부장 승인, 2026-12-06) ──
+// 과장 세션이 켜져 있는 동안 장치가 정해진 간격(처음 1시간)마다 탕비실에서 쉬는 직원 한 명을 불러,
+// 같은 방 동료에게 말을 걸 기회를 준다. 할 말이 없으면 말하지 않아도 된다. 설정은 부장만 상황판에서 바꾼다(저장 공간 status/breaktalk).
+export const BREAK_DOC = 'status/breaktalk'
+export const BREAK_FILE = `${TALK_DIR}/쉬는시간.json` // 장치만 쓴다: 오늘 부른 횟수, 마지막으로 부른 때, 사람별 마지막으로 불린 때
+export type BreakSettings = { on: boolean; everyMin: number; perDay: number }
+export const BREAK_DEFAULT: BreakSettings = { on: true, everyMin: 60, perDay: 10 }
+export type BreakState = { day: string; count: number; lastRun: number; called: Record<string, number> }
+
+const num = (v: unknown, lo: number, hi: number, d: number) => {
+  const n = Math.round(Number(v))
+  return Number.isFinite(n) && v !== null && v !== '' ? Math.min(hi, Math.max(lo, n)) : d
+}
+// 상황판에서 읽은 설정을 고른다: 간격 30분~8시간, 하루 0~48번. 없으면 처음 값
+export function breakSettings(raw: unknown): BreakSettings {
+  const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  return {
+    on: typeof o.on === 'boolean' ? o.on : BREAK_DEFAULT.on,
+    everyMin: num(o.everyMin, 30, 480, BREAK_DEFAULT.everyMin),
+    perDay: num(o.perDay, 0, 48, BREAK_DEFAULT.perDay),
+  }
+}
+
+// 이번에 부를 사람. 부르지 않을 때는 이유를 돌려준다.
+// 탕비실에서 쉬는 직원(과장 제외, 에이전트가 있는 사람)이 둘 이상이어야 하고, 회의 중이거나 [질문]으로 멈춰 있으면 부르지 않는다.
+// 가장 오래 불리지 않은 사람을 고르고, 같으면 rand로 고른다.
+export function breakPick(
+  people: Person[],
+  st: BreakState,
+  set: BreakSettings,
+  opt: { day: string; meeting: boolean; hold: boolean; busy?: (p: Person) => boolean; rand?: () => number },
+): { who: Person } | { skip: string } {
+  if (!set.on) return { skip: '꺼져 있음' }
+  if (opt.meeting) return { skip: '회의 중' }
+  if (opt.hold) return { skip: '부장 질문으로 멈춤' }
+  const count = st.day === opt.day ? st.count : 0
+  if (count >= set.perDay) return { skip: '오늘 한도를 다 씀' }
+  const resting = people.filter(p => !p.lead && p.agent && p.room === '탕비실')
+  if (resting.length < 2) return { skip: '탕비실에서 쉬는 직원이 둘보다 적음' }
+  const free = resting.filter(p => !opt.busy?.(p))
+  if (!free.length) return { skip: '쉬는 직원이 모두 다른 일을 하는 중' }
+  const at = (p: Person) => st.called[p.id] ?? 0
+  const oldest = Math.min(...free.map(at))
+  const pool = free.filter(p => at(p) === oldest)
+  const r = opt.rand ? opt.rand() : Math.random()
+  return { who: pool[Math.min(pool.length - 1, Math.floor(r * pool.length))]! }
+}
+
+// 부른 직원에게 보낼 말
+export function breakText(me: Person, roomPeople: Person[]): string {
+  const others = roomPeople.filter(p => p.id !== me.id).map(label)
+  return [
+    `[쉬는 시간] 지금 나는 탕비실에서 쉬는 중이다. 같은 방: ${others.join(', ')}`,
+    '같은 방 동료에게 하고 싶은 말이 있으면 talk 도구로 말을 겁니다(귓속말은 to에 이름). 업무 이야기도 됩니다.',
+    '할 말이 없으면 아무것도 하지 말고 끝냅니다. 억지로 말을 만들지 않습니다. 직급에 맞게 눈치를 봅니다.',
+    '대화를 마쳤으면 feel 도구로 상대에 대한 느낌을 남깁니다.',
+  ].join('\n')
 }
