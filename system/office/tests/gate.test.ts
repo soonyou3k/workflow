@@ -1,7 +1,7 @@
 // 접근 차단 규칙 시험. 작성: 시스템 구축 담당
 import { expect, test } from 'claude-code/testing'
 
-import { judge, type Ctx, type Who } from '../hooks/gate'
+import { isPrivate, judge, type Ctx, type Who } from '../hooks/gate'
 
 const R = '/r'
 const jimin: Who = { kind: 'staff', name: '서지민', rank: '대리', id: 'seo-jimin' }
@@ -330,4 +330,33 @@ test('회의록 파일: 과장 세션은 회의별 회의록 파일을 올리고
   expect(await allowed(lead, 'Write', { file_path: `/r/dashboard/${mf}` }, lc())).toBe(true)
   expect(await allowed(lead, `${A}publish_files`, { slug: SLUG, files: [{ as: 'minutes/x.js' }] }, lc())).toBe(false)
   expect(await allowed(lead, `${A}publish_files`, { slug: SLUG, files: [{ as: mf }] }, sys())).toBe(false)
+})
+
+test('시스템 기록: 시스템 구축 담당만 읽고, 누구도 고치지 못한다(허가로도 열리지 않음)', async () => {
+  const f = '/r/system/시스템기록/2026-12/06-과장세션.md'
+  expect(await allowed(lead, 'Read', { file_path: f }, sys())).toBe(true)
+  expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/r/system/시스템기록' }, sys())).toBe(true)
+  expect(await allowed(lead, 'Read', { file_path: f }, lc())).toBe(false)
+  expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/r/system' }, lc())).toBe(false)
+  expect(await allowed(other, 'Read', { file_path: f }, sys())).toBe(false)
+  expect(await allowed(jimin, 'Read', { file_path: f })).toBe(false)
+  for (const c of [sys(), lc()]) {
+    const w = await judge(lead, 'Write', { file_path: f }, c)
+    expect(w.allow).toBe(false)
+    expect(!w.allow && w.askable).toBeFalsy()
+    expect(await allowed(lead, 'Edit', { file_path: f }, c)).toBe(false)
+    expect(await allowed(lead, 'Bash', { command: 'rm system/시스템기록/2026-12/06-과장세션.md' }, c)).toBe(false)
+    expect(await allowed(lead, 'Bash', { command: 'echo x >> system/시스템기록/2026-12/06-과장세션.md' }, c)).toBe(false)
+  }
+  expect(await allowed(lead, 'Bash', { command: 'cat system/시스템기록/2026-12/06-과장세션.md' }, sys())).toBe(true)
+  expect(await allowed(lead, 'Bash', { command: 'cat system/시스템기록/2026-12/06-과장세션.md' }, lc())).toBe(false)
+  expect(await allowed(lead, 'Bash', { command: 'git add -A && git commit -m "작업 단위"' }, lc())).toBe(true)
+})
+
+test('시스템 기록: 우체통과 메모장 행동은 남기지 않는다', () => {
+  expect(isPrivate(`${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: 'mailbox/20261206-1200-seo-jimin' }] })).toBe(true)
+  expect(isPrivate(`${A}db_list`, { slug: SLUG, collection: 'memos' })).toBe(true)
+  expect(isPrivate('Read', { file_path: '/r/company/mailbox/a.md' })).toBe(true)
+  expect(isPrivate(`${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: 'reports/x' }] })).toBe(false)
+  expect(isPrivate('Read', { file_path: '/r/projects/p/work/서지민/01.md' })).toBe(false)
 })

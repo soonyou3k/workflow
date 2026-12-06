@@ -23,6 +23,10 @@
 // 기억 노트(부장 지시, 2026-12-06): company/staff/기억/<이름>/ 은 그 사람만 읽고 쓴다.
 // 과장은 자기(한도윤) 노트만, 시스템 세션은 확인용으로 읽기만, 그 밖의 에이전트는 아무것도 못 한다.
 // 허가로도 열지 않는다. 상황판 저장 공간의 사본(notes/)은 장치만 쓰고, 과장은 자기 사본만 읽는다.
+//
+// 시스템 기록(부장 지시, 2026-12-06): 모두의 행동을 장치가 system/시스템기록/ 에 한 줄씩 남긴다.
+// 부장과 시스템 구축 담당(시스템 세션)만 읽는다. 누구도 도구로 쓰거나 고치거나 지울 수 없다. 허가로도 열지 않는다.
+// 우체통과 메모장 행동은 기록하지 않는다(isPrivate).
 
 export type Who =
   | { kind: 'lead' }
@@ -68,6 +72,17 @@ const notesPath = (p: unknown): string | null => {
   const t = p.replace(/^\/+|\/+$/g, '')
   return t === '' || t === 'notes' || t.startsWith('notes/') ? t : null
 }
+export const LOG_DIR = 'system/시스템기록'
+const LOG_WRITE_CMD = /(>|\btee\b|\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\brm\b|\bmv\b|\bcp\b|\btruncate\b|\bln\b)[^;&|\n]*시스템기록/
+
+// 부장 개인 공간(우체통, 메모장)을 건드리는 호출. 시스템 기록에 남기지 않는다
+export function isPrivate(tool: string, input: Record<string, unknown>): boolean {
+  if (DB_TOOLS.test(tool) && dbPaths(input).some(p => touchesMailbox(p) || touchesMemos(p))) return true
+  if (tool === 'Bash' || tool === 'Monitor') return /mailbox|memos/.test(String(input.command ?? ''))
+  const t = input.file_path ?? input.notebook_path ?? input.path
+  return typeof t === 'string' && /(^|\/)company\/mailbox(\/|$)/.test(t)
+}
+
 function dbPaths(input: Record<string, unknown>): unknown[] {
   const out: unknown[] = []
   if ('path' in input) out.push(input.path)
@@ -383,6 +398,8 @@ async function judgeOthers(
         return no('다른 사람의 기억 노트는 볼 수 없습니다(명령줄 접근 차단). 자기 노트는 읽기·쓰기 도구로 다룹니다.')
       }
     }
+    if (LOG_WRITE_CMD.test(cmd)) return no('시스템 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다(명령줄 접근 차단).')
+    if (!system && /시스템기록/.test(cmd)) return no('시스템 기록은 부장과 시스템 구축 담당만 봅니다(명령줄 접근 차단).')
     if (TRANSCRIPT_TEXT.test(cmd)) return no('에이전트 대화 기록은 볼 수 없습니다(명령줄 접근 차단).')
     if (individual && /\/work\//.test(cmd)) return no('각자 기획 단계에는 직원 작업 폴더를 볼 수 없습니다(명령줄 접근 차단).')
     return OK
@@ -408,6 +425,14 @@ async function judgeOthers(
       return no('우체통이 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
     }
     return OK
+  }
+
+  // 시스템 기록: 쓰기는 누구도 못 하고, 읽기와 찾기는 시스템 세션의 메인(시스템 구축 담당)만
+  if (isUnder(r, LOG_DIR) || (op === 'search' && covers(r, LOG_DIR))) {
+    if (op === 'write' || op === 'edit') return no('시스템 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
+    if (!(system && who.kind === 'lead')) {
+      return no(isUnder(r, LOG_DIR) ? '시스템 기록은 부장과 시스템 구축 담당만 봅니다.' : '시스템 기록이 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
+    }
   }
 
   // 기억 노트: 과장은 자기 노트만, 시스템 세션은 읽기만, 그 밖의 에이전트는 막는다

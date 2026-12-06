@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { View } from '../types'
 import { COLUMNS, findRoot, label, loadOffice, readJson, readText, type Member, type Office } from './data'
-import { judge, normalize, NOW_TOOL, rel, type Who } from './gate'
+import { isPrivate, judge, LOG_DIR, normalize, NOW_TOOL, rel, type Who } from './gate'
 import { applyEdits, checkNote, HEADINGS, kstLong, kstNow, mergeLog, NOTE_DIR, noteFile, splitHistory, splitLog, stampNote, type FileEdit } from './memo'
 import { ROLE } from './role'
 import { lookOf, officePixelSvg, relColor, STATE_COLOR } from './pixel'
@@ -94,6 +94,68 @@ async function permit($: EngineInterface, r: string, who: Who, tool: string, inp
   const result = ok ? '허가' : answer === '' ? '응답 없음(거부)' : '거부'
   await logPermit($, r, `| ${kst()} | ${ROLE === 'system' ? '시스템 세션' : '과장 세션'} | ${cell(by)} | ${cell(tool)} | ${cell(target)} | ${cell(reason)} | ${result} |`)
   return ok
+}
+
+// ── 시스템 기록(부장 지시, 2026-12-06): 모두의 행동을 도구 호출마다 한 줄씩 남긴다 ──
+// system/시스템기록/YYYY-MM/DD-<세션>.md. 장치만 쓰고, 부장과 시스템 구축 담당만 본다. 우체통과 메모장 행동은 남기지 않는다.
+const ACT: Record<string, string> = {
+  Read: '읽기', Write: '파일 쓰기', Edit: '파일 고치기', MultiEdit: '파일 고치기', NotebookEdit: '노트북 고치기', NotebookRead: '노트북 읽기',
+  Glob: '파일 찾기', Grep: '내용 찾기', Bash: '명령줄', Monitor: '명령줄 지켜보기', WebSearch: '웹 검색', WebFetch: '웹 페이지 읽기',
+  Agent: '에이전트 부르기', Task: '에이전트 부르기', SendMessage: '메시지 보내기', SubagentHandback: '과장에게 보고',
+  TodoWrite: '할 일 목록', ToolSearch: '도구 불러오기', Skill: '업무 매뉴얼 불러오기', AskUserQuestion: '부장님께 질문',
+  [NOW_TOOL]: '시각 확인',
+}
+const ART_ACT: Record<string, string> = {
+  db_write: '상황판 저장 공간 쓰기', db_str_replace: '상황판 저장 공간 고치기', db_get: '상황판 저장 공간 읽기', db_list: '상황판 저장 공간 읽기',
+  db_query: '상황판 저장 공간 읽기', publish_files: '상황판 게시', publish_version: '상황판 게시', edit_version: '상황판 게시',
+  declare_capabilities: '상황판 기능 선언', watch: '상황판 댓글 연결', unwatch: '상황판 댓글 끊기', read_comments: '상황판 댓글 읽기',
+  reply_comment: '상황판 댓글 답글', resolve_comment: '상황판 댓글 마무리', read_artifact: '상황판 읽기', get_artifact: '상황판 읽기',
+}
+function actName(tool: string): string {
+  const art = /^mcp__claude-artifacts__(.+)$/.exec(tool)
+  if (art) return ART_ACT[art[1]!] ?? `상황판 도구(${art[1]})`
+  return ACT[tool] ?? tool
+}
+function actTarget(tool: string, input: Record<string, unknown>): string {
+  const pick = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined)
+  let t: string | undefined
+  if (tool === 'Grep' || tool === 'Glob') t = `${pick(input.pattern) ?? ''}${pick(input.path) ? ` · ${input.path}` : ''}`
+  else if (tool === 'WebSearch') t = pick(input.query)
+  else if (tool === 'WebFetch') t = pick(input.url)
+  else if (tool === 'SendMessage') t = pick(input.to)
+  else if (tool === 'Agent' || tool === 'Task') t = `${pick(input.subagent_type) ?? ''}${pick(input.name) ? ` · ${input.name}` : ''}${pick(input.description) ? ` · ${input.description}` : ''}`
+  else if (tool === 'SubagentHandback' || tool === NOW_TOOL || tool === 'TodoWrite') t = ''
+  return t === undefined ? targetLine(tool, input) : t.replace(/\s+/g, ' ').trim().slice(0, 160)
+}
+const whoLabel = (who: Who) =>
+  who.kind === 'lead' ? (ROLE === 'system' ? '시스템 구축 담당' : '과장 한도윤') : who.kind === 'staff' ? `${who.rank} ${who.name}` : `에이전트 ${who.type}`
+
+let logChain: Promise<void> = Promise.resolve()
+const logText = new Map<string, string>()
+function act($: EngineInterface, r: string, who: Who, tool: string, input: Record<string, unknown>, result: string) {
+  if (isPrivate(tool, input)) return
+  const ms = Date.now()
+  const day = kstNow(ms).slice(0, 10)
+  const time = new Date(ms + 9 * 3600 * 1000).toISOString().slice(11, 19)
+  const session = ROLE === 'system' ? '시스템세션' : '과장세션'
+  const path = `${r}/${LOG_DIR}/${day.slice(0, 7)}/${day.slice(8)}-${session}.md`
+  const cell = (x: string) => x.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim()
+  const line = `| ${time} | ${cell(whoLabel(who))} | ${cell(actName(tool))} | ${cell(actTarget(tool, input))} | ${cell(result.slice(0, 160))} |`
+  logChain = logChain
+    .then(async () => {
+      let text = logText.get(path) ?? (await readText($, path))
+      if (text === null) {
+        text = `# 시스템 기록: ${day} ${ROLE === 'system' ? '시스템 세션' : '과장 세션'}\n작성: 차단 장치(자동 기록)\n\n모두의 행동(도구 호출)을 장치가 한 줄씩 남긴다(부장 지시, 2026-12-06). 부장과 시스템 구축 담당만 보고, 누구도 고치거나 지울 수 없다. 우체통과 메모장 행동은 남기지 않는다. 시각은 한국 시각이다.\n\n| 시각 | 누가 | 한 일 | 대상 | 결과 |\n|---|---|---|---|---|\n`
+      }
+      const next = `${text.endsWith('\n') ? text : `${text}\n`}${line}\n`
+      await $.fs.write(path, next)
+      logText.clear()
+      logText.set(path, next)
+    })
+    .catch(() => {
+      logText.delete(path)
+      $.ui.log('시스템 기록을 남기지 못했습니다.')
+    })
 }
 
 async function bump($: EngineInterface) {
@@ -344,19 +406,30 @@ export const register: Register = on => {
       slug: dash.slug,
       exists: p => $.fs.exists(p),
     })
+    let permitted = false
     if (!verdict.allow) {
       // 역할 분리 차단만 부장 허가 창을 띄운다. 그 밖의 차단은 무조건 막는다
-      if (!verdict.askable) return { deny: `[접근 차단] ${verdict.reason}` }
+      if (!verdict.askable) {
+        act($, r, who, e.tool, input, `막힘: ${verdict.reason}`)
+        return { deny: `[접근 차단] ${verdict.reason}` }
+      }
       if (!(await permit($, r, who, e.tool, input, verdict.reason))) {
+        act($, r, who, e.tool, input, `막힘(부장 허가 없음): ${verdict.reason}`)
         return { deny: `[접근 차단] ${verdict.reason} 부장님이 허가하지 않았습니다.` }
       }
+      permitted = true
     }
     const n = await noteWho($, r, who, e.agentId)
     if (n) {
       const why = await noteGate($, r, n, e.tool, input, cwd)
-      if (why) return { deny: `[기억 노트] ${why}` }
+      if (why) {
+        act($, r, who, e.tool, input, `막힘: ${why.split('\n')[0]}`)
+        return { deny: `[기억 노트] ${why}` }
+      }
     }
     const ran = await next(e)
+    const failed = ('deny' in ran && ran.deny) || (ran as { isError?: boolean }).isError
+    act($, r, who, e.tool, input, failed ? '실패' : permitted ? '부장 허가 후 통과' : '통과')
     if (WRITES.has(e.tool)) await bump($)
     if (n && !('deny' in ran && ran.deny) && !(ran as { isError?: boolean }).isError) {
       const p = relOf(r, cwd, input)
