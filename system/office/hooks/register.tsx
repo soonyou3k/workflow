@@ -14,7 +14,7 @@ import { BATCH, batches, parseRows } from './syslog'
 import { CONTACT_DIR, contactBatches, parseContact, receiver, SEND_TOOL, SENDER, SESSION_TOOL, sendInput, titleOf, type ContactLine } from './contact'
 import { applyEdits, checkNote, HEADINGS, kstLong, kstNow, mergeLog, NOTE_DIR, noteFile, splitHistory, splitLog, stampNote, type FileEdit } from './memo'
 import { SYS_LEAD, SYS_NOTE_DIR, SYS_STAFF, sysStaffOf } from './systeam'
-import { CHAT, CHAT_MAX, CHAT_POLL_MS, CHAT_READ, CHAT_READ_TOOL, CHAT_TEAM, CHAT_TOOL, chatDelivery, dmPair, everyone, findPerson, groupsOf, historyLine, isDm, label as chatLabel, listLine, makeMsg, receives, resolveTo, roomMembers, roomName, TEAMS, type ChatMember, type ChatMsg, type Rosters, type Team } from './chat'
+import { CHAT, CHAT_MAX, CHAT_POLL_MS, CHAT_READ, CHAT_READ_TOOL, CHAT_TEAM, CHAT_TOOL, chatDelivery, dmPair, everyone, findPerson, groupsOf, historyLine, isDm, label as chatLabel, listLine, makeMsg, receives, resolveTo, roomMembers, roomName, TEAMS, type ChatMember, type ChatMsg, type Rosters, type Team, withGwa } from './chat'
 import { ROLE } from './role'
 import { lookOf, officePixelSvg, relColor, STATE_COLOR } from './pixel'
 import { addTakeover, blockText, busyText, Inflight, inflightKey, isMyMinute, latestSpawn, projectOf, takeoverText, TAKEOVER_WHY, type SpawnRec } from './takeover'
@@ -729,7 +729,7 @@ async function feelRun($: EngineInterface, agentId: string | undefined, input: R
   if (!other) return `'${String(input.about ?? '')}'라는 사람이 없습니다. 이름으로 적으십시오.`
   if (!FEELS.includes(feel)) return `느낌(feel)은 ${FEELS.join(', ')} 가운데 하나입니다.`
   if (!why) return '이유(why)를 한 줄 적으십시오.'
-  if (!talked.get(me.name)?.has(other.name)) return `${plabel(other)}와(과) 대화한 뒤에만 느낌을 남길 수 있습니다(대화를 한 번 할 때마다 한 번만).`
+  if (!talked.get(me.name)?.has(other.name)) return `${withGwa(plabel(other))} 대화한 뒤에만 느낌을 남길 수 있습니다(대화를 한 번 할 때마다 한 번만).`
   talked.get(me.name)!.delete(other.name)
   const delta = feelDelta(feel)
   const relPath = `${r}/company/relations.json`
@@ -748,7 +748,7 @@ async function feelRun($: EngineInterface, agentId: string | undefined, input: R
     await $.fs.write(logPath, `${log.endsWith('\n') ? log : `${log}\n`}${row}\n`)
   }
   recordTalk($, r, { t: nowTime(), kind: '느낌', room: me.room, from: plabel(me), to: [plabel(other)], whisper: false, urgent: false, text: why, about: plabel(other), feel, delta })
-  return `느낌을 남겼습니다. ${plabel(other)}와(과)의 친밀도 ${before} → ${after}.`
+  return `느낌을 남겼습니다. ${withGwa(plabel(other))}의 친밀도 ${before} → ${after}.`
 }
 
 // ── 회사 채팅(부장 지시, 2026-12-06). 규칙과 저장 공간 형식은 chat.ts 에 있다 ──

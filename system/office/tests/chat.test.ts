@@ -1,7 +1,7 @@
 // 회사 채팅 규칙 시험. 작성: 시스템구축팀 과장
 import { expect, test } from 'claude-code/testing'
 import {
-  BOSS, chatDelivery, dmRoom, everyone, groupsOf, kst, makeMsg, needsBossOk, receives, resolveTo, roomMembers, roomName, unreadCount,
+  BOSS, chatDelivery, withGwa, dmRoom, everyone, groupsOf, kst, makeMsg, needsBossOk, receives, resolveTo, roomMembers, roomName, unreadCount,
   type ChatMember, type Rosters,
 } from '../hooks/chat'
 
@@ -56,9 +56,13 @@ test('전하는 글: 방, 시각, 보낸 사람, 원문, 반드시 답하기', (
   const at = Date.UTC(2026, 11, 6, 5, 21, 0)
   const a = makeMsg(BOSS, 'dm:boss|han-doyun', '한 과장, 잠깐 와요.', at, R).data
   const t = chatDelivery([a], han, R)
-  expect(t).toContain('[채팅 · 부장 규냥와(과)의 1:1 · 14:21] 부장 규냥: 한 과장, 잠깐 와요.')
+  expect(t).toContain('[채팅 · 부장 규냥과의 1:1 · 14:21] 부장 규냥: 한 과장, 잠깐 와요.')
   expect(t).toContain('반드시 답하고')
   expect(roomName('story', 'boss', R)).toBe('스토리기획팀 단톡방')
+  expect(roomName('dm:im-seojun|oh-sejin', 'oh-sejin', R)).toBe('사원 임서준과의 1:1')
+  expect(roomName('dm:han-doyun|seo-jimin', 'han-doyun', R)).toBe('대리 서지민과의 1:1')
+  expect(roomName('dm:boss|seo-jimin', 'boss', R)).toBe('대리 서지민과의 1:1')
+  expect(withGwa('정태오')).toBe('정태오와')
 })
 
 test('시스템구축팀 과장이 남의 채팅을 보면 부장 허가', () => {

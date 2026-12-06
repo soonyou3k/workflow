@@ -91,6 +91,13 @@ export function findPerson(raw: string, r: Rosters): ChatMember | null {
   return everyone(r).find(m => m.name === n) ?? null
 }
 
+// 받침이 있으면 '과', 없으면 '와'(한글이 아니면 '와(과)')
+export function withGwa(word: string): string {
+  const c = word.charCodeAt(word.length - 1) - 0xac00
+  if (c < 0 || c > 11171) return `${word}와(과)`
+  return `${word}${c % 28 ? '과' : '와'}`
+}
+
 // 방 이름을 사람이 읽는 말로
 export function roomName(room: string, me: string, r: Rosters): string {
   if (room === 'story' || room === 'system') return `${TEAM_NAME[room]} 단톡방`
@@ -102,7 +109,7 @@ export function roomName(room: string, me: string, r: Rosters): string {
     const p = all.find(m => m.id === id)
     return p ? label(p) : id
   }
-  return other ? `${nm(other)}와(과)의 1:1` : `${nm(pair[0])}, ${nm(pair[1])}의 1:1`
+  return other ? `${withGwa(nm(other))}의 1:1` : `${nm(pair[0])}, ${nm(pair[1])}의 1:1`
 }
 
 // 보내는 곳(단톡방 이름이나 사람 이름)을 방으로 바꾼다
