@@ -3,10 +3,15 @@
 
 작성: 시스템 구축 담당
 
-    python3 system/snapshot.py        # dashboard/data.json 생성
+    python3 system/snapshot.py        # dashboard/data.json 과 dashboard/minutes/<번호>.json 생성
+
+data.json 에는 지금 상태와 진행 중인 회의의 회의록만 둔다. 지난 회의록은 회의마다
+dashboard/minutes/<번호>.json 으로 나누고, 상황판은 부장이 그 회의를 누를 때 불러온다(부장 지시, 2026-12-06:
+쌓이는 자료 대책). 바뀐 회의록 파일은 마지막에 '올릴 파일'로 알려 준다.
 
 우체통은 읽지 않는다. 우체통은 HTML 상황판 저장 공간(mailbox/)에 있고 부장 화면에만 그려진다.
 """
+import hashlib
 import json
 import os
 import re
@@ -82,10 +87,35 @@ def archive_of(current):
         out.append({
             "project": key[0], "meeting": key[1], "title": title,
             "request": r.get("request"), "opened": r.get("opened"), "closed": r.get("closed"),
-            "live": live, "lines": lines,
+            "live": live, "count": len(lines), "file": minutes_file(*key), "lines": lines,
         })
     out.sort(key=lambda x: (x["opened"] or "", x["meeting"]), reverse=True)
     return out
+
+
+def minutes_file(project, meeting):
+    """회의 하나의 회의록 파일 이름. 한글 경로를 피하려고 업무와 회의 이름에서 번호를 만든다."""
+    return "minutes/" + hashlib.sha1(f"{project}/{meeting}".encode("utf-8")).hexdigest()[:12] + ".json"
+
+
+def write_minutes(archive):
+    """회의마다 회의록 파일을 쓰고, archive 에서는 원문을 뺀다. 내용이 바뀐 파일 목록을 돌려준다."""
+    changed = []
+    for a in archive:
+        lines = a.pop("lines")
+        body = json.dumps({"project": a["project"], "meeting": a["meeting"], "title": a["title"], "lines": lines},
+                          ensure_ascii=False, indent=1) + "\n"
+        out = path("dashboard", a["file"])
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        old = None
+        if os.path.exists(out):
+            with open(out, encoding="utf-8") as f:
+                old = f.read()
+        if old != body:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(body)
+            changed.append(a["file"])
+    return changed
 
 
 def stat_log(limit=30):
@@ -167,10 +197,12 @@ def main():
             if "--force" not in sys.argv:
                 return 2
     os.makedirs(path("dashboard"), exist_ok=True)
+    changed = write_minutes(data["archive"])
     out = path("dashboard", "data.json")
     with open(out, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
     print(out, os.path.getsize(out), "bytes")
+    print("올릴 파일: data.json" + "".join(f", {c}" for c in changed))
 
 
 if __name__ == "__main__":

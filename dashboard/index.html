@@ -63,6 +63,7 @@ html,body{height:100%;word-break:keep-all;overflow-wrap:anywhere}body{overflow:h
 .ml{overflow:auto;border-right:2px solid #000}.mi{all:unset;box-sizing:border-box;display:grid;grid-template-columns:10px 1fr;gap:2px 6px;width:100%;padding:8px 10px;border-bottom:1px solid #2c3458;cursor:pointer}.mi:hover{background:#1d2342}.mi:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}.mi.on{background:#2a3157}
 .mi i{grid-row:span 2;width:8px;height:8px;margin-top:5px;background:transparent}.mi.new i{background:var(--gold)}.mi b{font-size:13px;font-weight:normal;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mi.new b{color:#fff;font-weight:bold}.mi small{font-size:11px;color:#6f78a3}
 .mr{overflow:auto;padding:12px 14px}.mr h3{margin:0 0 4px;font-size:15px;color:#fff}.mr .mh{font-size:11px;color:var(--dim);border-bottom:1px solid #2c3458;padding-bottom:8px;margin:0 0 8px}.mr .none{color:var(--dim);font-size:12px;margin-top:40px;text-align:center}
+.note .nh{font-size:11px;color:var(--dim);border-bottom:1px solid #2c3458;padding-bottom:8px;margin:0 0 8px}.note .nb{white-space:pre-wrap;font-size:12px;line-height:1.6;max-height:340px;overflow:auto}
 .rp small{color:var(--dim);font-size:11px}.rb{white-space:pre-wrap;font-size:12px;margin-top:6px;line-height:1.6}.rf{color:#6f78a3;font-size:11px;margin:6px 0 0}
 @media(prefers-reduced-motion:reduce){.notice,.dock button.ring{animation:none}}
 .hit{position:absolute;background:none;border:0;padding:0;cursor:pointer}
@@ -269,7 +270,16 @@ const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 // 승진하면 이름표도 바뀐다. 여덟째 그림(p7, 날개, 은색 테두리에 짙은 녹색 바탕)은 부장이 직급을 정하지 않아 쓰지 않는다
 const RANK_PLATE={'인턴':[0],'신입사원':[1],'사원':[2],'주임':[3],'대리':[4],'과장':[5],'차장':[6]};
 const plateOf=p=>{const l=RANK_PLATE[p.rank]||[0],same=people.filter(q=>q.rank===p.rank);return l[Math.max(0,same.indexOf(p))%l.length]};
-const CT=['업무 대화','인사 파일','친밀도'];let ctab='업무 대화';
+const CT=['업무 대화','기억 노트','인사 파일','친밀도'];let ctab='업무 대화';
+// 기억 노트 사본(저장 공간 notes/<아이디>: {name, rank, updated, text}). 장치만 쓰고 부장 화면에만 그린다(부장 지시, 2026-12-06)
+let notes={};
+function ago(t){const m=/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(String(t||''));if(!m)return null;
+  const ms=Date.now()-(Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5])-9*3600e3);const h=Math.floor(ms/3600e3);
+  return{h,text:ms<3600e3?`${Math.max(0,Math.floor(ms/60e3))}분 전`:h<48?`${h}시간 전`:`${Math.floor(h/24)}일 전`}}
+function noteHtml(p){const n=notes[p.id];
+  if(!n)return'<p class="empty">아직 기억 노트가 없습니다. 다음 업무부터 일을 시작할 때 쓰고, 작업을 마칠 때마다 고칩니다.</p>';
+  const a=ago(n.updated),old=a&&a.h>=24;
+  return`<p class="nh">마지막으로 고친 시각 ${esc(n.updated||'-')}${a?` · <b style="color:${old?'var(--red)':'var(--green)'}">${esc(a.text)}</b>`:''}<br>본인만 쓰고, 시스템 구축 담당이 확인합니다. 과장은 볼 수 없습니다.</p><div class="nb">${esc(String(n.text||'').replace(/^# .*\n?/,'').replace(/^마지막으로 고친 시각:.*\n?/m,'').trim())}</div>`}
 let D=null,sel=null,qtab='진행 중',ltab='업무 기록',people=[],view=null,autoView='office',tags=[];
 const cv=document.getElementById('cv'),c=cv.getContext('2d'),ov=document.getElementById('ov');
 const LW=768,LH=432,K=cv.width/LW;  // 장면 단위(768×432)와 캔버스 배율
@@ -463,9 +473,13 @@ function quests(){
     :`<p class="empty">${D.project?`'${esc(qtab)}' 칸에 퀘스트가 없습니다.`:'업무가 시작되면 작업보드가 퀘스트로 표시됩니다.'}</p>`;
 }
 // 보관 회의록: data.json의 archive에 저장 공간 minutes/의 새 발언을 더한다. 진행 중인 회의는 지금 회의록(D.minutes)을 쓴다
-let curMeet=null,meetKeep=null;
+// 지난 회의록 원문은 회의마다 따로 둔 파일(a.file)에 있고, 그 회의를 고를 때 불러온다(쌓이는 자료 대책, 2026-12-06)
+let curMeet=null,meetKeep=null;const mcache={},mload={};
+function loadMeet(a){if(!a||!a.file||a.live||mcache[a.file]||mload[a.file])return;mload[a.file]=true;
+  fetch(a.file,{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(j=>{mcache[a.file]=j.lines||[];if(ltab==='회의록')logs()})
+    .catch(()=>{mcache[a.file]=null;mload[a.file]=false;toast('회의록을 불러오지 못했습니다. 과장이 자료를 다시 올리면 볼 수 있습니다.')})}
 function archive(){
-  const out=(D.archive||[]).map(a=>({...a,key:a.project+'/'+a.meeting,live:!!D.meeting&&a.meeting===D.meeting,lines:[...(a.lines||[])]}));
+  const out=(D.archive||[]).map(a=>({...a,key:a.project+'/'+a.meeting,live:!!D.meeting&&a.meeting===D.meeting,lines:[...(a.lines||mcache[a.file]||[])]}));
   if(D.meeting&&!out.some(a=>a.meeting===D.meeting))out.unshift({key:'live/'+D.meeting,project:'-',meeting:D.meeting,title:mName(),opened:null,closed:null,live:true,lines:[]});
   for(const a of out){if(a.live){a.title=mName()||a.title;a.closed=null;a.lines=[...(D.minutes||[])]}
     const have=new Set(a.lines.map(x=>+x.no)),add=liveMin.filter(x=>x.meeting===a.meeting&&!have.has(+x.no));
@@ -489,9 +503,9 @@ function logs(){
   else if(ltab==='회의록'){const arc=archive();document.getElementById('logsub').textContent=`보관 ${arc.length}건 · 원문`;
     // 메일함처럼: 왼쪽에 회의 목록(최신순), 오른쪽에 고른 회의의 회의록 원문. 지난 회의록도 지우지 않고 모두 보관한다
     if(!arc.some(a=>a.key===curMeet))curMeet=(arc.find(a=>a.live)||arc[0]||{}).key||null;
-    const a=arc.find(x=>x.key===curMeet),keep=ch.querySelector('.ml')?.scrollTop||0,keepR=ch.querySelector('.mr')?.scrollTop;
-    html=arc.length?`<div class="mb"><div class="ml" role="listbox" aria-label="회의록 목록">${arc.map(x=>`<button class="mi${x.key===curMeet?' on':''}" data-m="${esc(x.key)}" role="option" aria-selected="${x.key===curMeet}"><i aria-hidden="true" style="background:${x.live?'#7bb6f2':'transparent'}"></i><b>${esc(x.title)}</b><small>${esc(String(x.opened||'').slice(5))}${x.closed?' ~ '+esc(String(x.closed).slice(11)):''} · 발언 ${x.lines.length}건${x.live?' · 진행 중':''}</small></button>`).join('')}</div>
-    <div class="mr">${a?`<h3>${esc(a.title)}</h3><p class="mh">${a.live?'진행 중':'폐회'} · 열림 ${esc(a.opened||'-')}${a.closed?` · 닫힘 ${esc(a.closed)}`:''}<br>폴더: projects/${esc(a.project)}/minutes/${esc(a.meeting)}/${a.request?`<br>관련 요청: ${esc(a.request)}`:''}</p>${a.lines.map(x=>`<div class="say" style="--c:${shade(col(x.name),1.5)}"><span class="who" style="--c:${shade(col(x.name),1.5)}">${esc(x.no)}. ${esc(x.rank)} ${esc(x.name)}</span>\n${esc(x.text)}</div>`).join('')||'<p class="empty">아직 발언이 없습니다.</p>'}`:''}</div></div>`
+    const a=arc.find(x=>x.key===curMeet);loadMeet(a);const wait=a&&!a.live&&a.file&&!a.lines.length&&a.count,keep=ch.querySelector('.ml')?.scrollTop||0,keepR=ch.querySelector('.mr')?.scrollTop;
+    html=arc.length?`<div class="mb"><div class="ml" role="listbox" aria-label="회의록 목록">${arc.map(x=>`<button class="mi${x.key===curMeet?' on':''}" data-m="${esc(x.key)}" role="option" aria-selected="${x.key===curMeet}"><i aria-hidden="true" style="background:${x.live?'#7bb6f2':'transparent'}"></i><b>${esc(x.title)}</b><small>${esc(String(x.opened||'').slice(5))}${x.closed?' ~ '+esc(String(x.closed).slice(11)):''} · 발언 ${Math.max(x.lines.length,x.count||0)}건${x.live?' · 진행 중':''}</small></button>`).join('')}</div>
+    <div class="mr">${a?`<h3>${esc(a.title)}</h3><p class="mh">${a.live?'진행 중':'폐회'} · 열림 ${esc(a.opened||'-')}${a.closed?` · 닫힘 ${esc(a.closed)}`:''}<br>폴더: projects/${esc(a.project)}/minutes/${esc(a.meeting)}/${a.request?`<br>관련 요청: ${esc(a.request)}`:''}</p>${a.lines.map(x=>`<div class="say" style="--c:${shade(col(x.name),1.5)}"><span class="who" style="--c:${shade(col(x.name),1.5)}">${esc(x.no)}. ${esc(x.rank)} ${esc(x.name)}</span>\n${esc(x.text)}</div>`).join('')||`<p class="empty">${wait?'회의록을 불러오는 중입니다.':'아직 발언이 없습니다.'}</p>`}`:''}</div></div>`
       :'<p class="empty">아직 보관된 회의록이 없습니다. 회의가 열리면 여기에 쌓입니다.</p>';
     ch.classList.add('box');ch.innerHTML=html;const ml=ch.querySelector('.ml');if(ml)ml.scrollTop=keep;const mr=ch.querySelector('.mr');if(mr&&keepR!=null&&meetKeep===curMeet)mr.scrollTop=keepR;meetKeep=curMeet;return}
   else{document.getElementById('logsub').textContent='사건에 따라서만 바뀝니다';
@@ -519,6 +533,7 @@ function info(){
    <div data-p="인사 파일"${ctab==='인사 파일'?'':' hidden'}><dl class="kv"><dt>성별·나이</dt><dd>${esc(p.gender)} · 만 ${esc(p.age)}세</dd><dt>연차</dt><dd>${p.employment==='비정규직'?'계약 1년':esc(p.year)+'년차'}</dd><dt>고용 형태</dt><dd>${esc(p.employment)}</dd><dt>연봉</dt><dd>${p.salary!=null?Number(p.salary).toLocaleString('ko-KR')+'만 원':'-'}</dd><dt>입사일</dt><dd>${esc(p.joined)}</dd>${p.contractEnd?`<dt>계약 만료</dt><dd>${esc(p.contractEnd)}</dd>`:''}</dl>
      <div class="goal"><span style="color:var(--gold)">목표</span> ${esc(g.내용||'-')}<div class="meter"><span>달성</span><span class="bar" style="--c:#f2c45c"><b style="width:${g.달성도??0}%"></b></span><span>${g.달성도??0}%</span></div><span style="color:var(--dim);font-size:11px">${esc(g.기준||'')}</span></div>
      </div>
+   <div class="note" data-p="기억 노트"${ctab==='기억 노트'?'':' hidden'}>${noteHtml(p)}</div>
    <div class="rels" data-p="친밀도"${ctab==='친밀도'?'':' hidden'}>${rels.map(r=>`<div class="meter"><span>${esc(r.q.name)}</span><span class="bar" style="--c:${relColor(r.v)}"><b style="width:${r.v}%"></b></span><span>${r.v}</span></div>`).join('')||'<p class="empty">기록된 친밀도가 없습니다.</p>'}</div>
    <div class="msgs" data-p="업무 대화" aria-live="polite"${ctab==='업무 대화'?'':' hidden'}>${msgs}</div>
    <div class="acts">${HRT.map(k=>`<button class="kb${['징계','감봉','해고'].includes(k)?' warn':''}" data-k="${esc(k)}">${esc(k)}</button>`).join('')}</div>`;
@@ -677,6 +692,7 @@ async function initCaps(){
     db.collection('reports').onSnapshot(q=>{const list=q.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
       const fresh=list.filter(r=>!r.read&&!(repSeen&&repSeen.has(r.id)));repSeen=new Set(list.map(r=>r.id));reports=list;reportsUI();
       if(fresh.length)notice(fresh)},()=>{});
+    if(owner)db.collection('notes').onSnapshot(q=>{notes=Object.fromEntries(q.docs.filter(d=>d.exists).map(d=>[d.id,d.data()]));if(sel&&ctab==='기억 노트')info()},()=>{});
     if(owner)db.collection('memos').onSnapshot(q=>{memos=q.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()}));memoUI()},()=>{});
   }
   memoUI();

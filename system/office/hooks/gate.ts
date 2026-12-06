@@ -179,6 +179,9 @@ const LEAD_DB = /^\/*(requests|status|minutes)(\/|$)/
 // 명령줄에서 시스템 파일과 상황판 코드에 쓰는 모양(sed -i, 리디렉션, tee, mv, cp, rm 등). data.json 은 과장 몫이라 뺀다
 const SYSTEM_WRITE_CMD = /(\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\btee\b|>|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bln\b)[^;&|\n]*?(?<![\w.-])(\.\/)?(system|dashboard)\/(?!data\.json\b)/
 
+// 과장 세션이 올리는 상황판 자료: data.json 과 회의별 회의록 파일(minutes/<번호>.json, system/snapshot.py 가 만든다)
+const isData = (as: unknown) => as === 'data.json' || (typeof as === 'string' && /^minutes\/[0-9a-f]{12}\.json$/.test(as))
+
 const roleName = (role: Role) => (role === 'system' ? '시스템 세션' : '과장 세션')
 
 function judgeRole(tool: string, input: Record<string, unknown>, ctx: Ctx): Verdict {
@@ -236,9 +239,9 @@ function judgeRole(tool: string, input: Record<string, unknown>, ctx: Ctx): Verd
     }
     if (onDashboard && tool === `${ART}publish_files`) {
       const files = Array.isArray(input.files) ? (input.files as { as?: unknown }[]) : []
-      if (files.some(f => f?.as === 'data.json')) return ask('상황판 자료(data.json)는 과장 세션이 올립니다.')
+      if (files.some(f => isData(f?.as))) return ask('상황판 자료(data.json, 회의록 파일)는 과장 세션이 올립니다.')
     }
-    if (onDashboard && tool === `${ART}edit_version` && input.path === 'data.json') {
+    if (onDashboard && tool === `${ART}edit_version` && isData(input.path)) {
       return ask('상황판 자료(data.json)는 과장 세션이 올립니다.')
     }
     return OK
@@ -248,7 +251,7 @@ function judgeRole(tool: string, input: Record<string, unknown>, ctx: Ctx): Verd
   if (FILE_WRITES.has(tool)) {
     const raw = targetOf(tool, input)
     const r = raw === undefined ? null : rel(normalize(raw, ctx.cwd), ctx.root)
-    if (r !== null && (isUnder(r, 'system') || (isUnder(r, 'dashboard') && r !== 'dashboard/data.json'))) {
+    if (r !== null && (isUnder(r, 'system') || (isUnder(r, 'dashboard') && !isData(r.slice('dashboard/'.length))))) {
       return ask('시스템 파일과 상황판 코드는 시스템팀 시스템 구축 담당이 고칩니다.')
     }
   }
@@ -259,14 +262,14 @@ function judgeRole(tool: string, input: Record<string, unknown>, ctx: Ctx): Verd
     if (tool === `${ART}publish_version` || tool === `${ART}declare_capabilities`) {
       return ask('상황판 페이지 코드와 기능 선언은 시스템팀 시스템 구축 담당이 올립니다.')
     }
-    if (tool === `${ART}edit_version` && input.path !== 'data.json') {
+    if (tool === `${ART}edit_version` && !isData(input.path)) {
       return ask('상황판 페이지 코드는 시스템팀 시스템 구축 담당이 올립니다.')
     }
     if (tool === `${ART}publish_files`) {
       const files = Array.isArray(input.files) ? (input.files as { as?: unknown }[]) : []
       const removes = Array.isArray(input.remove) && input.remove.length > 0
-      if (removes || input.mode === 'replace' || files.some(f => f?.as !== 'data.json')) {
-        return ask('과장 세션은 상황판 자료(data.json)만 올립니다. 화면 코드는 시스템팀 시스템 구축 담당이 올립니다.')
+      if (removes || input.mode === 'replace' || files.some(f => !isData(f?.as))) {
+        return ask('과장 세션은 상황판 자료(data.json, 회의록 파일)만 올립니다. 화면 코드는 시스템팀 시스템 구축 담당이 올립니다.')
       }
     }
   }

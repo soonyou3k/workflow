@@ -323,3 +323,11 @@ test('기억 노트: 시스템 세션은 확인만 하고 고치지 않는다(�
   expect(w.allow).toBe(false)
   expect(!w.allow && w.askable).toBeFalsy()
 })
+
+test('회의록 파일: 과장 세션은 회의별 회의록 파일을 올리고, 시스템 세션은 못 올린다', async () => {
+  const mf = 'minutes/0123456789ab.json'
+  expect(await allowed(lead, `${A}publish_files`, { slug: SLUG, files: [{ as: 'data.json' }, { as: mf }] }, lc())).toBe(true)
+  expect(await allowed(lead, 'Write', { file_path: `/r/dashboard/${mf}` }, lc())).toBe(true)
+  expect(await allowed(lead, `${A}publish_files`, { slug: SLUG, files: [{ as: 'minutes/x.js' }] }, lc())).toBe(false)
+  expect(await allowed(lead, `${A}publish_files`, { slug: SLUG, files: [{ as: mf }] }, sys())).toBe(false)
+})
