@@ -3,9 +3,10 @@
 // 2. 부장실에 없는 사람에게 한 귓속말은 '못 전함'으로 고친다
 // 3. 부장실로 가기와 돌아가기: 상태 파일과 저장 공간 status/ 를 함께 옮기고, 돌아가면 가기 전 상태로 되돌린다
 // 4. 부장실에서 하는 말은 부장님도 듣는다
+// 5. 일하는 사람에게 말을 걸면 장치가 '잠시만요.'라고 대신 답하고 바로 전하며, 하던 일을 정리한 뒤 대답하게 한다
 import { expect, test } from 'claude-code/testing'
 
-import { BOSS, bossHearers, goStatus, hearers, personName, type Person } from '../hooks/talk'
+import { addressedTo, BOSS, bossHearers, goStatus, hearers, personName, type Person } from '../hooks/talk'
 import { judge, type Ctx, type Who } from '../hooks/gate'
 
 const ROOT = '/home/user/workflow'
@@ -17,7 +18,7 @@ const ROSTER = {
 }
 
 type Doc = { id: string; data: Record<string, unknown>; version: number }
-function world(on: any, files: Record<string, string>, db: Map<string, Doc>, appends: string[]) {
+function world(on: any, files: Record<string, string>, db: Map<string, Doc>, appends: string[], agents: unknown[] = [], sends: string[] = []) {
   on('session.cwd', () => ({ value: ROOT }))
   on('session.start', () => ({ cwd: ROOT }))
   on('command.register', () => ({ value: undefined }))
@@ -33,13 +34,15 @@ function world(on: any, files: Record<string, string>, db: Map<string, Doc>, app
     files[e.path.slice(ROOT.length + 1)] = e.text
     return { value: undefined }
   })
-  on('agent.list', () => ({ value: [] }))
+  on('agent.list', () => ({ value: agents }))
   on('agent.spawn', () => ({ agentId: 'a1', model: 'm', result: { agentId: 'a1' } }))
-  on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
-  on('session.send', () => ({ isDelivered: true }))
-  on('session.append', (_: unknown, e: { message: { content: { text: string }[] } }, next: (e: unknown) => unknown) => {
-    appends.push(e.message.content.map(c => c.text).join('\n'))
-    return next(e)
+  on('prompt.submit', (_: unknown, e: { text: string }) => {
+    appends.push(e.text)
+    return { text: e.text }
+  })
+  on('session.send', (_: unknown, e: { text: string }) => {
+    sends.push(e.text)
+    return { isDelivered: true }
   })
   on('ui.log', () => ({ value: undefined }))
   const wrap = (docs: Doc[]) => `{"count":${docs.length}}\n<untrusted-document-abc123>\n${docs.map(d => JSON.stringify(d)).join('\n')}\n</untrusted-document-abc123>\n끝`
@@ -67,6 +70,7 @@ function world(on: any, files: Record<string, string>, db: Map<string, Doc>, app
     return { result: {}, text: '{}' }
   })
 }
+const NOTE = `# 기억 노트: 과장 한도윤\n마지막으로 고친 시각: 2026-12-06 20:00\n\n## 핵심\n- 처음 (2026-12-06 20:00)\n\n## 진행 중인 일\n\n## 안건별 내 입장과 이유\n\n## 동료와 있었던 일\n\n## 다음 할 일\n\n## 바뀐 것 (이전 → 지금, 이유)\n`
 const settle = async (done: () => boolean) => {
   for (let i = 0; i < 300 && !done(); i++) await new Promise(r => setTimeout(r, 10))
 }
@@ -83,6 +87,7 @@ test('부장님 말씀을 부장실에 있는 사람에게 바로 전하고, 부
     'company/status/한도윤.json': JSON.stringify({ name: '한도윤', state: '부장실 보고', task: '보고', history: [] }),
     'company/status/서지민.json': JSON.stringify({ name: '서지민', state: '기획 중', task: '자료 조사', history: [] }),
     'system/채팅기록/lead.받음': '0\n',
+    'company/staff/기억/한도윤/노트.md': NOTE,
   }
   const db = new Map<string, Doc>()
   const at = Date.UTC(2026, 11, 6, 11, 0)
@@ -114,6 +119,13 @@ test('부장님 말씀을 부장실에 있는 사람에게 바로 전하고, 부
   // 3. 부장실로 가기와 돌아가기
   expect(textOf(await $.tool.call({ tool: 'mcp__office__go', where: '부장실' } as never))).toContain('이미 부장실에 있습니다')
   files['company/status/한도윤.json'] = JSON.stringify({ name: '한도윤', state: '작성 중', task: '정리', history: [{ time: 't', text: 'h' }] })
+  // 일하는 중이면 먼저 기억 노트에 멈춘 자리를 적어야 간다(업무가 없으면 작업 폴더는 보지 않는다)
+  expect(textOf(await $.tool.call({ tool: 'mcp__office__go', where: '부장실' } as never))).toContain('[부장실 호출]')
+  expect(textOf(await $.tool.call({ tool: 'mcp__office__go', where: '부장실' } as never))).toContain('아직 기억 노트에')
+  expect(JSON.parse(files['company/status/한도윤.json']!).state).toBe('작성 중')
+  const notePath = `${ROOT}/company/staff/기억/한도윤/노트.md`
+  await $.tool.call({ tool: 'Read', file_path: notePath } as never)
+  await $.tool.call({ tool: 'Write', file_path: notePath, content: NOTE.replace('## 진행 중인 일\n', '## 진행 중인 일\n- 정리 작성 중 3쪽까지, 부장님 호출로 멈춤 (2026-12-06 21:00)\n') } as never)
   const went = textOf(await $.tool.call({ tool: 'mcp__office__go', where: '부장실' } as never))
   expect(went).toContain('부장실로 왔습니다(가기 전: 작성 중 · 정리)')
   expect(went).toContain('같은 방: 부장 규냥')
@@ -127,6 +139,40 @@ test('부장님 말씀을 부장실에 있는 사람에게 바로 전하고, 부
   expect(after.called).toBeUndefined()
   expect(db.get('status/han-doyun')!.data).toMatchObject({ state: '작성 중', task: '정리' })
   expect(textOf(await $.tool.call({ tool: 'mcp__office__go', where: '돌아가기' } as never))).toContain('와 있지 않습니다')
+})
+
+test('일하는 직원에게 말을 걸면 장치가 잠시만요라고 대신 답하고 바로 전해 정리한 뒤 대답하게 한다', { timeoutMs: 20000 }, async ($, on) => {
+  const files: Record<string, string> = {
+    'company/dashboard.json': JSON.stringify({ slug: 'slug-1' }),
+    'company/roster.json': JSON.stringify({ members: [...ROSTER.members, { id: 'jeong-taeo', name: '정태오', rank: '주임', agent: 'office:jeong-taeo' }] }),
+    'company/current.json': JSON.stringify({ meeting: null }),
+    'company/status/한도윤.json': JSON.stringify({ name: '한도윤', state: '기획 중', task: '기획', history: [] }),
+    'company/status/서지민.json': JSON.stringify({ name: '서지민', state: '기획 중', task: '자료 조사', history: [] }),
+    'company/status/정태오.json': JSON.stringify({ name: '정태오', state: '기획 중', task: '자료 조사', history: [] }),
+    'system/채팅기록/lead.받음': '0\n',
+  }
+  const db = new Map<string, Doc>()
+  const sends: string[] = []
+  const agents = [
+    { id: 'a9', type: 'office:seo-jimin', status: 'running', startTime: 1 },
+    { id: 'a8', type: 'office:jeong-taeo', status: 'running', startTime: 1 },
+  ]
+  world(on, files, db, [], agents, sends)
+  await $.session.start({ cwd: ROOT, surface: null, isInteractive: false })
+  // 셋 다 사무실에 있다. 이름을 불러 말을 걸면 그 사람만 '잠시만요.'
+  const out = textOf(await $.tool.call({ tool: 'mcp__office__talk', say: '서 대리, 지난 회의 자료 어디 있어요?' } as never))
+  expect(out).toContain('들은 사람: 대리 서지민, 주임 정태오')
+  expect(out).toContain('대리 서지민: "잠시만요."')
+  expect(out).not.toContain('주임 정태오: "잠시만요."')
+  await settle(() => sends.length > 0)
+  expect(sends.length).toBe(1) // 말을 건 서지민에게만 바로 전하고, 정태오에게는 작업 단위 뒤에 전한다
+  expect(sends[0]).toContain('과장 한도윤: 서 대리, 지난 회의 자료 어디 있어요?')
+  expect(sends[0]).toContain('작업 폴더의 하던 파일과 기억 노트')
+  await settle(() => Object.keys(files).some(k => k.startsWith('system/대화기록/') && files[k]!.includes('잠시만요')))
+  const rec = Object.entries(files).find(([k, v]) => k.startsWith('system/대화기록/') && v.includes('잠시만요'))![1]
+  expect(rec.trim().split('\n').map(l => JSON.parse(l)).find(l => l.auto)).toMatchObject({ from: '대리 서지민', to: ['과장 한도윤'], text: '잠시만요.' })
+  // 같은 차례에 다시 말을 걸면 '잠시만요.'를 또 하지 않는다
+  expect(textOf(await $.tool.call({ tool: 'mcp__office__talk', say: '서 대리, 급하지 않아요.' } as never))).not.toContain('잠시만요')
 })
 
 const P = (id: string, name: string, rank: string, room: Person['room'], lead = false): Person => ({ id, name, rank, room, lead, agent: lead ? undefined : `office:${id}` })
@@ -153,6 +199,14 @@ test('부장님 이름, 부장님 말씀을 들을 사람, 상태 옮기기 규�
   expect('error' in goStatus({ state: '부장실 면담' }, '부장실', 'x')).toBe(true)
   expect('error' in goStatus({ state: '대기' }, '돌아가기', 'x')).toBe(true)
   expect('error' in goStatus({ state: '대기' }, '탕비실', 'x')).toBe(true)
+  // 그 사람에게 건 말
+  const taeo = P('taeo', '정태오', '주임', '부장실')
+  expect(addressedTo(taeo, [han, taeo], '오늘 점심 뭐 먹지', false)).toBe(false)
+  expect(addressedTo(taeo, [han, taeo], '정 주임, 점심 같이 해요', false)).toBe(true)
+  expect(addressedTo(taeo, [han, taeo], '정태오 씨', false)).toBe(true)
+  expect(addressedTo(taeo, [taeo, BOSS], '아무 말', false)).toBe(true) // 부장님 말고는 혼자 들음
+  expect(addressedTo(han, [han, taeo], '과장님 보고서요', false)).toBe(true)
+  expect(addressedTo(han, [han, taeo], '아무 말', true)).toBe(true) // 귓속말
 })
 
 test('차단 장치: 부장실 오가기는 기획팀 과장과 직원만, 부장님 말씀(bosstalk/)은 누구도 쓰지 못한다', async () => {

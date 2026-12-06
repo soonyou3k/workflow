@@ -8,7 +8,7 @@ import { FEEL_TOOL, GO_TOOL, isPrivate, judge, LOG_DIR, normalize, NOW_TOOL, rel
 import {
   convKey, deliveryText, FEELS, feelDelta, GAP_MS, hearers,
   label as plabel, longNotice, longText, pairKey, parseTalk, roomOf, TALK_DIR, talkBatches,
-  BOSS, BOSS_TALK, bossHearers, goStatus, isBoss,
+  addressedTo, BOSS, BOSS_TALK, bossHearers, goStatus, isBoss,
   type BossSay, type Feel, type Person, type StatusFile, type TalkLine,
 } from './talk'
 import { BATCH, batches, parseRows } from './syslog'
@@ -422,7 +422,14 @@ const held = new Map<string, Held>() // 일하는 중이라 미뤄 둔 말(사�
 const convs = new Map<string, { count: number; last: number }>()
 const talked = new Map<string, Set<string>>() // 이름 → 느낌을 남길 수 있는 상대(함께 대화한 뒤 아직 느낌을 안 남김)
 let mainBusy = false
-const waitSaid = new Set<string>() // 과장이 이번 차례에 이미 '잠시만요.'라고 답한 직원(차례가 끝나면 비운다)
+// 일하는 사람이 이번 차례에 이미 '잠시만요.'라고 답한 상대(듣는 사람 아이디 → 말을 건 사람 아이디들).
+// 과장은 메인 차례가 끝나면, 직원은 보고(작업 단위)를 마치면 비운다
+const waitSaid = new Map<string, Set<string>>()
+// 일하는 중에 말을 걸어 와 하던 일을 정리해야 하는 사람(노트 열쇠 → 그때의 노트 장치 순번). 정리하기 전에는 대답을 막는다
+const pendingSave = new Map<string, number>()
+const SAVE_HOW =
+  "하던 일을 여기서 멈추고 작업 폴더의 하던 파일과 기억 노트 '진행 중인 일'에 지금까지 한 것, 정한 것, 다음에 할 일을 시각과 함께 정리한 뒤 talk 도구로 대답하십시오. 정리하기 전에는 장치가 대답을 막습니다. 대답한 뒤 하던 일을 이어 갑니다."
+const SAVE_NOTE = `[장치 알림] 일하는 중에 나에게 말을 걸어 와 장치가 나 대신 "잠시만요."라고 답했습니다. ${SAVE_HOW}`
 let talkChain: Promise<void> = Promise.resolve()
 const talkFile = (r: string, day: string) => `${r}/${TALK_DIR}/${day.slice(0, 7)}/${day.slice(8)}.jsonl`
 
@@ -468,7 +475,8 @@ async function deliver($: EngineInterface, r: string, to: Person, lines: TalkLin
       h.notes.push(...notes)
       return
     }
-    await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: deliveryText(lines, me, roomPeople, notes) }] } })
+    // 대화에 넣는다(일하는 중이면 지금 차례에, 쉬고 있으면 새 차례로. 채팅과 같은 길)
+    await $.prompt.submit({ text: deliveryText(lines, me, roomPeople, notes), wait: false } as never)
     return
   }
   if (!me.agent) return
@@ -674,6 +682,13 @@ async function speakerOf($: EngineInterface, r: string, agentId: string | undefi
   return me ? { me, people } : '팀 대화는 과장과 직원만 합니다.'
 }
 
+async function busyKey($: EngineInterface, p: Person): Promise<string | null> {
+  if (p.lead) return mainBusy ? 'lead' : null
+  if (!p.agent) return null
+  const a = await agentOf($, p.agent)
+  return a && a.busy ? a.id : null
+}
+
 async function talkRun($: EngineInterface, agentId: string | undefined, input: Record<string, unknown>): Promise<string> {
   const r = await getRoot($)
   const sp = await speakerOf($, r, agentId)
@@ -681,6 +696,15 @@ async function talkRun($: EngineInterface, agentId: string | undefined, input: R
   const { me, people } = sp
   const say = String(input.say ?? '').trim()
   if (!say) return '할 말(say)을 적으십시오.'
+  // 일하는 중에 말을 걸어 왔으면 하던 일을 작업 폴더와 기억 노트에 정리한 뒤에야 대답한다(부장 지시, 2026-12-06)
+  const nw = await noteWho($, r, await whoOf($, agentId), agentId)
+  const mark = nw ? pendingSave.get(nw.key) : undefined
+  if (nw && mark !== undefined) {
+    const mind = mindOf(nw.key)
+    const missing = [...(mind.noteAt <= mark ? ['기억 노트'] : []), ...((await nowProject($, r)) && mind.workAt <= mark ? ['작업 폴더'] : [])]
+    if (missing.length) return `아직 ${missing.join('와 ')}에 하던 일을 정리하지 않았습니다. ${SAVE_HOW}`
+    pendingSave.delete(nw.key)
+  }
   const to = toList(input.to)
   const whisper = to.length > 0
   const urgent = input.urgent === true || input.urgent === 'true'
@@ -703,24 +727,34 @@ async function talkRun($: EngineInterface, agentId: string | undefined, input: R
   const conv = c && now - c.last < GAP_MS ? { count: c.count + 1, last: now } : { count: 1, last: now }
   convs.set(key, conv)
   const boss = longNotice(conv.count, me, h.list)
+  // 일하는 사람에게 말을 걸면(그 사람에게 한 귓속말, 그 사람 혼자 들은 말, 그 사람을 부른 말) 장치가 그 사람 대신 '잠시만요.'라고 답하고,
+  // 그 사람에게는 바로 전해 하던 일을 작업 폴더와 기억 노트에 정리한 뒤 대답하게 한다. 과장과 직원 모두 같다(부장 지시, 2026-12-06).
+  // 말을 걸지 않은 같은 방 사람에게는 지금처럼 작업 단위를 마친 뒤 전한다(급한 말은 바로). 부장실에서는 늘 바로 전하고 '잠시만요.'도 없다
+  const waits: string[] = []
   for (const p of h.list) {
     try {
-      await deliver($, r, p, [line], boss && boss.id === p.id ? [longText(conv.count)] : [], urgent)
+      let notes = boss && boss.id === p.id ? [longText(conv.count)] : []
+      let now2 = urgent
+      const busy = isBoss(p) || p.room === '부장실' ? null : await busyKey($, p)
+      if (busy && addressedTo(p, h.list, say, whisper)) {
+        now2 = true
+        notes = [...notes, SAVE_NOTE]
+        if (!pendingSave.has(busy)) pendingSave.set(busy, seq)
+        const said = waitSaid.get(p.id) ?? new Set<string>()
+        if (!said.has(me.id)) {
+          said.add(me.id)
+          waitSaid.set(p.id, said)
+          recordTalk($, r, { t: nowTime(), kind: '말', room: p.room, from: plabel(p), to: [plabel(me)], whisper, urgent: false, text: '잠시만요.', auto: true })
+          waits.push(`${plabel(p)}: "잠시만요." (일하는 중이라 하던 일을 작업 폴더와 기억 노트에 정리한 뒤 대답합니다.)`)
+        }
+      }
+      await deliver($, r, p, [line], notes, now2)
     } catch {
       $.ui.log(`${p.name}에게 말을 전하지 못했습니다.`)
     }
   }
   const heard = h.list.length ? h.list.map(plabel).join(', ') : '없음(같은 방에 아무도 없습니다)'
-  const out = [`${whisper ? '귓속말을' : '말을'} 전했습니다. 들은 사람: ${heard}`, ...(boss && boss.id === me.id ? [longText(conv.count)] : [])]
-  // 과장에게 건 말인데 과장이 일하는 중이면 과장 대신 '잠시만요.'라고 답한다(급한 말은 바로 전해지므로 답하지 않는다).
-  // 과장에게 건 말: 과장에게 한 귓속말, 과장 혼자 들은 말, 과장을 부른 말
-  const lead = h.list.find(p => p.lead)
-  const toLead = !!lead && (whisper || h.list.length === 1 || say.includes('과장') || say.includes(lead.name))
-  if (lead && toLead && lead.room !== '부장실' && !me.lead && mainBusy && !urgent && !waitSaid.has(me.id)) {
-    waitSaid.add(me.id)
-    recordTalk($, r, { t: nowTime(), kind: '말', room: lead.room, from: plabel(lead), to: [plabel(me)], whisper, urgent: false, text: '잠시만요.', auto: true })
-    out.push(`${plabel(lead)}: "잠시만요." (과장이 일하는 중이라 작업을 마친 뒤 이 말을 듣습니다. 업무 관련이거나 급한 말이면 urgent를 true로 해 다시 말할 수 있습니다.)`)
-  }
+  const out = [`${whisper ? '귓속말을' : '말을'} 전했습니다. 들은 사람: ${heard}`, ...(boss && boss.id === me.id ? [longText(conv.count)] : []), ...waits]
   return out.join('\n')
 }
 
@@ -806,6 +840,14 @@ async function pollBoss($: EngineInterface) {
 }
 
 // 부장실로 가기와 돌아가기: 상태 파일과 저장 공간 status/<아이디>를 함께 고친다(화면에서 바로 걸어간다)
+// 일하는 중에 불렸으면 바로 오되, 가기 전에 작업 폴더와 기억 노트에 멈춘 자리를 자세히 적게 한다(부장 지시, 2026-12-06: "그정도는 기다리도록 하지").
+// 처음 가려 하면 장치가 적을 것을 알리고, 그 뒤 노트(업무 중이면 작업 폴더도)를 고친 다음에야 보낸다.
+const goAsked = new Map<string, number>() // 사람(노트 열쇠) → 적으라고 알린 때(노트 장치의 순번)
+const GO_NOTE =
+  '[부장실 호출] 부장님이 부르셨습니다. 하던 일을 여기서 멈추고, 가기 전에 아래 두 가지만 하십시오(작업 단위를 끝까지 마치지 않습니다).\n' +
+  '1. 작업 폴더: 하던 파일에 멈춘 자리를 남긴다. 어디까지 했는지, 남은 일, 다음에 할 일.\n' +
+  "2. 기억 노트: '진행 중인 일'에 시각과 함께 자세히 적는다. 하던 일, 어디까지 했는지, 그동안 정한 것과 이유, 다음에 할 일, 부장님 호출로 멈췄다는 것. 다른 에이전트가 이 노트만 읽고도 이어 갈 수 있게 적는다.\n" +
+  '마치면 go 도구(where: 부장실)를 다시 부르십시오. 과장에게서 받은 일이었으면 부장실에 간 뒤 마지막 답에 "부장님 호출로 부장실에 갔습니다. ○○까지 했습니다."라고 적습니다.'
 async function goRun($: EngineInterface, agentId: string | undefined, input: Record<string, unknown>): Promise<string> {
   const r = await getRoot($)
   const sp = await speakerOf($, r, agentId)
@@ -817,6 +859,20 @@ async function goRun($: EngineInterface, agentId: string | undefined, input: Rec
   const now = kstNow()
   const res = goStatus(cur, where, now)
   if ('error' in res) return res.error
+  const working = where === '부장실' && !!cur.state && cur.state !== '대기' && cur.state !== '부장실 대기'
+  const n = await noteWho($, r, await whoOf($, agentId), agentId)
+  if (working && n) {
+    const mind = mindOf(n.key)
+    const asked = goAsked.get(n.key)
+    if (asked === undefined) {
+      goAsked.set(n.key, seq)
+      return GO_NOTE
+    }
+    const project = await nowProject($, r)
+    const missing = [...(mind.noteAt <= asked ? ['기억 노트'] : []), ...(project && mind.workAt <= asked ? ['작업 폴더'] : [])]
+    if (missing.length) return `아직 ${missing.join('와 ')}에 멈춘 자리를 적지 않았습니다.\n${GO_NOTE}`
+  }
+  if (n) goAsked.delete(n.key)
   await $.fs.write(path, `${JSON.stringify({ name: me.name, ...res.next }, null, 2)}\n`)
   try {
     const slug = await slugOf($, r)
@@ -827,8 +883,16 @@ async function goRun($: EngineInterface, agentId: string | undefined, input: Rec
   const people = await loadPeople($, r)
   const here = people.find(p => p.id === me.id)
   const others = here ? people.filter(p => p.room === here.room && p.id !== me.id).map(plabel) : []
+  // 직원이 돌아가면 과장에게 알린다. 맡긴 일을 이으려면 과장이 같은 에이전트를 다시 부른다(직원이 혼자 이으면 보고가 과장에게 가지 않는다)
+  if (where === '돌아가기' && !me.lead) {
+    const back = res.next.state && res.next.state !== '대기' ? `${res.next.state}${res.next.task ? ` · ${res.next.task}` : ''}` : '대기'
+    const text = `[장치 알림] ${plabel(me)}이(가) 부장님 호출을 마치고 부장실에서 돌아왔습니다(지금: ${back}). 맡긴 일이 있었으면 같은 직원 에이전트를 다시 불러 이어서 맡기십시오. 멈춘 자리는 그 직원의 작업 폴더와 기억 노트에 있습니다.`
+    void Promise.resolve($.prompt.submit({ text, wait: false } as never)).catch(() => $.ui.log(`과장에게 ${me.name}이(가) 돌아왔다고 알리지 못했습니다.`))
+  }
   return `${res.text} 지금 ${here?.room ?? '?'}에 있습니다. 같은 방: ${others.length ? others.join(', ') : '없음'}.` +
-    (where === '부장실' ? ' 부장님 말씀은 장치가 바로 전합니다. 말씀드릴 것은 talk 도구로 합니다. 부장님이 가도 된다고 하시면 go 도구(where: 돌아가기)로 돌아갑니다.' : '')
+    (where === '부장실'
+      ? ' 부장님 말씀은 장치가 바로 전합니다. 말씀드릴 것은 talk 도구로 합니다. 부장님이 가도 된다고 하시면 go 도구(where: 돌아가기)로 돌아갑니다.'
+      : me.lead ? '' : ' 과장에게 돌아왔다고 알렸습니다. 맡은 일은 과장이 다시 부를 때 잇습니다. 지금 차례는 여기서 끝냅니다.')
 }
 
 // ── 회사 채팅(부장 지시, 2026-12-06). 규칙과 저장 공간 형식은 chat.ts 에 있다 ──
@@ -1313,7 +1377,7 @@ export const register: Register = on => {
           name: 'talk',
           description:
             '같은 방(회의실, 사무실, 탕비실, 부장실, 비서실)에 있는 사람들에게 말합니다. to에 이름을 적으면 그 사람들에게만 귓속말합니다(같은 방에 있어야 함). 부장실에서는 부장님도 들으시고, 부장님께만 드릴 말씀은 to에 \'부장님\'을 적습니다. ' +
-            '장치가 바로 전하고 모든 말을 기록합니다(기록은 부장과 시스템구축팀 과장만 봅니다). 일하는 중인 사람에게는 작업 단위를 마친 뒤 전해지며, 업무 관련이거나 급한 말이면 urgent를 true로 해 바로 전합니다. ' +
+            '장치가 바로 전하고 모든 말을 기록합니다(기록은 부장과 시스템구축팀 과장만 봅니다). 일하는 중인 사람에게 말을 걸면(귓속말, 그 사람 혼자 듣는 말, 그 사람을 부르는 말) 장치가 그 사람 대신 \'잠시만요.\'라고 답하고 바로 전하며, 그 사람은 하던 일을 작업 폴더와 기억 노트에 정리한 뒤 대답합니다. 말을 걸지 않은 같은 방 사람에게는 작업 단위를 마친 뒤 전해지고, 업무 관련이거나 급한 말이면 urgent를 true로 해 바로 전합니다. ' +
             '대화는 업무보다 뒤이고, 직급에 맞게 눈치를 봅니다.',
           inputSchema: {
             type: 'object',
@@ -1330,7 +1394,7 @@ export const register: Register = on => {
           name: 'go',
           description:
             '부장님이 부르시면 부장실로 갑니다(where: 부장실). 부장님이 가도 된다고 하시면 돌아갑니다(where: 돌아가기). ' +
-            '채팅이든 말하기든, 과장이나 동료가 전한 말이든 부장님이 부르신다는 말을 들으면 갑니다. 일하는 중이면 하던 작업 단위까지 저장한 뒤 갑니다. ' +
+            '채팅이든 말하기든, 과장이나 동료가 전한 말이든 부장님이 부르신다는 말을 들으면 바로 갑니다. 일하는 중이면 작업 단위를 마치지 않고, 작업 폴더와 기억 노트에 멈춘 자리를 자세히 적은 뒤 갑니다(처음 부르면 장치가 적을 것을 알려 줍니다). ' +
             '장치가 상태 파일과 상황판 자리를 함께 옮기고, 돌아가면 가기 전 상태로 되돌립니다. 부장실에서는 부장님과 같은 방이라 talk 도구로 말씀드리고, 부장님 말씀은 바로 전해집니다.',
           inputSchema: {
             type: 'object',
@@ -1404,7 +1468,12 @@ export const register: Register = on => {
       }
       // 과장이 차례를 마쳤으면 미뤄 둔 말을 전한다
       mainBusy = false
-      waitSaid.clear()
+      try {
+        const lead = (await loadPeople($, await getRoot($))).find(p => p.lead)
+        if (lead) waitSaid.delete(lead.id)
+      } catch {
+        // 다음 차례에 비운다
+      }
       if (ROLE === 'lead') {
         try {
           const r = await getRoot($)
@@ -1431,6 +1500,12 @@ export const register: Register = on => {
   on('agent.report', async ($, e, next) => {
     // 장치가 대화로 부른 차례의 답은 거둔다(과장에게 가지 않는다). 말은 talk 도구로만 전해진다
     const chat = chatRuns.delete(e.agentId)
+    try {
+      const rep = await whoOf($, e.agentId)
+      if (rep.kind === 'staff') waitSaid.delete(rep.id)
+    } catch {
+      // 다음 보고 때 비운다
+    }
     // 작업 단위를 마친 직원에게 미뤄 둔 말을 전한다(보고가 과장에게 간 뒤)
     if (ROLE === 'lead' && held.size) {
       try {

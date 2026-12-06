@@ -180,3 +180,12 @@ export function goStatus(cur: StatusFile, where: string, now: string): { next: S
   }
   return { error: "where는 '부장실'이나 '돌아가기' 가운데 하나입니다." }
 }
+
+// 그 사람에게 건 말인가(그 사람에게 한 귓속말, 그 사람 혼자 들은 말, 그 사람을 부른 말). 부장님은 세지 않는다
+export function addressedTo(p: Person, hear: Person[], say: string, whisper: boolean): boolean {
+  if (whisper) return true
+  if (hear.filter(q => !isBoss(q)).length === 1) return true
+  const family = p.name.slice(0, 1)
+  const calls = [p.name, `${family} ${p.rank}`, `${family}${p.rank}`, ...(p.lead ? ['과장'] : [])]
+  return calls.some(c => say.includes(c))
+}
