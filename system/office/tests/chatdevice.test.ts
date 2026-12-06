@@ -14,7 +14,8 @@ const ROSTER = {
 
 type Doc = { id: string; data: Record<string, unknown>; version: number }
 // log.failSpawn, log.failSubmit: 처음 그 수만큼 직원 부르기와 과장 차례 넣기가 실패한다
-function world(on: any, files: Record<string, string>, db: Map<string, Doc>, log: { spawns: string[]; submits: string[]; sends: string[]; failSpawn?: number; failSubmit?: number }) {
+// log.slow: 찾기(db_query, db_list)가 그만큼(밀리초) 걸린다. log.queries: 찾기가 저장 공간에 닿은 모음 이름
+function world(on: any, files: Record<string, string>, db: Map<string, Doc>, log: { spawns: string[]; submits: string[]; sends: string[]; failSpawn?: number; failSubmit?: number; slow?: number; queries?: string[] }) {
   on('session.cwd', () => ({ value: ROOT }))
   on('session.start', () => ({ cwd: ROOT }))
   on('command.register', () => ({ value: undefined }))
@@ -48,7 +49,7 @@ function world(on: any, files: Record<string, string>, db: Map<string, Doc>, log
   })
   on('ui.log', () => ({ value: undefined }))
   const wrap = (docs: Doc[]) => `{"count":${docs.length}}\n<untrusted-document-abc123>\n${docs.map(d => JSON.stringify(d)).join('\n')}\n</untrusted-document-abc123>\n끝`
-  on('tool.call', (_: unknown, e: Record<string, unknown>) => {
+  on('tool.call', async (_: unknown, e: Record<string, unknown>) => {
     const A = 'mcp__claude-artifacts__'
     if (e.tool === `${A}db_write`) {
       for (const op of e.ops as { path: string; data: Record<string, unknown> }[]) {
@@ -63,6 +64,8 @@ function world(on: any, files: Record<string, string>, db: Map<string, Doc>, log
     }
     if (e.tool === `${A}db_list` || e.tool === `${A}db_query`) {
       const col = String(e.collection)
+      log.queries?.push(col)
+      if (log.slow) await new Promise(r => setTimeout(r, log.slow))
       let docs = [...db.values()].filter(d => d.id.startsWith(`${col}/`))
       for (const w of (e.where as { field: string; op: string; value: unknown }[] | undefined) ?? []) {
         docs = docs.filter(d => {
@@ -199,4 +202,31 @@ test('처음 켤 때: 최근 하루 치 가운데 읽지 않은 메시지만 전
   expect(log.submits.length).toBe(0)
   // 받은 곳 파일을 적는다
   expect(Number(files['system/채팅기록/lead.받음'])).toBeGreaterThan(now - 7200e3)
+})
+
+// 장치가 같은 도구로 두 곳을 동시에 찾아도 둘 다 차단 장치를 지난다(2026-12-06: 채팅 살피기와 부장님 말씀 살피기가 동시에 돌면
+// 한쪽이 차단 장치에 막혀 채팅이 전해지지 않았다). 직원이 아닌 메인이 같은 찾기를 직접 하면 지금처럼 막힌다
+test('장치의 찾기 둘이 겹쳐도 둘 다 지나고, 장치가 아닌 같은 찾기는 막힌다', { timeoutMs: 20000 }, async ($, on) => {
+  const files: Record<string, string> = {
+    'company/dashboard.json': JSON.stringify({ slug: 'slug-1' }),
+    'company/roster.json': JSON.stringify(ROSTER),
+    'system/채팅기록/lead.받음': '0\n',
+  }
+  const db = new Map<string, Doc>()
+  db.set('chatteam/system', { id: 'chatteam/system', version: 1, data: { team: 'system', members: [{ id: 'oh-sejin', name: '오세진', rank: '과장', lead: true }] } })
+  db.set('chat/y1', { id: 'chat/y1', version: 1, data: { day: '2026-12-06', t: '23:40:00', at: 1000, room: 'dm:han-doyun|oh-sejin', from: 'oh-sejin', fromName: '오세진', fromRank: '과장', text: '시험 한 줄입니다.', members: ['han-doyun', 'oh-sejin'] } })
+  const log = { spawns: [] as string[], submits: [] as string[], sends: [] as string[], slow: 30, queries: [] as string[] }
+  world(on, files, db, log)
+  await $.session.start({ cwd: ROOT, surface: null, isInteractive: false })
+  // 켜질 때 채팅 살피기와 부장님 말씀 살피기가 함께 돈다. 둘 다 저장 공간에 닿고, 시험 한 줄이 과장에게 전해진다
+  await settle(() => log.submits.some(t => t.includes('시험 한 줄입니다.')))
+  expect(log.submits.some(t => t.includes('시험 한 줄입니다.'))).toBe(true)
+  expect(log.queries).toContain('bosstalk')
+  expect(log.queries).toContain('chat')
+  expect(log.submits.some(t => t.includes('[장치 알림]'))).toBe(false)
+  // 장치가 아닌 메인이 같은 찾기를 직접 하면 막힌다
+  const before = log.queries.length
+  const ran = (await $.tool.call({ tool: 'mcp__claude-artifacts__db_query', slug: 'slug-1', collection: 'bosstalk', where: [{ field: 'state', op: '==', value: '대기' }], limit: 50 } as never)) as { deny?: string }
+  expect(String(ran.deny ?? '')).toContain('부장님 말씀')
+  expect(log.queries.length).toBe(before)
 })

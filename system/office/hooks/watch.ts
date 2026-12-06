@@ -8,13 +8,15 @@
 export const STUCK_MS = 90 * 1000
 export const STUCK_FAILS = 3
 
-export type Watch = { name: string; gen: number; started: number; busy: boolean; again: boolean; fails: number; told: boolean }
-export const watchOf = (name: string): Watch => ({ name, gen: 0, started: 0, busy: false, again: false, fails: 0, told: false })
+// last: 마지막 실패의 오류 문장(알림에 붙여 원인을 바로 알게 한다)
+export type Watch = { name: string; gen: number; started: number; busy: boolean; again: boolean; fails: number; told: boolean; last: string }
+export const watchOf = (name: string): Watch => ({ name, gen: 0, started: 0, busy: false, again: false, fails: 0, told: false, last: '' })
 
 export type WatchEnv = { now: () => number; failed: (w: Watch) => void; tell: (w: Watch) => void; stuckMs?: number }
 
-function fail(w: Watch, env: WatchEnv) {
+function fail(w: Watch, env: WatchEnv, why: string) {
   w.fails++
+  w.last = why
   env.failed(w)
   if (w.fails >= STUCK_FAILS && !w.told) {
     w.told = true
@@ -28,7 +30,7 @@ export async function runWatched(w: Watch, fn: () => Promise<void>, env: WatchEn
     w.again = true
     return
   }
-  if (w.busy) fail(w, env) // 앞 차례가 걸렸다: 버리고 새로 살핀다
+  if (w.busy) fail(w, env, `${Math.round(stuck / 1000)}초가 지나도 끝나지 않음`) // 앞 차례가 걸렸다: 버리고 새로 살핀다
   const gen = ++w.gen
   w.busy = true
   w.started = env.now()
@@ -38,8 +40,8 @@ export async function runWatched(w: Watch, fn: () => Promise<void>, env: WatchEn
       w.fails = 0
       w.told = false
     }
-  } catch {
-    if (gen === w.gen) fail(w, env)
+  } catch (err) {
+    if (gen === w.gen) fail(w, env, String((err as Error)?.message ?? err).slice(0, 300) || '알 수 없는 오류')
   } finally {
     if (gen === w.gen) {
       w.busy = false

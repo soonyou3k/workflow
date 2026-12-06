@@ -32,6 +32,7 @@ test('걸린 차례는 버리고 새로 살피며, 거듭 실패하면 한 번 �
   expect(ran).toBe(2) // 새 차례 한 번, 기다리던 '한 번 더'까지
   expect(w.busy).toBe(false)
   expect(w.fails).toBe(0) // 새 차례가 성공해 센 것을 지운다
+  expect(w.last).toBe('0초가 지나도 끝나지 않음') // 걸려서 버린 차례의 까닭(stuckMs 100을 초로 반올림)
   // 버린 차례가 나중에 끝나도 상태를 덮어쓰지 않는다
   w.busy = true
   release()
@@ -44,6 +45,7 @@ test('걸린 차례는 버리고 새로 살피며, 거듭 실패하면 한 번 �
   for (let i = 0; i < STUCK_FAILS + 2; i++) await runWatched(w, async () => { throw new Error('저장 공간 오류') }, env)
   expect(w.fails).toBe(STUCK_FAILS + 2)
   expect(told).toEqual([STUCK_FAILS])
+  expect(w.last).toBe('저장 공간 오류') // 알림에 붙일 마지막 오류 문장
   // 다시 성공하면 센 것을 지우고, 다음에 거듭 실패하면 다시 알린다
   await runWatched(w, async () => undefined, env)
   expect(w.fails).toBe(0)

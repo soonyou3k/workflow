@@ -222,13 +222,13 @@ function flushLog($: EngineInterface, r: string, all = false) {
         const sent = Number((await readText($, mark))?.trim() ?? 0) || 0
         for (const b of batches(parseRows(text), sent, day, SESSION_KEY)) {
           const getIn = { slug: dash.slug, path: b.path }
-          deviceCalls.add(callKey('mcp__claude-artifacts__db_get', getIn))
+          devicePass(callKey('mcp__claude-artifacts__db_get', getIn))
           const got = String(((await $.tool.call({ tool: 'mcp__claude-artifacts__db_get', ...getIn } as never)) as { text?: unknown }).text ?? '')
           const version = /"exists"\s*:\s*true/.test(got) ? Number(/"version"\s*:\s*(\d+)/.exec(got)?.[1] ?? 0) : 0
           const op: Record<string, unknown> = { op: 'set', path: b.path, data: b.data }
           if (version > 0) op.ifVersion = version
           const writeIn = { slug: dash.slug, ops: [op] }
-          deviceCalls.add(callKey('mcp__claude-artifacts__db_write', writeIn))
+          devicePass(callKey('mcp__claude-artifacts__db_write', writeIn))
           const ran = (await $.tool.call({ tool: 'mcp__claude-artifacts__db_write', ...writeIn } as never)) as { deny?: string; isError?: boolean }
           if (ran.deny || ran.isError) throw new Error('올리지 못함')
           await $.fs.write(mark, `${b.end}\n`)
@@ -254,9 +254,22 @@ const mindOf = (key: string): Mind => {
   if (!m) minds.set(key, (m = { read: false, workAt: 0, noteAt: 0 }))
   return m
 }
-// 장치가 직접 하는 저장 공간 호출(노트 사본). 이 호출만 차단 검사를 건너뛴다
-const deviceCalls = new Set<string>()
-const callKey = (tool: string, input: Record<string, unknown>) => `${tool}\u0000${JSON.stringify(input.ops ?? input.path ?? null)}`
+// 장치가 직접 하는 저장 공간 호출. 이 호출만 차단 검사를 건너뛴다
+// 장치는 부르기 직전에 이 목록에 적고, 차단 장치는 목록에 있는 호출을 한 번 지우고 통과시킨다.
+// 목록에는 도구 이름과 읽거나 쓸 곳(경로, 모음, 조건 등)을 함께 적고, 같은 호출이 겹치면 그 수만큼 센다.
+// 예전에는 도구 이름과 경로만 적어, 경로가 없는 찾기(채팅 살피기와 부장님 말씀 살피기)가 동시에 돌면 한쪽이 막혔다(2026-12-06)
+const deviceCalls = new Map<string, number>()
+const KEY_FIELDS = ['slug', 'path', 'ops', 'collection', 'where', 'orderBy', 'limit', 'cursor', 'sessionId', 'session_id'] as const
+export const callKey = (tool: string, input: Record<string, unknown>) =>
+  `${tool}\u0000${JSON.stringify(KEY_FIELDS.map(k => input[k] ?? null))}`
+const devicePass = (key: string) => void deviceCalls.set(key, (deviceCalls.get(key) ?? 0) + 1)
+const deviceTake = (key: string): boolean => {
+  const n = deviceCalls.get(key) ?? 0
+  if (n <= 0) return false
+  if (n === 1) deviceCalls.delete(key)
+  else deviceCalls.set(key, n - 1)
+  return true
+}
 
 const NOTE_TEMPLATE = (rank: string, name: string) =>
   `# 기억 노트: ${rank} ${name}\n마지막으로 고친 시각: (저장할 때 장치가 채움)\n\n${HEADINGS.map(h => `## ${h}${h === '바뀐 것' ? ' (이전 → 지금, 이유)' : ''}\n`).join('\n')}`
@@ -360,7 +373,7 @@ async function copyNote($: EngineInterface, r: string, n: NoteWho, text: string,
   const path = `notes/${n.id}`
   try {
     const getIn = { slug: dash.slug, path }
-    deviceCalls.add(callKey('mcp__claude-artifacts__db_get', getIn))
+    devicePass(callKey('mcp__claude-artifacts__db_get', getIn))
     const got = await $.tool.call({ tool: 'mcp__claude-artifacts__db_get', ...getIn } as never)
     const body = String((got as { text?: unknown }).text ?? '')
     const exists = /"exists"\s*:\s*true/.test(body)
@@ -368,7 +381,7 @@ async function copyNote($: EngineInterface, r: string, n: NoteWho, text: string,
     const op: Record<string, unknown> = { op: 'set', path, data: { name: n.name, rank: n.rank, updated: now, text } }
     if (exists && version > 0) op.ifVersion = version
     const writeIn = { slug: dash.slug, ops: [op] }
-    deviceCalls.add(callKey('mcp__claude-artifacts__db_write', writeIn))
+    devicePass(callKey('mcp__claude-artifacts__db_write', writeIn))
     await $.tool.call({ tool: 'mcp__claude-artifacts__db_write', ...writeIn } as never)
   } catch {
     $.ui.log(`기억 노트 사본을 상황판에 올리지 못했습니다(${n.name}). 노트 파일은 저장했습니다.`)
@@ -563,13 +576,13 @@ function flushTalk($: EngineInterface, r: string, all = false) {
 // 장치가 저장 공간에 문서 하나를 통째로 쓴다(차단 검사를 건너뛰는 장치 호출)
 async function dbSet($: EngineInterface, slug: string, path: string, data: Record<string, unknown>) {
   const getIn = { slug, path }
-  deviceCalls.add(callKey('mcp__claude-artifacts__db_get', getIn))
+  devicePass(callKey('mcp__claude-artifacts__db_get', getIn))
   const got = String(((await $.tool.call({ tool: 'mcp__claude-artifacts__db_get', ...getIn } as never)) as { text?: unknown }).text ?? '')
   const version = /"exists"\s*:\s*true/.test(got) ? Number(/"version"\s*:\s*(\d+)/.exec(got)?.[1] ?? 0) : 0
   const op: Record<string, unknown> = { op: 'set', path, data }
   if (version > 0) op.ifVersion = version
   const writeIn = { slug, ops: [op] }
-  deviceCalls.add(callKey('mcp__claude-artifacts__db_write', writeIn))
+  devicePass(callKey('mcp__claude-artifacts__db_write', writeIn))
   const ran = (await $.tool.call({ tool: 'mcp__claude-artifacts__db_write', ...writeIn } as never)) as { deny?: string; isError?: boolean }
   if (ran.deny || ran.isError) throw new Error('올리지 못함')
 }
@@ -577,7 +590,7 @@ async function dbSet($: EngineInterface, slug: string, path: string, data: Recor
 // 장치가 저장 공간 문서 하나를 읽는다(차단 검사를 건너뛰는 장치 호출). 없거나 읽지 못하면 null
 async function dbData($: EngineInterface, slug: string, path: string): Promise<Record<string, unknown> | null> {
   const getIn = { slug, path }
-  deviceCalls.add(callKey('mcp__claude-artifacts__db_get', getIn))
+  devicePass(callKey('mcp__claude-artifacts__db_get', getIn))
   const got = String(((await $.tool.call({ tool: 'mcp__claude-artifacts__db_get', ...getIn } as never)) as { text?: unknown }).text ?? '')
   if (!/"exists"\s*:\s*true/.test(got)) return null
   const m = /<untrusted-document-([0-9a-f]+)>\s*\n([^\n]*)\n/.exec(got)
@@ -602,7 +615,7 @@ async function sessionTitle($: EngineInterface, key: string, id: string): Promis
   if (known) return known
   const getIn = { [key === 'sessionId' ? 'sessionId' : 'session_id']: id }
   const dk = callKey(SESSION_TOOL, getIn)
-  deviceCalls.add(dk)
+  devicePass(dk)
   try {
     const got = (await $.tool.call({ tool: SESSION_TOOL, ...getIn } as never)) as { deny?: string; isError?: boolean; text?: unknown }
     if (got.deny || got.isError) return ''
@@ -612,7 +625,7 @@ async function sessionTitle($: EngineInterface, key: string, id: string): Promis
   } catch {
     return ''
   } finally {
-    deviceCalls.delete(dk)
+    deviceTake(dk)
   }
 }
 
@@ -931,9 +944,9 @@ const chatWatch = watchOf('회사 채팅 살피기')
 const bossWatch = watchOf('부장님 말씀 살피기')
 const watchEnv = ($: EngineInterface): WatchEnv => ({
   now: () => Date.now(),
-  failed: w => $.ui.log(`${w.name}가 실패했습니다(${w.fails}번째).`),
+  failed: w => $.ui.log(`${w.name}가 실패했습니다(${w.fails}번째). 오류: ${w.last}`),
   tell: w => {
-    const text = `[장치 알림] ${w.name}가 ${w.fails}번 거듭 실패했습니다. 그동안 채팅이나 부장님 말씀이 늦게 전해질 수 있습니다. 부장님께 보고하고 시스템구축팀에 알려 주십시오.`
+    const text = `[장치 알림] ${w.name}가 ${w.fails}번 거듭 실패했습니다. 그동안 채팅이나 부장님 말씀이 늦게 전해질 수 있습니다. 부장님께 보고하고 시스템구축팀에 알려 주십시오. 마지막 오류: ${w.last}`
     void Promise.resolve($.prompt.submit({ text, wait: false } as never)).catch(() => undefined)
   },
 })
@@ -1056,7 +1069,7 @@ const DB = 'mcp__claude-artifacts__'
 // 장치가 저장 공간 도구를 부른다(차단 검사를 건너뛰는 장치 호출)
 async function dbCall($: EngineInterface, tool: string, input: Record<string, unknown>): Promise<string> {
   const name = `${DB}${tool}`
-  deviceCalls.add(callKey(name, input))
+  devicePass(callKey(name, input))
   const ran = (await $.tool.call({ tool: name, ...input } as never)) as { text?: unknown; deny?: string; isError?: boolean }
   if (ran.deny || ran.isError) throw new Error(String(ran.deny ?? ran.text ?? '저장 공간 오류'))
   return String(ran.text ?? '')
@@ -1797,7 +1810,7 @@ export const register: Register = on => {
       const input = e as unknown as Record<string, unknown>
       // 장치가 직접 부른 노트 사본 호출은 검사하지 않는다(그 한 건만)
       const dk = callKey(e.tool, input)
-      if (e.agentId === undefined && deviceCalls.delete(dk)) return next(e)
+      if (e.agentId === undefined && deviceTake(dk)) return next(e)
       const r = await getRoot($)
       // 장치가 대화를 전하려고 직원 에이전트를 부르거나 새로 띄우는 호출. 검사하지 않고 기록만 남긴다
       if (e.agentId === undefined && next.origin.plugin === 'office' && (e.tool === 'SendMessage' || e.tool === 'Agent')) {
