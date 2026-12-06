@@ -254,7 +254,7 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
   <section class="win pop mid questwin" id="questwin" hidden><h2>퀘스트 <small>작업보드</small></h2><button class="x" data-close>닫기</button><div class="tabs" id="qtabs"></div><div class="qlist" id="qlist"></div></section>
   <section class="win pop mid log" id="log" hidden><h2>기록 <small id="logsub"></small></h2><button class="x" data-close>닫기</button><div class="tabs" id="ltabs"></div><div class="chat" id="chat"></div></section>
   <section class="win pop mid" id="work" hidden><h2>업무 요청</h2><button class="x" data-close>닫기</button><div class="cmd" id="cmdw"></div><div class="reqs" id="reqs" aria-live="polite"></div>
-    <p class="foot">버튼을 누르면 이 화면의 댓글로 과장에게 요청이 전달됩니다(처음 한 번은 허용 여부를 묻습니다). 진행 중인 업무를 누르면 그 업무에 추가 지시, 내부회의, 중간 보고를 요구하거나 중단·종결할 수 있습니다. 처리를 마친 요청은 기록 창 '업무 기록'에 남습니다.</p></section>
+    <p class="foot">버튼을 누르면 상황판이 이 화면의 댓글로 과장에게 요청을 전합니다(처음 한 번은 전해도 되는지 묻습니다). 진행 중인 업무를 누르면 그 업무에 추가 지시, 내부회의, 중간 보고를 요구하거나 중단·종결할 수 있습니다. 처리를 마친 요청은 기록 창 '업무 기록'에 남습니다.</p></section>
   <section class="win pop mid" id="hr" hidden><h2>인사</h2><button class="x" data-close>닫기</button><div class="cmd" id="cmdh"></div>
     <p class="hint">업무평가, 정규직 전환, 승진, 포상, 연봉협상, 징계, 감봉, 해고는 장면이나 팀원 창에서 직원을 누르면 열리는 직원 창에서 합니다.</p></section>
   <section class="win pop mid" id="rep" hidden><h2>보고함 <small>과장이 올린 보고</small></h2><button class="x" data-close>닫기</button><div id="replist"></div></section>
@@ -291,8 +291,10 @@ const cut=(s,n)=>{const a=[...String(s||'')];return a.length>n?a.slice(0,n-1).jo
 const relColor=v=>v>=70?'#7bd389':v>=55?'#c6e07a':v>=45?'#e8e3c8':v>=30?'#f0a868':'#ef6b5b';
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 // 이름표 색은 직급을 따른다(부장 지정, 2026-12-05): 은색 인턴, 연두 신입사원, 하늘 사원, 보라 주임, 노랑 대리, 빨강 과장, 남색 차장.
-// 승진하면 이름표도 바뀐다. 여덟째 그림(p7, 날개, 은색 테두리에 짙은 녹색 바탕)은 부장이 직급을 정하지 않아 쓰지 않는다
-const RANK_PLATE={'인턴':[0],'신입사원':[1],'사원':[2],'주임':[3],'대리':[4],'과장':[5],'차장':[6]};
+// 승진하면 이름표도 바뀐다. 여덟째 그림(p7, 날개, 은색 테두리에 짙은 녹색 바탕)은 남은 직급인 부장에게 쓴다(부장 캐릭터 이름표, 2026-12-06)
+const RANK_PLATE={'인턴':[0],'신입사원':[1],'사원':[2],'주임':[3],'대리':[4],'과장':[5],'차장':[6],'부장':[7]};
+// 부장 캐릭터(부장실 큰 의자, office.js의 CHIEF). 직원이 아니라 people에 넣지 않는다. 이름표만 달고 누를 자리와 정보 창은 없다
+const CHIEF={id:Office.CHIEF_ID,name:'규냥',rank:'부장'};
 const plateOf=p=>{const l=RANK_PLATE[p.rank]||[0],same=people.filter(q=>q.rank===p.rank);return l[Math.max(0,same.indexOf(p))%l.length]};
 const CT=['업무 대화','기억 노트','인사 파일','친밀도'];let ctab='업무 대화';
 // 기억 노트 사본(저장 공간 notes/<아이디>: {name, rank, updated, text}). 장치만 쓰고 부장 화면에만 그린다(부장 지시, 2026-12-06)
@@ -312,12 +314,15 @@ const stageEl=document.getElementById('stage');let U=1;
 new ResizeObserver(()=>{U=stageEl.clientWidth/LW;document.getElementById('app').style.setProperty('--u',U);if(D)place()}).observe(stageEl);
 function shade(hex,k){const n=parseInt(hex.slice(1),16);const f=v=>Math.max(0,Math.min(255,Math.round(v*k)));return'#'+[f(n>>16),f(n>>8&255),f(n&255)].map(v=>v.toString(16).padStart(2,'0')).join('')}
 Chars.useSheets(SPRITE_IDS,{front:'sprites/front.png',back:'sprites/back.png',left:'sprites/left.png',right:'sprites/right.png'}).then(()=>{if(D){party();info()}});
-// 면접 지원자 그림 24명(부장이 준 그림, 2026-12-06). 비서실 의자에서는 앉은 앞모습(sprites/applicants-sit-front.png), 부장실 손님 의자에서는 등받이에 가리므로 선 뒷모습의 윗몸을 그린다
+// 면접 지원자 그림(부장이 준 그림 24명, 2026-12-06). 셋째 장의 첫째(17번, 부장), 둘째(18번, 시스템구축팀 과장 오세진), 일곱째(23번, 시스템구축팀 사원 임서준)는
+// 지원자로 쓰지 않아 지원자는 스물한 명이다(부장 지시, 2026-12-06). 그림 번호는 그대로 두고 쓸 수 있는 번호만 APP_OK에 둔다.
+// 비서실 의자에서는 앉은 앞모습(sprites/applicants-sit-front.png), 부장실 손님 의자에서는 등받이에 가리므로 선 뒷모습의 윗몸을 그린다
 const APP_LOOKS=24;Chars.useSheets(Array.from({length:APP_LOOKS},(_,i)=>'applicant-'+(i+1)),{front:'sprites/applicants-front.png',back:'sprites/applicants-back.png',left:'sprites/applicants-left.png',right:'sprites/applicants-right.png'});
 // 면접 지원자(저장 공간 status/applicants: {at, list:[{id, name, look, state}]}). 과장이 쓴다(비서실 직원을 뽑으면 비서실 직원이 쓴다).
-// state: '도착'(공용 로비에서 기다림), '부장실 대기'(비서실), '부장실 면담'(부장실 손님 의자), '퇴장'(승강기로 걸어가 사라짐). look: 지원자 그림 번호 1~24
+// state: '도착'(공용 로비에서 기다림), '부장실 대기'(비서실), '부장실 면담'(부장실 손님 의자), '퇴장'(승강기로 걸어가 사라짐). look: 지원자 그림 번호(APP_OK 가운데 하나)
+const APP_SKIP=[17,18,23],APP_OK=Array.from({length:APP_LOOKS},(_,i)=>i+1).filter(n=>!APP_SKIP.includes(n));
 function apps(){return(D.applicants||[]).filter(a=>a&&a.id!=null&&a.name).map(a=>{const id='app-'+a.id;let lk=+a.look;
-  if(!(lk>=1&&lk<=APP_LOOKS)){lk=0;for(const ch of String(a.id)+a.name)lk=(lk*31+ch.charCodeAt(0))%APP_LOOKS;lk++}
+  if(!APP_OK.includes(lk)){let h=0;for(const ch of String(a.id)+a.name)h=(h*31+ch.charCodeAt(0))%APP_OK.length;lk=APP_OK[h]}
   Chars.ALIAS[id]='applicant-'+lk;return{id,name:String(a.name),rank:'지원자',role:'지원자',state:String(a.state||'도착'),task:'',app:true}})}
 // 이름표 글자 위아래 가운데 맞춤: 글꼴의 실제 글자 높이(잉크)를 재서, 글자 한가운데가 이름표 띠 한가운데에 오도록 내리는 양(--ty, 글자 크기 대비)을 정한다
 function plateTy(){try{const g=document.createElement('canvas').getContext('2d');g.font='100px Galmuri11';
@@ -510,7 +515,9 @@ function mapTabs(){
 function buildOverlay(){
   // 지원자 이름표는 회색으로 '지원자 이름'을 단다. 지원자는 눌러도 정보 창을 열지 않는다
   ov.innerHTML=people.map(p=>p.app?`<div class="tag app" data-t="${esc(p.id)}"><span class="bub" hidden><i></i></span><span class="plate" data-pl="0"><span>${esc('지원자 '+p.name)}</span></span></div><button class="hit app" data-id="${esc(p.id)}" tabindex="-1" aria-label="${esc('면접 지원자 '+p.name)}"></button>`
-    :`<div class="tag" data-t="${esc(p.id)}"><span class="bub" hidden><i></i></span><span class="plate" data-pl="${plateOf(p)}"><span>${esc(p.name)}</span></span></div><button class="hit" data-id="${esc(p.id)}" aria-label="${esc(p.rank+' '+p.name)} 업무 대화 보기"></button>`).join('');
+    :`<div class="tag" data-t="${esc(p.id)}"><span class="bub" hidden><i></i></span><span class="plate" data-pl="${plateOf(p)}"><span>${esc(p.name)}</span></span></div><button class="hit" data-id="${esc(p.id)}" aria-label="${esc(p.rank+' '+p.name)} 업무 대화 보기"></button>`).join('')
+    // 부장 캐릭터 이름표: 직원과 같은 모양, 부장 직급 색, 이름만. 누르는 자리는 두지 않는다
+    +`<div class="tag chief" data-t="${esc(CHIEF.id)}" hidden><span class="plate" data-pl="${RANK_PLATE[CHIEF.rank][0]}"><span>${esc(CHIEF.name)}</span></span></div>`;
   ov.querySelectorAll('.hit:not(.app)').forEach(b=>b.onclick=()=>select(b.dataset.id));
   plateTx();place();
 }
@@ -546,6 +553,8 @@ function place(){
     const txt=w?GO_ICON(p,rs):hold?(p.role==='과장'?'부장님 질문에 답하는 중':'잠시 대기'):talking?talkText():say?say:prep?'발언 준비 중…':p.spot.map==='meet'?'':p.state!=='대기'?cut(p.task,7):rs?ACT_ICON(rs):'';
     b.hidden=!txt;if(b.firstChild.textContent!==txt)b.firstChild.textContent=txt;b.classList.toggle('talk',(talking||!!say)&&!hold);b.classList.toggle('wh',!!say&&!!SAY[p.name].whisper&&!hold);b.classList.toggle('prep',prep&&!hold);
     tag.style.translate='0 0';plateBg(tag.querySelector('.plate'));placed.push(tag)}
+  {const tag=ov.querySelector('.tag.chief'),g=tags.find(x=>x.id===CHIEF.id);if(tag){tag.hidden=!g;
+    if(g){tag.style.left=g.x/LW*100+'%';tag.style.top=g.y/LH*100+'%';tag.style.translate='0 0';plateBg(tag.querySelector('.plate'));placed.push(tag)}}}
   // 겹치는 이름표는 위(아래 붙는 이름표는 아래)로 비켜 놓는다
   const boxes=[];
   // 회의에서 말하는 직원의 이름표는 머리 위 제자리에 두고 다른 이름표보다 앞에 그린다(넓은 말풍선 때문에 이름표가 캐릭터에서 떨어지지 않게)
@@ -601,7 +610,7 @@ function quests(){
   const qn=document.getElementById('qn');qn.textContent=n('진행 중');qn.hidden=!n('진행 중');
   const list=cards.filter(x=>x.column===qtab);const ql=document.getElementById('qlist');
   ql.innerHTML=list.length?list.map(x=>{const m=D.members.find(q=>q.name===x.assignee);return`<div class="q"><b>${esc(x.title)}</b><span>${esc(m?m.rank+' '+m.name:x.assignee||'담당 미정')}${x.stage?' · '+esc(x.stage):''}${x.updated?' · '+esc(x.updated):''}</span></div>`}).join('')
-    :`<p class="empty">${D.project?`'${esc(qtab)}' 칸에 퀘스트가 없습니다.`:'업무가 시작되면 작업보드가 퀘스트로 표시됩니다.'}</p>`;
+    :`<p class="empty">${D.project?`'${esc(qtab)}' 칸에 퀘스트가 없습니다.`:'과장이 업무를 시작하면 작업보드에 퀘스트로 보여 줍니다.'}</p>`;
 }
 // 보관 회의록: data.json의 archive에 저장 공간 minutes/의 새 발언을 더한다. 진행 중인 회의는 지금 회의록(D.minutes)을 쓴다
 // 지난 회의록 원문은 회의마다 따로 둔 파일(a.file)에 있고, 그 회의를 고를 때 불러온다(쌓이는 자료 대책, 2026-12-06)
@@ -812,7 +821,7 @@ function askRequest(kind,t,w){
     ${order?`<div class="opt" role="radiogroup" aria-label="지시 종류"><label><input type="radio" name="mode" value="새 업무"${w?'':' checked'}>새 업무 지시</label>
       <label><input type="radio" name="mode" value="추가 요구"${w?' checked':''}${list.length?'':' disabled'}>진행 중인 업무에 추가 요구${list.length?'':' (진행 중인 업무가 없습니다)'}</label>
       <select id="wsel" aria-label="추가 요구할 업무"${w?'':' disabled'}>${opts}</select></div>`:''}
-    ${ask?`<div class="opt"><label for="wsel" style="font-size:12px;color:var(--dim)">어느 업무에 대한 질문인지</label><select id="wsel" aria-label="질문할 업무"><option value="">특정 업무 없음(전반)</option>${opts}</select></div>`:''}
+    ${ask?`<div class="opt"><label for="wsel" style="font-size:12px;color:var(--dim)">어느 업무를 묻는지</label><select id="wsel" aria-label="질문할 업무"><option value="">특정 업무 없음(전반)</option>${opts}</select></div>`:''}
     ${close?`<div class="opt" role="radiogroup" aria-label="종결 방식"><label><input type="radio" name="how" value="정리 후 종결" checked>지금까지 결과를 정리해 보고하고 종결</label><label><input type="radio" name="how" value="즉시 종결">정리 없이 즉시 종결</label></div>`:''}
     <label for="memo" style="font-size:12px;color:var(--dim)">${order?'지시 내용':ask?'질문 내용':close?'사유(선택)':'메모(선택)'}</label><textarea id="memo" maxlength="1500"></textarea>
     <div class="row"><button class="kb" id="cx">취소</button><button class="kb${close?' warn':''}" id="go"${close?'':' style="background:#8a6a1f"'}>${close?'중단·종결':'보내기'}</button></div>`;
@@ -980,7 +989,7 @@ memoUI();
 function render(){sync();hud();buildOverlay();party();quests();logs();info();cmdbar()}
 async function load(){
   try{const r=await fetch('data.json',{cache:'no-store'});if(!r.ok)throw new Error(r.status);D=await r.json();applyLive();render()}
-  catch(e){const d=document.createElement('p');d.className='err';d.textContent='상황판 자료(data.json)를 불러오지 못했습니다. 과장이 자료를 올리면 다시 표시됩니다.';document.getElementById('app').prepend(d)}
+  catch(e){const d=document.createElement('p');d.className='err';d.textContent='상황판 자료(data.json)를 불러오지 못했습니다. 과장이 자료를 올리면 다시 보여 줍니다.';document.getElementById('app').prepend(d)}
 }
 load();requestAnimationFrame(frame);initCaps();
 }

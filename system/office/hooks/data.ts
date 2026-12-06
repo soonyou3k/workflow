@@ -32,6 +32,7 @@ export type Status = {
   task: string
   updated: string
   history?: HistoryItem[]
+  takeovers?: { time: string; project: string; why?: string }[] // 에이전트가 바뀌어 이어받은 기록(장치가 씀, takeover.ts)
 }
 
 export type Card = {

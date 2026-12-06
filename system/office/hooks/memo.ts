@@ -40,8 +40,14 @@ export function checkNote(text: string): string | null {
   const first = lines.find(l => l.trim() !== '') ?? ''
   if (!first.startsWith('# 기억 노트')) return '첫 줄은 "# 기억 노트: <직급> <이름>"이어야 합니다.'
   if (!STAMP.test(text)) return '"마지막으로 고친 시각:" 줄이 있어야 합니다. 시각은 저장할 때 장치가 채웁니다.'
-  const missing = HEADINGS.filter(h => !lines.some(l => l === `## ${h}` || l.startsWith(`## ${h} `) || l.startsWith(`## ${h}(`)))
+  const isHead = (l: string, h: string) => l === `## ${h}` || l.startsWith(`## ${h} `) || l.startsWith(`## ${h}(`)
+  const missing = HEADINGS.filter(h => !lines.some(l => isHead(l, h)))
   if (missing.length) return `빠진 제목이 있습니다: ${missing.map(h => `"## ${h}"`).join(', ')}`
+  // 여섯 제목은 한 번씩만 둔다. 겹치면 같은 칸의 내용이 두 곳에 나뉘어 쌓인다
+  const twice = HEADINGS.map(h => ({ h, n: lines.filter(l => isHead(l, h)).length })).filter(x => x.n > 1)
+  if (twice.length) {
+    return `같은 제목이 두 번 이상 있습니다: ${twice.map(x => `"## ${x.h}" ${x.n}번`).join(', ')}. 제목마다 한 번만 두고, 겹친 칸의 항목은 한 칸으로 합치십시오.`
+  }
   const bad: string[] = []
   let inSection = false
   for (const l of lines) {

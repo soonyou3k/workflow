@@ -29,6 +29,11 @@
     R(sx - 1, sy - 1, w + 2, 14, '#3a3048'); R(sx, sy, w, 12, '#fdf6e6'); R(sx, sy, w, 1, '#ffffff');
     text(dir === 'left' ? `◀ ${label}` : dir === 'up' ? `▲ ${label}` : dir === 'down' ? `▼ ${label}` : `${label} ▶`, x, sy + 2, '#3a3048', 8);
   }
+  // 승강기 층 표시판 글자: 검은 판 가운데에 밝은 주황 글자(승강기 표시등 색)와 옅은 빛
+  function floorText(x, y) {
+    g.font = `9px Galmuri9, Galmuri11, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.save(); g.shadowColor = 'rgba(255,170,60,.85)'; g.shadowBlur = 3; g.fillStyle = '#ffc24a'; g.fillText(FLOOR, x, y + .5); g.restore();
+  }
   // 화장실 문 표지판(남자 파랑, 여자 빨강). x는 문 가운데, y는 판의 위끝(장면 단위)
   function wcSign(x, y, female) {
     const w = '#ffffff';
@@ -150,7 +155,7 @@
   ].map(s => spot({ ...s, map: 'lounge' }));
 
   // 부장실(큰 길 y800), 비서실(큰 길 y820), 공용 로비(큰 길 y800). 자리 번호 bs
-  // 부장실: 책상 앞 손님 의자 둘(뒷모습, 과장 보고와 일대일 인사 업무), 더 오면 의자 사이 뒤에 선다. 부장 자리(큰 의자)는 비워 둔다
+  // 부장실: 책상 앞 손님 의자 둘(뒷모습, 과장 보고와 일대일 인사 업무), 더 오면 의자 사이 뒤에 선다. 부장 자리(큰 의자)에는 부장 캐릭터가 앉는다(아래 CHIEF)
   // 비서실: 부장실 차례를 기다리는 1인 의자 둘(앞모습), 더 오면 탁자 앞과 깔개 왼쪽에 선다. 비서 자리는 비워 둔다
   // 공용 로비: 면접 지원자가 들어오는 곳. 0번은 승강기 앞(지원자가 나타나고 사라지는 곳, 그리지 않음), 나머지는 승강기 앞에서 기다리는 선 자리
   const BB = 800, SB = 820;
@@ -162,6 +167,12 @@
     lobby: [{ stand: 1, hide: 1, x: 585, y: 530, path: [[585, BB]] }, ...[480, 640, 800, 960, 1120, 1280].map(x => ({ stand: 1, x, y: 690, path: [[x, BB]] }))],
   };
   for (const [m, list] of Object.entries(EXTRA)) EXTRA[m] = list.map(s => spot({ ...s, map: m }));
+  // 부장 캐릭터(부장 지시, 2026-12-06): 지원자 그림 셋째 장의 첫째 사람(17번 그림)을 부장실 책상 뒤 큰 의자에 앞모습으로 앉힌다.
+  // 부장실 밖으로 나가지 않고 직원 움직임, 직원 목록, 정보 창에 넣지 않는다. 책상과 모니터는 앞쪽 조각(system/maps.py)이 아랫몸을 가린다.
+  // 얼굴(턱 y430)이 모니터 위끝(y441)보다 위에 오도록 발끝을 y500에 둔다
+  const CHIEF_ID = 'chief', CHIEF_LOOK = 'applicant-17';
+  Chars.ALIAS[CHIEF_ID] = CHIEF_LOOK;
+  const CHIEF = spot({ map: 'boss', x: 1185, sit: [1185, 500], top: 373, cut: 470, z: 500, stop: 500, o: 'front', path: [[1185, 500]] });
 
   // ── 포탈 ── to: 이어지는 맵, dir: 안내판 화살표(그 맵이 미니맵에서 어느 쪽인가)
   // 새 미니맵(부장 제공, 2026-12-06)의 문을 잇는다: 로비-사무실, 사무실-회의실, 로비-비서실, 사무실-탕비실, 비서실-부장실, 비서실-탕비실(부장 지시로 추가)
@@ -179,6 +190,12 @@
   for (const list of Object.values(PORTALS)) for (const q of list) { q.path = [...q.path, [q.x, q.y]].map(([x, y]) => ({ x: I(x), y: I(y) })); q.x = I(q.x); q.y = I(q.y) }
   // 벽 명판 글자 자리(가운데 x, 글자 위끝 y)
   const PLAQUE = { office: ['스토리기획팀', 697, 52], meet: ['회의실', 837, 47], lounge: ['탕비실', 890, 56], boss: ['부장실', 1572, 112], secretary: ['부장실', 878, 62] };  // 비서실 가운데 문 위 명판은 문 너머 방 이름(부장실)
+  // 층(부장 지시, 2026-12-06): 스토리기획팀은 1층, 시스템구축팀은 2층. 지금 그리는 층은 1층이다.
+  // 공용 로비 승강기 두 대 위 검은 표시판(가운데 x, y)에 '1층'을 밝은 글자로 얹는다(그림 파일은 고치지 않는다)
+  const FLOOR = '1층', FLOOR_SIGNS = { lobby: [[585.5, 117.5], [899.5, 117.5]] };
+  // 2층으로 가는 포탈(공용 로비 오른쪽 계단 꼭대기 층계참, 그림은 system/maps.py가 더한다). 2층 화면이 아직 없어
+  // PORTALS에 넣지 않는다: 걷는 길과 미니맵에 들지 않고, 반짝임과 안내판만 그린다
+  const UPSTAIRS = { lobby: [{ label: '2층 시스템구축팀', dir: 'up', x: I(1310), y: I(272) }] };
 
   // ── 바탕(바뀔 때만 다시 그려 둔다) ──
   const BG = new Map();
@@ -198,6 +215,7 @@
     const a = ART[map];
     if (a.ready) g.drawImage(a.bg, 0, 0, W, H); else R(0, 0, W, H, '#cf9f6e');
     if (PLAQUE[map]) { const [s, x, y] = PLAQUE[map]; text(s, I(x), I(y), '#3a2a10', 8) }
+    for (const [x, y] of FLOOR_SIGNS[map] || []) floorText(I(x), I(y));
     if (map === 'meet') screen(st);
   }
   // 회의실 화면: 위에 진행 단계, 아래에 회의록 줄(회의 중일 때)
@@ -244,6 +262,11 @@
       for (let k = 0; k < 10; k++) { const an = k / 10 * Math.PI * 2 + ph * .6; px(q.x + Math.cos(an) * 10, q.y - 18 + Math.sin(an) * 22, '#ffffff') }
       if (!sctx) portalSign(q.x, q.y - 66, MAPS[q.to].name, q.dir);
     });
+    for (const q of UPSTAIRS[map] || []) add(q.y, () => {
+      const ph = t % 8;
+      for (let k = 0; k < 10; k++) { const an = k / 10 * Math.PI * 2 + ph * .6; px(q.x + Math.cos(an) * 7, q.y - 12 + Math.sin(an) * 15, '#ffffff') }
+      if (!sctx) portalSign(q.x, q.y - 52, q.label, q.dir);
+    });
     const sit = (p, s) => {
       if (s.hide) return;
       if (s.stand) { add(s.z, () => { Chars.draw(g, p.id, s.x, s.y, s.face === 'back' ? { back: true } : look(p)); if (s.cup) cupAt(s.x + 8, s.y - 15) }); tags.push({ id: p.id, x: s.x, y: s.y - 52 }); return }
@@ -262,6 +285,7 @@
       if (map === 'lounge' && REST[p.rest]) sit(p, REST[p.rest]);
       if (EXTRA[map] && p.bs !== undefined && EXTRA[map][p.bs]) sit(p, EXTRA[map][p.bs]);
     }
+    if (map === 'boss') sit({ id: CHIEF_ID }, CHIEF);  // 부장 자리. 이름표 자리는 아이디 'chief'로 돌려준다
     // 걷는 사람
     for (const p of here) if (p.x !== undefined && p.seat === undefined && p.meet === undefined && p.rest === undefined && p.bs === undefined && !p.present) {
       add(p.y, () => { shadow(p.x, p.y, 9, 3, .25); Chars.draw(g, p.id, p.x, p.y, { step: p.step, back: p.back, dir: p.dir, bob: p.bob, ...look(p) }) });
@@ -272,6 +296,7 @@
       sctx.save(); sctx.setTransform(1, 0, 0, 1, 0, 0); sctx.clearRect(0, 0, sctx.canvas.width, sctx.canvas.height); sctx.restore();
       g = sctx; g.imageSmoothingEnabled = false;
       for (const q of PORTALS[map]) portalSign(q.x, q.y - 66, MAPS[q.to].name, q.dir);
+      for (const q of UPSTAIRS[map] || []) portalSign(q.x, q.y - 52, q.label, q.dir);
       g = ctx;
     }
     for (const tg of tags) { tg.hy ??= tg.y; tg.map = map }
@@ -285,5 +310,5 @@
     return 'office';
   }
 
-  window.Office = { W, H, MAPS, PORTALS, SEATS, MEET, PRESENT, REST, EXTRA, render, placeMap, clearCache: () => BG.clear() };
+  window.Office = { W, H, MAPS, PORTALS, SEATS, MEET, PRESENT, REST, EXTRA, CHIEF, CHIEF_ID, render, placeMap, clearCache: () => BG.clear() };
 })();

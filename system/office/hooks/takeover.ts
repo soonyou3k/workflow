@@ -38,9 +38,43 @@ export function latestSpawn(recs: readonly SpawnRec[], type: string, project: st
 export function blockText(rank: string, name: string, project: string, agentId: string): string {
   return (
     `[같은 업무 에이전트] 이 세션에 ${rank} ${name}의 '${project}' 업무 에이전트가 이미 있습니다(가장 최근 에이전트 아이디: ${agentId}). ` +
-    `직원은 업무가 끝날 때까지 같은 에이전트로 일하므로 새로 띄우지 않습니다. ` +
+    `직원은 업무가 끝날 때까지 같은 에이전트로 일하므로, 장치가 이 직원을 새 에이전트로 부르지 못하게 막았습니다. ` +
     `SendMessage의 to에 ${agentId}를 넣어 그 에이전트를 이어 부르십시오. 도중에 멈춘 에이전트도 이어 부를 수 있고, 앞서 한 일을 기억하고 있습니다.`
   )
+}
+
+// 같은 직원·같은 업무를 지금 띄우는 중일 때 막는 안내문(한 메시지에서 Agent 호출을 둘 낸 경우 등)
+export function busyText(rank: string, name: string, project: string): string {
+  return (
+    `[같은 업무 에이전트] 같은 직원을 이미 부르는 중입니다. 앞선 Agent 호출이 ${rank} ${name}에게 '${project}' 업무를 맡기려고 에이전트를 부르고 있어서, 이 호출은 장치가 막았습니다. ` +
+    `한 직원에게 한 업무를 맡기는 에이전트는 하나뿐이므로, 앞선 호출이 끝나기 전에는 같은 직원을 같은 업무로 다시 부를 수 없습니다. ` +
+    `앞선 호출이 끝나면 그 결과에 나온 에이전트 아이디를 SendMessage의 to에 넣어 그 에이전트를 이어 부르십시오. 앞선 호출이 실패했으면 다시 부를 수 있습니다.`
+  )
+}
+
+// '띄우는 중' 표시. 검사를 통과하는 순간 먼저 적고(hold), 띄우기가 끝나거나 실패·막힘·오류가 나면 반드시 지운다(release).
+// 지우지 못한 표시가 남아도 그 직원을 영영 못 띄우는 일이 없도록, 오래된 표시(STALE_MS)는 없는 것으로 본다.
+// 표시는 장치 안에만 두고 세션 상태에 남기지 않는다(장치를 다시 읽으면 비어 있다)
+export const INFLIGHT_STALE_MS = 30 * 60 * 1000
+export const inflightKey = (type: string, project: string) => `${type}\u0000${project}`
+
+export class Inflight {
+  private held = new Map<string, number>()
+  constructor(private readonly staleMs = INFLIGHT_STALE_MS) {}
+  // 비어 있으면 표시하고 true. 이미 띄우는 중이면 false. 검사와 표시 사이에 기다림이 없어 동시에 둘이 통과하지 못한다
+  hold(key: string, now: number): boolean {
+    const at = this.held.get(key)
+    if (at !== undefined && now - at < this.staleMs) return false
+    this.held.set(key, now)
+    return true
+  }
+  release(key: string): void {
+    this.held.delete(key)
+  }
+  has(key: string, now: number): boolean {
+    const at = this.held.get(key)
+    return at !== undefined && now - at < this.staleMs
+  }
 }
 
 // 회의록 발언 파일이 그 직원의 것인가(<번호>-<직급>-<이름>.md)
@@ -64,7 +98,7 @@ export function takeoverText(root: string, rank: string, name: string, project: 
     : ['   - 없음']
   return [
     TAKEOVER_HEAD,
-    `이 업무('${project}')는 앞서 다른 에이전트가 ${rank} ${name}${ro(name)} 일하던 것입니다. 세션이 바뀌어 그 에이전트를 다시 부를 수 없어서, 지금부터 내가 그 일을 이어받습니다. 앞 에이전트의 대화 기억은 넘어오지 않으므로, 지시받은 일을 시작하기 전에 아래 자료를 차례로 읽습니다.`,
+    `앞서 다른 에이전트가 ${rank} ${name}${ro(name)} 이 업무('${project}')를 하고 있었습니다. 세션이 바뀌어 장치가 그 에이전트를 다시 부를 수 없으므로, 지금부터 내가 그 일을 이어받습니다. 나는 앞 에이전트의 대화 기억을 갖고 있지 않으므로, 지시받은 일을 시작하기 전에 아래 자료를 차례로 읽습니다.`,
     `1. 내 기억 노트: ${at(`company/staff/기억/${name}/노트.md`)}`,
     `2. 내 개인 업무 기록: ${at(`company/staff/${name}-log.md`)}`,
     `3. 이 업무의 내 작업 폴더: ${at(`projects/${project}/work/${name}`)}/ (${workFiles ? `파일 ${workFiles}개` : '아직 파일 없음'}. 찾기 도구에 이 폴더를 경로로 지정해 목록을 봅니다)`,

@@ -15,7 +15,7 @@ import { applyEdits, checkNote, HEADINGS, kstLong, kstNow, mergeLog, NOTE_DIR, n
 import { SYS_NOTE_DIR, sysStaffOf } from './systeam'
 import { ROLE } from './role'
 import { lookOf, officePixelSvg, relColor, STATE_COLOR } from './pixel'
-import { addTakeover, blockText, isMyMinute, latestSpawn, projectOf, takeoverText, TAKEOVER_WHY, type SpawnRec } from './takeover'
+import { addTakeover, blockText, busyText, Inflight, inflightKey, isMyMinute, latestSpawn, projectOf, takeoverText, TAKEOVER_WHY, type SpawnRec } from './takeover'
 
 const COLUMN_COLOR: Record<string, string> = { '할 일': '#8a8f98', '진행 중': '#3d7fd6', 검토: '#e08a2a', 완료: '#2a9d8f' }
 
@@ -359,7 +359,7 @@ async function copyNote($: EngineInterface, r: string, n: NoteWho, text: string,
     deviceCalls.add(callKey('mcp__claude-artifacts__db_write', writeIn))
     await $.tool.call({ tool: 'mcp__claude-artifacts__db_write', ...writeIn } as never)
   } catch {
-    $.ui.log(`기억 노트 사본을 상황판에 올리지 못했습니다(${n.name}). 노트 파일은 저장되었습니다.`)
+    $.ui.log(`기억 노트 사본을 상황판에 올리지 못했습니다(${n.name}). 노트 파일은 저장했습니다.`)
   }
 }
 
@@ -638,7 +638,7 @@ async function feelRun($: EngineInterface, agentId: string | undefined, input: R
   if (!other) return `'${String(input.about ?? '')}'라는 사람이 없습니다. 이름으로 적으십시오.`
   if (!FEELS.includes(feel)) return `느낌(feel)은 ${FEELS.join(', ')} 가운데 하나입니다.`
   if (!why) return '이유(why)를 한 줄 적으십시오.'
-  if (!talked.get(me.name)?.has(other.name)) return `${plabel(other)}와(과) 대화한 뒤에만 느낌을 남길 수 있습니다(대화 한 번에 한 번).`
+  if (!talked.get(me.name)?.has(other.name)) return `${plabel(other)}와(과) 대화한 뒤에만 느낌을 남길 수 있습니다(대화를 한 번 할 때마다 한 번만).`
   talked.get(me.name)!.delete(other.name)
   const delta = feelDelta(feel)
   const relPath = `${r}/company/relations.json`
@@ -737,18 +737,29 @@ async function staffOfType($: EngineInterface, r: string, type: string): Promise
 const nowProject = async ($: EngineInterface, r: string) =>
   projectOf(await readJson<{ project?: unknown; meeting_project?: unknown }>($, `${r}/company/current.json`, {}))
 
-// 같은 직원·같은 업무 에이전트가 이 세션에 이미 있으면 막는 안내문, 없으면 null.
+// 지금 띄우는 중인 직원·업무(한 메시지에서 Agent 호출을 둘 낸 경우를 막는다). 장치 안에만 둔다
+const inflight = new Inflight()
+
+// Agent 호출 검사. 같은 직원·같은 업무 에이전트가 이 세션에 이미 있거나 지금 띄우는 중이면 막는 안내문(deny).
+// 통과하면 그 자리에서 '띄우는 중'으로 표시하고 그 열쇠(key)를 돌려준다. 부른 쪽은 호출이 끝나면 반드시 지운다.
+// 직원이 아니거나 업무가 없으면 key 는 null(표시하지 않음).
 // 이 세션이 더는 모르는 에이전트(목록에 없음)는 이어 부를 수 없으므로 세지 않는다
-async function sameWork($: EngineInterface, r: string, type: string): Promise<string | null> {
-  const recs = await read($, spawns)
-  if (!recs.length) return null
+async function spawnGate($: EngineInterface, r: string, type: string): Promise<{ deny: string } | { key: string | null }> {
   const m = await staffOfType($, r, type)
-  if (!m) return null
+  if (!m) return { key: null }
   const project = await nowProject($, r)
-  if (!project) return null
-  const alive = new Set((await $.agent.list()).map(a => a.id))
-  const last = latestSpawn(recs, type, project, alive)
-  return last ? blockText(m.rank, m.name, project, last.agentId) : null
+  if (!project) return { key: null }
+  const recs = await read($, spawns)
+  if (recs.some(x => x.type === type && x.project === project)) {
+    const alive = new Set((await $.agent.list()).map(a => a.id))
+    const last = latestSpawn(recs, type, project, alive)
+    if (last) return { deny: blockText(m.rank, m.name, project, last.agentId) }
+  }
+  const now = await $.clock.now()
+  // 검사와 표시 사이에 기다림이 없어야 두 호출이 함께 지나가지 못한다
+  const key = inflightKey(type, project)
+  if (!inflight.hold(key, now)) return { deny: busyText(m.rank, m.name, project) }
+  return { key }
 }
 
 // 이 업무에 그 직원이 일한 흔적: 작업 폴더의 파일 수, 회의록 가운데 자기 발언 파일(저장소 기준 경로)
@@ -817,7 +828,7 @@ export const register: Register = on => {
           inputSchema: {
             type: 'object',
             properties: {
-              say: { type: 'string', description: '할 말(원문 그대로 전해지고 기록됩니다)' },
+              say: { type: 'string', description: '할 말(장치가 원문 그대로 전하고 기록합니다)' },
               to: { type: 'array', items: { type: 'string' }, description: '귓속말할 사람 이름(비우면 방 전체에 말함)' },
               urgent: { type: 'boolean', description: '업무 관련이거나 급한 말이면 true' },
             },
@@ -827,7 +838,7 @@ export const register: Register = on => {
         })
         await $.tool.register({
           name: 'feel',
-          description: '함께 대화한 상대에 대한 느낌을 남깁니다(대화 한 번에 상대마다 한 번). 좋았다 +1, 보통 0, 불편했다 −1로 친밀도에 반영되고, 이유는 대화 기록에 남습니다.',
+          description: '함께 대화한 상대를 어떻게 느꼈는지 남깁니다(대화를 한 번 할 때마다 상대마다 한 번만). 좋았다 +1, 보통 0, 불편했다 −1로 친밀도에 반영되고, 이유는 대화 기록에 남습니다.',
           inputSchema: {
             type: 'object',
             properties: {
@@ -973,7 +984,7 @@ export const register: Register = on => {
         }
       }
     } catch {
-      $.ui.log('이어받기 안내를 붙이지 못했습니다. 에이전트는 그대로 띄웁니다.')
+      $.ui.log('장치가 이어받기 안내를 붙이지 못했습니다. 에이전트는 안내 없이 그대로 부릅니다.')
     }
     const ran = await next(ev)
     if (ran.agentId) {
@@ -981,13 +992,14 @@ export const register: Register = on => {
       if (member && project) {
         const rec: SpawnRec = { agentId: ran.agentId, type: e.subagentType, name: member.name, project, at: new Date(await $.clock.now()).toISOString() }
         await update($, spawns, list => [...list, rec])
+        inflight.release(inflightKey(e.subagentType, project)) // 띄우기가 끝났으니 '띄우는 중'을 spawns 기록으로 바꾼다
       }
     } else if (undo) {
       // 띄우지 못했으면 이어받음 기록을 되돌린다
       try {
         await $.fs.write(undo.path, undo.prev)
       } catch {
-        $.ui.log('띄우지 못한 에이전트의 이어받음 기록을 되돌리지 못했습니다.')
+        $.ui.log('장치가 에이전트를 부르지 못해 이어받음 기록을 되돌리려 했으나, 되돌리지 못했습니다.')
       }
     }
     return ran
@@ -995,86 +1007,93 @@ export const register: Register = on => {
 
   // ── 접근 차단 ──
   on('tool.call', async ($, e, next) => {
-    const input = e as unknown as Record<string, unknown>
-    // 장치가 직접 부른 노트 사본 호출은 검사하지 않는다(그 한 건만)
-    const dk = callKey(e.tool, input)
-    if (e.agentId === undefined && deviceCalls.delete(dk)) return next(e)
-    const r = await getRoot($)
-    // 장치가 대화를 전하려고 직원 에이전트를 부르거나 새로 띄우는 호출. 검사하지 않고 기록만 남긴다
-    if (e.agentId === undefined && next.origin.plugin === 'office' && (e.tool === 'SendMessage' || e.tool === 'Agent')) {
-      const ran = await next(e)
-      act($, r, { kind: 'other', type: DEVICE }, e.tool, input, ('deny' in ran && ran.deny) || (ran as { isError?: boolean }).isError ? '실패' : '통과')
-      return ran
-    }
-    if (e.agentId === undefined) {
-      mainBusy = true
-      // 과장이 대화 중인 직원에게 일을 맡기면 그 차례의 보고는 과장에게 간다
-      if (e.tool === 'SendMessage' && chatRuns.size) {
-        const to = String(input.to ?? '')
-        for (const a of await $.agent.list()) if (chatRuns.has(a.id) && (a.id === to || a.name === to)) chatRuns.delete(a.id)
+    // '띄우는 중' 표시(spawnGate). 막히든 실패하든 오류가 나든 이 호출이 끝나면 반드시 지운다(finally)
+    const spawning: { key: string | null } = { key: null }
+    try {
+      const input = e as unknown as Record<string, unknown>
+      // 장치가 직접 부른 노트 사본 호출은 검사하지 않는다(그 한 건만)
+      const dk = callKey(e.tool, input)
+      if (e.agentId === undefined && deviceCalls.delete(dk)) return next(e)
+      const r = await getRoot($)
+      // 장치가 대화를 전하려고 직원 에이전트를 부르거나 새로 띄우는 호출. 검사하지 않고 기록만 남긴다
+      if (e.agentId === undefined && next.origin.plugin === 'office' && (e.tool === 'SendMessage' || e.tool === 'Agent')) {
+        const ran = await next(e)
+        act($, r, { kind: 'other', type: DEVICE }, e.tool, input, ('deny' in ran && ran.deny) || (ran as { isError?: boolean }).isError ? '실패' : '통과')
+        return ran
       }
-    }
-    const who = await whoOf($, e.agentId)
-    const cur = await readJson<{ stage?: string }>($, `${r}/company/current.json`, {})
-    const dash = await readJson<{ slug?: string }>($, `${r}/company/dashboard.json`, {})
-    const cwd = await $.session.cwd()
-    const verdict = await judge(who, e.tool, input, {
-      role: ROLE,
-      root: r,
-      cwd,
-      stage: cur.stage ?? '대기',
-      slug: dash.slug,
-      exists: p => $.fs.exists(p),
-    })
-    let permitted = false
-    // 역할 분리 차단만 부장 허가 창을 띄운다. 그 밖의 차단은 무조건 막는다
-    if (!verdict.allow && !verdict.askable) {
-      act($, r, who, e.tool, input, `막힘: ${verdict.reason}`)
-      return { deny: `[접근 차단] ${verdict.reason}` }
-    }
-    // 같은 직원·같은 업무 에이전트가 이 세션에 이미 있으면 새로 띄우지 않는다(이어받기, takeover.ts). 허가 창보다 먼저 본다
-    if (SPAWN_TOOLS.has(e.tool)) {
-      const dup = await sameWork($, r, String(input.subagent_type ?? ''))
-      if (dup) {
-        act($, r, who, e.tool, input, `막힘: 같은 업무 에이전트가 이미 있음`)
-        return { deny: dup }
-      }
-    }
-    if (!verdict.allow) {
-      if (!(await permit($, r, who, e.tool, input, verdict.reason))) {
-        act($, r, who, e.tool, input, `막힘(부장 허가 없음): ${verdict.reason}`)
-        return { deny: `[접근 차단] ${verdict.reason} 부장님이 허가하지 않았습니다.` }
-      }
-      permitted = true
-    }
-    const n = await noteWho($, r, who, e.agentId)
-    if (n) {
-      const why = await noteGate($, r, n, e.tool, input, cwd)
-      if (why) {
-        act($, r, who, e.tool, input, `막힘: ${why.split('\n')[0]}`)
-        return { deny: `[기억 노트] ${why}` }
-      }
-    }
-    const ran = await next(e)
-    const failed = ('deny' in ran && ran.deny) || (ran as { isError?: boolean }).isError
-    act($, r, who, e.tool, input, failed ? '실패' : permitted ? '부장 허가 후 통과' : '통과')
-    if (WRITES.has(e.tool)) await bump($)
-    if (n && !('deny' in ran && ran.deny) && !(ran as { isError?: boolean }).isError) {
-      const p = relOf(r, cwd, input)
-      const mind = mindOf(n.key)
-      if (p === notePathOf(n)) {
-        if (e.tool === 'Read') mind.read = true
-        else if (FILE_TOOLS.has(e.tool)) {
-          mind.read = true
-          mind.noteAt = ++seq
-          const extra = await afterNote($, r, n)
-          if (extra.length) return { ...ran, context: [...(ran.context ?? []), ...extra] } as typeof ran
+      if (e.agentId === undefined) {
+        mainBusy = true
+        // 과장이 대화 중인 직원에게 일을 맡기면 그 차례의 보고는 과장에게 간다
+        if (e.tool === 'SendMessage' && chatRuns.size) {
+          const to = String(input.to ?? '')
+          for (const a of await $.agent.list()) if (chatRuns.has(a.id) && (a.id === to || a.name === to)) chatRuns.delete(a.id)
         }
-      } else if (FILE_TOOLS.has(e.tool) && isWork(n, p)) {
-        mind.workAt = ++seq
       }
+      const who = await whoOf($, e.agentId)
+      const cur = await readJson<{ stage?: string }>($, `${r}/company/current.json`, {})
+      const dash = await readJson<{ slug?: string }>($, `${r}/company/dashboard.json`, {})
+      const cwd = await $.session.cwd()
+      const verdict = await judge(who, e.tool, input, {
+        role: ROLE,
+        root: r,
+        cwd,
+        stage: cur.stage ?? '대기',
+        slug: dash.slug,
+        exists: p => $.fs.exists(p),
+      })
+      let permitted = false
+      // 역할 분리 차단만 부장 허가 창을 띄운다. 그 밖의 차단은 무조건 막는다
+      if (!verdict.allow && !verdict.askable) {
+        act($, r, who, e.tool, input, `막힘: ${verdict.reason}`)
+        return { deny: `[접근 차단] ${verdict.reason}` }
+      }
+      // 같은 직원·같은 업무 에이전트가 이 세션에 이미 있거나 지금 띄우는 중이면 새로 띄우지 않는다(이어받기, takeover.ts). 허가 창보다 먼저 본다
+      if (SPAWN_TOOLS.has(e.tool)) {
+        const g = await spawnGate($, r, String(input.subagent_type ?? ''))
+        if ('deny' in g) {
+          act($, r, who, e.tool, input, `막힘: 같은 직원의 같은 업무 에이전트가 이미 있거나, 그 에이전트를 부르는 중`)
+          return { deny: g.deny }
+        }
+        spawning.key = g.key
+      }
+      if (!verdict.allow) {
+        if (!(await permit($, r, who, e.tool, input, verdict.reason))) {
+          act($, r, who, e.tool, input, `막힘(부장 허가 없음): ${verdict.reason}`)
+          return { deny: `[접근 차단] ${verdict.reason} 부장님이 허가하지 않았습니다.` }
+        }
+        permitted = true
+      }
+      const n = await noteWho($, r, who, e.agentId)
+      if (n) {
+        const why = await noteGate($, r, n, e.tool, input, cwd)
+        if (why) {
+          act($, r, who, e.tool, input, `막힘: ${why.split('\n')[0]}`)
+          return { deny: `[기억 노트] ${why}` }
+        }
+      }
+      const ran = await next(e)
+      const failed = ('deny' in ran && ran.deny) || (ran as { isError?: boolean }).isError
+      act($, r, who, e.tool, input, failed ? '실패' : permitted ? '부장 허가 후 통과' : '통과')
+      if (WRITES.has(e.tool)) await bump($)
+      if (n && !('deny' in ran && ran.deny) && !(ran as { isError?: boolean }).isError) {
+        const p = relOf(r, cwd, input)
+        const mind = mindOf(n.key)
+        if (p === notePathOf(n)) {
+          if (e.tool === 'Read') mind.read = true
+          else if (FILE_TOOLS.has(e.tool)) {
+            mind.read = true
+            mind.noteAt = ++seq
+            const extra = await afterNote($, r, n)
+            if (extra.length) return { ...ran, context: [...(ran.context ?? []), ...extra] } as typeof ran
+          }
+        } else if (FILE_TOOLS.has(e.tool) && isWork(n, p)) {
+          mind.workAt = ++seq
+        }
+      }
+      return ran
+    } finally {
+      if (spawning.key !== null) inflight.release(spawning.key)
     }
-    return ran
   }).catch(($, e, next) => {
     if (next.called) return next(e)
     // 직원 쪽은 판단이 실패하면 막는다. 메인 세션(과장 세션, 시스템 세션) 쪽은 장치 고장으로 손발이 묶이지 않게 통과시킨다.
@@ -1304,7 +1323,11 @@ async function staffView($: EngineInterface, o: Office, m: Member, E: any, back:
     .slice(-10)
   const s = o.stats[m.name]
   const st = o.status[m.name]
-  const done = timeline(o, m.name)
+  // 한 일 사이에 이어받은 기록을 시각 순(최근 먼저)으로 끼운다. 상황판 정보 창과 같은 모양
+  const done = [
+    ...timeline(o, m.name).map(d => ({ time: d.time, line: `· ${d.time} ${d.text}` })),
+    ...(st?.takeovers ?? []).map(t => ({ time: t.time, line: `· 이어받음 · 업무 ${t.project} · ${t.time}` })),
+  ].sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : 0))
   const rel = o.members
     .filter(x => x.name !== m.name)
     .map(x => ({ x, v: o.pairs[`${m.name}|${x.name}`] ?? o.pairs[`${x.name}|${m.name}`] }))
@@ -1323,7 +1346,7 @@ async function staffView($: EngineInterface, o: Office, m: Member, E: any, back:
       <Text bold>한 일</Text>
       {done.length === 0 && <Text dimColor>기록 없음</Text>}
       {done.map(d => (
-        <Text>{`· ${d.time} ${d.text}`}</Text>
+        <Text>{d.line}</Text>
       ))}
       <Markdown text={file} />
       {lines.length > 0 && (

@@ -2,10 +2,13 @@
 // 가짜 시계를 돌려, 세션이 시작되고 간격(1시간)이 지나면 탕비실에서 쉬는 직원 한 명을 부르는지 본다.
 import { expect, mock, test } from 'claude-code/testing'
 
+import { BREAK_FILE } from '../hooks/talk'
+
 const ROOT = '/home/user/workflow'
 const START = Date.UTC(2026, 11, 6, 3, 0, 0)
 
-function world(on: any, files: Record<string, string>, spawned: { prompt: string; subagentType?: string }[], opts: { team?: object } = {}) {
+// logs: 장치가 남긴 알림(ui.log). 쉬는 시간 대화를 부르다 실패하면 여기에 남는다
+function world(on: any, files: Record<string, string>, spawned: { prompt: string; subagentType?: string }[], opts: { team?: object; logs?: string[] } = {}) {
   on('session.cwd', () => ({ value: ROOT }))
   on('session.start', () => ({ cwd: ROOT }))
   on('command.register', () => ({ value: undefined }))
@@ -24,7 +27,10 @@ function world(on: any, files: Record<string, string>, spawned: { prompt: string
   on('agent.list', () => ({ value: [] }))
   on('agent.spawn', (_: unknown, e: { prompt: string; subagentType?: string; subagent_type?: string }) => {
     spawned.push({ prompt: e.prompt, subagentType: e.subagentType ?? e.subagent_type })
-    return { agentId: `a${spawned.length}`, model: 'm' }
+    // 장치가 부른 에이전트는 시험 도구 안에서 Agent 도구 호출로 내려오고, 아이디는 도구 결과(result.agentId)에서 돌려받는다.
+    // 위쪽 agentId 만 주면 장치가 아이디를 받지 못해 '쉬는 시간 대화를 시작하지 못했습니다'를 남긴다
+    const agentId = `a${spawned.length}`
+    return { agentId, model: 'm', result: { agentId } }
   })
   // 저장 공간 읽기: 부장 [질문]으로 멈춘 상태(status/team.hold)만 흉내 내고, 나머지 문서는 없는 것으로 답한다
   on('tool.call', (_: unknown, e: { tool: string; path?: string }) => {
@@ -34,7 +40,10 @@ function world(on: any, files: Record<string, string>, spawned: { prompt: string
         : '{"exists":false}'
     return { result: {}, text }
   })
-  on('ui.log', () => ({ value: undefined }))
+  on('ui.log', (_: unknown, e: { text?: string }) => {
+    opts.logs?.push(String(e.text ?? ''))
+    return { value: undefined }
+  })
 }
 
 const base = (): Record<string, string> => ({
@@ -56,7 +65,8 @@ test('세션이 시작되고 1시간이 지나면 탕비실에서 쉬는 직원 
   const clock = mock.clock(on, { now: START })
   const files = base()
   const spawned: { prompt: string; subagentType?: string }[] = []
-  world(on, files, spawned)
+  const logs: string[] = []
+  world(on, files, spawned, { logs })
   await $.session.start({ cwd: ROOT, surface: null, isInteractive: false })
   await clock.advance(5 * 60 * 1000) // 첫 확인: 이때부터 간격을 센다
   expect(spawned.length).toBe(0)
@@ -71,6 +81,9 @@ test('세션이 시작되고 1시간이 지나면 탕비실에서 쉬는 직원 
   await clock.advance(35 * 60 * 1000)
   expect(spawned.length).toBe(2)
   expect(spawned[1]!.subagentType).not.toBe(spawned[0]!.subagentType) // 가장 오래 불리지 않은 사람
+  // 부르기에 성공했으므로 실패 기록이 남지 않고, 오늘 부른 횟수가 2로 남는다
+  expect(logs.filter(l => l.includes('쉬는 시간 대화를 시작하지 못했습니다'))).toEqual([])
+  expect(JSON.parse(files[BREAK_FILE]!).count).toBe(2)
 })
 
 test('회의가 열려 있으면 부르지 않는다', { timeoutMs: 20000 }, async ($, on) => {

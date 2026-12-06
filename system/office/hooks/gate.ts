@@ -401,7 +401,7 @@ function judgeRole(tool: string, input: Record<string, unknown>, ctx: Ctx): Verd
 
   if (role === 'system') {
     if (SPAWN.has(tool) && String(input.subagent_type ?? '').startsWith('office:')) {
-      return ask('시스템 세션은 직원 에이전트를 띄울 수 없습니다(과장 업무).')
+      return ask('시스템 세션은 직원 에이전트를 부를 수 없습니다(과장 업무).')
     }
     if (FILE_WRITES.has(tool)) {
       const raw = targetOf(tool, input)
@@ -527,9 +527,9 @@ async function judgeStaff(
 function judgeStaffMailbox(who: { id: string }, input: Record<string, unknown>, ctx: Ctx): Verdict {
   if (ctx.slug && input.slug !== ctx.slug) return no('HTML 상황판의 저장 공간에만 쓸 수 있습니다.')
   const ops = input.ops
-  if (!Array.isArray(ops) || ops.length !== 1) return no('우체통 글은 한 번에 하나만 씁니다.')
+  if (!Array.isArray(ops) || ops.length !== 1) return no('우체통에는 호출 한 번에 글 하나만 씁니다.')
   const op = ops[0] as { op?: unknown; path?: unknown; ifVersion?: unknown }
-  if (op.op !== 'set' || op.ifVersion !== undefined) return no('우체통에는 새 글을 쓰는 것만 할 수 있습니다(고치기, 지우기 불가).')
+  if (op.op !== 'set' || op.ifVersion !== undefined) return no('우체통에는 새 글만 쓸 수 있습니다. 이미 쓴 글은 고치거나 지울 수 없습니다.')
   const path = typeof op.path === 'string' ? op.path : ''
   if (!/^mailbox\/\d{8}-\d{4}-[a-z0-9-]+$/.test(path) || !path.endsWith(`-${who.id}`)) {
     return no(`우체통 글의 경로는 mailbox/<YYYYMMDD-HHMM>-${who.id} 여야 합니다.`)

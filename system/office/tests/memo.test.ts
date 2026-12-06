@@ -19,6 +19,20 @@ test('형식: 제목, 시각, 길이를 본다', () => {
   expect(checkNote(good(`- ${'가'.repeat(7000)} (2026-12-06 10:00)`))).toContain('6000자')
 })
 
+test('형식: 여섯 제목은 한 번씩만 둔다', () => {
+  // 노트 끝에 빈 제목 넷이 한 번 더 붙은 경우(2026-12-06 사원 임서준 노트에서 실제로 생김)
+  const dup = `${good()}\n## 안건별 내 입장과 이유\n\n## 동료와 있었던 일\n\n## 다음 할 일\n\n## 바뀐 것 (이전 → 지금, 이유)\n`
+  const why = checkNote(dup)
+  expect(why).toContain('같은 제목이 두 번 이상 있습니다')
+  expect(why).toContain('"## 안건별 내 입장과 이유" 2번')
+  expect(why).toContain('"## 바뀐 것" 2번')
+  expect(why).not.toContain('"## 핵심"')
+  expect(checkNote(good().replace('## 핵심', '## 핵심\n- 가 (2026-12-06 10:00)\n\n## 핵심'))).toContain('"## 핵심" 2번')
+  // 제목이 아닌 본문 줄에 같은 낱말이 있는 것은 괜찮다
+  expect(checkNote(good('- 다음 할 일은 정리다 (2026-12-06 10:00)'))).toBe(null)
+  expect(checkNote(good('- ### 핵심 메모 (2026-12-06 10:00)'))).toBe(null)
+})
+
 test('시각 줄 채우기와 고치기 적용', () => {
   expect(stampNote(good(), '2026-12-07 09:30')).toContain('마지막으로 고친 시각: 2026-12-07 09:30')
   expect(applyEdits('가나다', [{ old_string: '나', new_string: '라' }])).toBe('가라다')

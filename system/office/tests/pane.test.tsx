@@ -23,6 +23,7 @@ const FILES: Record<string, string> = {
     task: '참고작 분석',
     updated: '',
     history: [{ time: '2026-12-05 14:02', text: '메이플스토리 구조 분석 1절 저장' }],
+    takeovers: [{ time: '2026-12-05 15:10', project: '신작', why: '세션이 바뀜' }],
   }),
   'projects/신작/board.json': JSON.stringify({
     cards: [{ id: 'C01', title: '서지민 예시안', assignee: '서지민', column: '진행 중', stage: '각자 기획' }],
@@ -89,6 +90,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.press({ key: 'seat-seo-jimin' })
     expect(await ui.find({ type: 'Text', text: /열정 72/ })).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'open-staff' })).toBeTruthy()
+
+    // 인사 파일 전체 화면: 한 일 사이에 이어받은 기록이 상황판처럼 보인다
+    await ui.press({ key: 'open-staff' })
+    expect(await ui.find({ type: 'Text', text: /이어받음 · 업무 신작 · 2026-12-05 15:10/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /2026-12-05 14:02 메이플스토리 구조 분석 1절 저장/ })).toBeTruthy()
+    await ui.press({ key: 'back' })
 
     // 패널은 보기 전용: 무엇을 눌러도 과장에게 요청이 가거나 파일이 생기지 않는다
     expect(sent.length).toBe(0)
