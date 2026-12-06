@@ -77,7 +77,8 @@ function world(on: any, files: Record<string, string>, writes: Write[], sessionC
       return { result: {}, text: JSON.stringify({ id: e.session_id, title: e.session_id === 'session_story' ? 'WF_TEAM: Story' : '' }) }
     }
     if (e.tool === 'mcp__claude-artifacts__db_write') {
-      for (const op of e.ops as { path: string; data: Record<string, unknown> }[]) writes.push({ path: op.path, data: op.data })
+      // 회사 채팅이 세션 시작 때 쓰는 팀 명단(chatteam/) 등은 이 시험에서 세지 않는다
+      for (const op of e.ops as { path: string; data: Record<string, unknown> }[]) if (op.path.startsWith('contact/')) writes.push({ path: op.path, data: op.data })
       return { result: {}, text: '{"ok":true}' }
     }
     return { result: {}, text: '{"exists":false}' }

@@ -13,7 +13,8 @@ import {
 import { BATCH, batches, parseRows } from './syslog'
 import { CONTACT_DIR, contactBatches, parseContact, receiver, SEND_TOOL, SENDER, SESSION_TOOL, sendInput, titleOf, type ContactLine } from './contact'
 import { applyEdits, checkNote, HEADINGS, kstLong, kstNow, mergeLog, NOTE_DIR, noteFile, splitHistory, splitLog, stampNote, type FileEdit } from './memo'
-import { SYS_NOTE_DIR, sysStaffOf } from './systeam'
+import { SYS_LEAD, SYS_NOTE_DIR, SYS_STAFF, sysStaffOf } from './systeam'
+import { CHAT, CHAT_MAX, CHAT_POLL_MS, CHAT_READ, CHAT_READ_TOOL, CHAT_TEAM, CHAT_TOOL, chatDelivery, dmPair, everyone, findPerson, groupsOf, historyLine, isDm, label as chatLabel, listLine, makeMsg, receives, resolveTo, roomMembers, roomName, TEAMS, type ChatMember, type ChatMsg, type Rosters, type Team } from './chat'
 import { ROLE } from './role'
 import { lookOf, officePixelSvg, relColor, STATE_COLOR } from './pixel'
 import { addTakeover, blockText, busyText, Inflight, inflightKey, isMyMinute, latestSpawn, projectOf, takeoverText, TAKEOVER_WHY, type SpawnRec } from './takeover'
@@ -116,7 +117,7 @@ const ACT: Record<string, string> = {
   Glob: '파일 찾기', Grep: '내용 찾기', Bash: '명령줄', Monitor: '명령줄 지켜보기', WebSearch: '웹 검색', WebFetch: '웹 페이지 읽기',
   Agent: '에이전트 부르기', Task: '에이전트 부르기', SendMessage: '메시지 보내기', SubagentHandback: '과장에게 보고',
   TodoWrite: '할 일 목록', ToolSearch: '도구 불러오기', Skill: '업무 매뉴얼 불러오기', AskUserQuestion: '부장님께 질문',
-  [NOW_TOOL]: '시각 확인', [TALK_TOOL]: '말하기', [FEEL_TOOL]: '느낌 남기기',
+  [NOW_TOOL]: '시각 확인', [TALK_TOOL]: '말하기', [FEEL_TOOL]: '느낌 남기기', [CHAT_TOOL]: '채팅 보내기', [CHAT_READ_TOOL]: '채팅 보기',
   [SEND_TOOL]: '다른 세션에 글 보내기', [SESSION_TOOL]: '다른 세션 정보 보기',
 }
 const ART_ACT: Record<string, string> = {
@@ -142,6 +143,9 @@ function actTarget(tool: string, input: Record<string, unknown>): string {
   // 말의 내용은 시스템 기록에 남기지 않는다(대화 기록에만 있다)
   else if (tool === TALK_TOOL) t = Array.isArray(input.to) && input.to.length ? `귓속말 → ${input.to.join(', ')}` : '같은 방 전체'
   else if (tool === FEEL_TOOL) t = pick(input.about)
+  // 채팅 내용은 시스템 기록에 남기지 않는다(채팅 기록에만 있다)
+  else if (tool === CHAT_TOOL) t = pick(input.to) ?? ''
+  else if (tool === CHAT_READ_TOOL) t = `${pick(input.room) ?? '채팅 목록'}${pick(input.of) ? ` · ${input.of}의 핸드폰` : ''}`
   // 다른 세션에 보낸 글의 내용은 시스템 기록에 남기지 않는다(팀 연락 기록에만 있다)
   else if (tool === SEND_TOOL || tool === SESSION_TOOL) t = sendInput(input)?.sessionId ?? ''
   return t === undefined ? targetLine(tool, input) : t.replace(/\s+/g, ' ').trim().slice(0, 160)
@@ -747,6 +751,235 @@ async function feelRun($: EngineInterface, agentId: string | undefined, input: R
   return `느낌을 남겼습니다. ${plabel(other)}와(과)의 친밀도 ${before} → ${after}.`
 }
 
+// ── 회사 채팅(부장 지시, 2026-12-06). 규칙과 저장 공간 형식은 chat.ts 에 있다 ──
+// 모든 메시지는 상황판 저장 공간 chat/ 에 모인다. 이 세션의 장치는 정한 간격마다 저장 공간을 살펴
+// 자기 팀 사람(기획팀 세션은 기획팀, 시스템구축팀 세션은 시스템구축팀)이 받을 새 메시지를 바로 전한다.
+// 일하는 사람, 쉬는 사람 모두 같다: 쉬는 직원은 장치가 불러 보여 주고(그 차례의 마지막 답은 장치가 거둔다),
+// 일하는 직원은 다음 도구 작업 때 받는다. 과장(메인)에게는 지금 차례에 넣고, 쉬고 있으면 새 차례를 연다.
+// 받은 사람의 읽음 기록(chatread/)은 전한 때로 고친다. 부장은 상황판에서 보고 쓴다.
+const CHAT_DIR = 'system/채팅기록' // 장치만 쓴다. 저장소에 올리지 않는다(어디까지 받았는지만 적는다)
+const MY_TEAM: Team = ROLE === 'system' ? 'system' : 'story'
+const rosters: Rosters = {}
+let teamSent = '' // 저장 공간에 마지막으로 쓴 우리 팀 명단
+let chatBusy = false
+let chatAgain = false
+const DB = 'mcp__claude-artifacts__'
+
+// 장치가 저장 공간 도구를 부른다(차단 검사를 건너뛰는 장치 호출)
+async function dbCall($: EngineInterface, tool: string, input: Record<string, unknown>): Promise<string> {
+  const name = `${DB}${tool}`
+  deviceCalls.add(callKey(name, input))
+  const ran = (await $.tool.call({ tool: name, ...input } as never)) as { text?: unknown; deny?: string; isError?: boolean }
+  if (ran.deny || ran.isError) throw new Error(String(ran.deny ?? ran.text ?? '저장 공간 오류'))
+  return String(ran.text ?? '')
+}
+
+// 저장 공간 도구의 답에서 문서들(한 줄에 하나)을 꺼낸다
+function docsOf(text: string): { id: string; data: Record<string, unknown>; version: number }[] {
+  const m = /<untrusted-document-([0-9a-f]+)>\s*\n([\s\S]*?)\n<\/untrusted-document-\1>/.exec(text)
+  if (!m) return []
+  const out: { id: string; data: Record<string, unknown>; version: number }[] = []
+  for (const line of m[2]!.split('\n')) {
+    try {
+      const o = JSON.parse(line) as { id?: unknown; data?: unknown; version?: unknown }
+      if (o && typeof o.id === 'string' && o.data && typeof o.data === 'object') out.push({ id: o.id, data: o.data as Record<string, unknown>, version: Number(o.version) || 0 })
+    } catch {
+      // 깨진 줄은 건너뛴다
+    }
+  }
+  return out
+}
+
+async function slugOf($: EngineInterface, r: string): Promise<string | null> {
+  return (await readJson<{ slug?: string }>($, `${r}/company/dashboard.json`, {})).slug ?? null
+}
+
+// 우리 팀 명단(채팅용). 기획팀은 company/roster.json, 시스템구축팀은 systeam.ts
+async function myRoster($: EngineInterface, r: string): Promise<ChatMember[]> {
+  if (ROLE === 'system') {
+    return [
+      { id: SYS_LEAD.id, name: SYS_LEAD.name, rank: SYS_LEAD.rank, lead: true },
+      ...SYS_STAFF.map(m => ({ id: m.id, name: m.name, rank: m.rank, lead: false, agent: m.agent })),
+    ]
+  }
+  const roster = await readJson<{ members: (Member & { dept?: string })[] }>($, `${r}/company/roster.json`, { members: [] })
+  return roster.members.map(m => ({ id: m.id, name: m.name, rank: m.rank, lead: !m.agent, ...(m.agent ? { agent: m.agent } : {}), ...(m.dept ? { dept: m.dept } : {}) }))
+}
+
+// 명단을 새로 맞춘다: 우리 팀은 파일에서 읽어 저장 공간에 쓰고(바뀌었을 때만), 다른 팀은 저장 공간에서 읽는다
+async function syncRosters($: EngineInterface, r: string, slug: string) {
+  const mine = await myRoster($, r)
+  rosters[MY_TEAM] = mine
+  const json = JSON.stringify(mine)
+  if (json !== teamSent) {
+    await dbSet($, slug, `${CHAT_TEAM}/${MY_TEAM}`, { team: MY_TEAM, updated: kstNow(), members: mine })
+    teamSent = json
+  }
+  for (const d of docsOf(await dbCall($, 'db_list', { slug, collection: CHAT_TEAM }))) {
+    const team = d.id.split('/').pop() as Team
+    if (team !== MY_TEAM && TEAMS.includes(team) && Array.isArray(d.data.members)) rosters[team] = d.data.members as ChatMember[]
+  }
+}
+
+// 채팅 도구를 부른 사람
+async function chatMe($: EngineInterface, agentId: string | undefined): Promise<ChatMember | string> {
+  const who = await whoOf($, agentId)
+  const r = await getRoot($)
+  const mine = rosters[MY_TEAM] ?? (await myRoster($, r))
+  if (who.kind === 'lead') return mine.find(m => m.lead) ?? '명단에 과장이 없습니다.'
+  if (who.kind === 'staff' || who.kind === 'sys') return mine.find(m => m.id === who.id) ?? '명단에 없는 사람은 채팅할 수 없습니다.'
+  return '채팅은 회사 사람만 합니다.'
+}
+
+// 읽음 기록을 고친다(그 사람의 방마다 마지막으로 읽은 때)
+async function markRead($: EngineInterface, slug: string, id: string, upto: Record<string, number>) {
+  const path = `${CHAT_READ}/${id}`
+  const cur = (await dbData($, slug, path)) as { rooms?: Record<string, number> } | null
+  const rooms = { ...(cur?.rooms ?? {}) }
+  let changed = false
+  for (const [room, at] of Object.entries(upto)) {
+    if ((rooms[room] ?? 0) < at) {
+      rooms[room] = at
+      changed = true
+    }
+  }
+  if (changed) await dbSet($, slug, path, { rooms })
+}
+
+// 받은 메시지를 한 사람에게 전한다
+async function chatDeliver($: EngineInterface, to: ChatMember, msgs: ChatMsg[]) {
+  const text = chatDelivery(msgs, to, rosters)
+  if (to.lead) {
+    // 과장(메인): 일하는 중이면 지금 차례의 다음 걸음에, 쉬고 있으면 새 차례로
+    void Promise.resolve($.prompt.submit({ text, wait: false } as never)).catch(() => $.ui.log(`${to.name}에게 채팅을 전하지 못했습니다.`))
+    return
+  }
+  if (!to.agent) return
+  const a = await agentOf($, to.agent)
+  if (!a) {
+    const ran = await $.agent.spawn({ prompt: text, subagentType: to.agent, description: `채팅 · ${to.name}` })
+    if ('agentId' in ran && ran.agentId) chatRuns.add(ran.agentId)
+    return
+  }
+  // 쉬고 있으면 장치가 부른 차례라 마지막 답을 거둔다. 일하는 중이면 다음 도구 작업 때 받고, 보고는 그대로 과장에게 간다
+  if (!a.busy) chatRuns.add(a.id)
+  await $.session.send({ to: { agentId: a.id }, text })
+}
+
+const lastFile = (r: string) => `${r}/${CHAT_DIR}/${ROLE}.받음`
+
+// 저장 공간을 살펴 새 메시지를 전한다
+async function pollChat($: EngineInterface) {
+  if (chatBusy) {
+    chatAgain = true
+    return
+  }
+  chatBusy = true
+  try {
+    const r = await getRoot($)
+    const slug = await slugOf($, r)
+    if (!slug) return
+    await syncRosters($, r, slug)
+    const saved = Number((await readText($, lastFile(r)))?.trim() ?? NaN)
+    if (!Number.isFinite(saved)) {
+      // 처음 켤 때는 지난 메시지를 다시 전하지 않는다
+      await $.fs.write(lastFile(r), `${Date.now()}\n`)
+      return
+    }
+    const got = docsOf(await dbCall($, 'db_query', { slug, collection: CHAT, where: [{ field: 'at', op: '>', value: saved }], orderBy: 'at', limit: 100 }))
+    const msgs = got.map(d => d.data as unknown as ChatMsg).filter(m => typeof m.at === 'number').sort((a, b) => a.at - b.at)
+    if (!msgs.length) return
+    const mine = rosters[MY_TEAM] ?? []
+    for (const p of mine) {
+      const list = msgs.filter(m => receives(m, p.id))
+      if (!list.length) continue
+      try {
+        await chatDeliver($, p, list)
+        const upto: Record<string, number> = {}
+        for (const m of list) upto[m.room] = Math.max(upto[m.room] ?? 0, m.at)
+        await markRead($, slug, p.id, upto)
+      } catch {
+        $.ui.log(`${p.name}에게 채팅을 전하지 못했습니다.`)
+      }
+    }
+    await $.fs.write(lastFile(r), `${msgs[msgs.length - 1]!.at}\n`)
+    if (msgs.length >= 100) chatAgain = true
+  } catch {
+    // 다음 차례에 다시 살핀다
+  } finally {
+    chatBusy = false
+    if (chatAgain) {
+      chatAgain = false
+      void pollChat($)
+    }
+  }
+}
+
+// 보내기
+async function chatSendRun($: EngineInterface, agentId: string | undefined, input: Record<string, unknown>): Promise<string> {
+  const me = await chatMe($, agentId)
+  if (typeof me === 'string') return me
+  const text = String(input.text ?? '').trim()
+  if (!text) return '보낼 말(text)을 적으십시오.'
+  if (text.length > CHAT_MAX) return `한 메시지는 ${CHAT_MAX}자까지입니다. 나눠 보내십시오.`
+  const r = await getRoot($)
+  const slug = await slugOf($, r)
+  if (!slug) return '상황판 저장 공간을 찾지 못해 보내지 못했습니다.'
+  if (!rosters.story || !rosters.system) await syncRosters($, r, slug)
+  const where = resolveTo(String(input.to ?? ''), me, rosters)
+  if ('error' in where) return where.error
+  const msg = makeMsg(me, where.room, text, Date.now(), rosters)
+  await dbCall($, 'db_write', { slug, ops: [{ op: 'set', path: msg.path, data: msg.data }] })
+  void markRead($, slug, me.id, { [where.room]: msg.data.at }).catch(() => {})
+  void pollChat($)
+  const all = everyone(rosters)
+  const got = msg.data.members.filter(id => id !== me.id).map(id => all.find(m => m.id === id)).map(m => (m ? chatLabel(m) : '?'))
+  return `${roomName(where.room, me.id, rosters)}에 보냈습니다(${msg.data.t.slice(0, 5)}). 받는 사람: ${got.join(', ') || '없음'}`
+}
+
+// 채팅 목록과 지난 대화 보기
+async function chatReadRun($: EngineInterface, agentId: string | undefined, input: Record<string, unknown>): Promise<string> {
+  const me = await chatMe($, agentId)
+  if (typeof me === 'string') return me
+  const r = await getRoot($)
+  const slug = await slugOf($, r)
+  if (!slug) return '상황판 저장 공간을 찾지 못했습니다.'
+  await syncRosters($, r, slug)
+  // 누구 핸드폰인가(남의 핸드폰은 시스템구축팀 과장이 부장 허가를 받았을 때만 차단 장치를 지나 여기까지 온다)
+  const ofRaw = typeof input.of === 'string' ? input.of.trim() : ''
+  const viewer = ofRaw ? findPerson(ofRaw, rosters) : me
+  if (!viewer) return `'${ofRaw}'라는 사람이 없습니다.`
+  const own = viewer.id === me.id
+  const reads = ((await dbData($, slug, `${CHAT_READ}/${viewer.id}`)) as { rooms?: Record<string, number> } | null)?.rooms ?? {}
+  const roomRaw = typeof input.room === 'string' ? input.room.trim() : ''
+  if (!roomRaw) {
+    const got = docsOf(await dbCall($, 'db_query', { slug, collection: CHAT, where: [{ field: 'members', op: 'array-contains', value: viewer.id }], limit: 1000 }))
+    const msgs = got.map(d => d.data as unknown as ChatMsg).filter(m => typeof m.at === 'number')
+    const rooms = new Set<string>(groupsOf(viewer.id, rosters))
+    for (const m of msgs) rooms.add(m.room)
+    const last = (room: string) => msgs.filter(m => m.room === room).sort((a, b) => b.at - a.at)[0]
+    const lines = [...rooms]
+      .sort((a, b) => (last(b)?.at ?? 0) - (last(a)?.at ?? 0))
+      .map(room => listLine(room, last(room), msgs.filter(m => m.room === room && m.from !== viewer.id && m.at > (reads[room] ?? 0)).length, viewer.id, rosters))
+    return [`${chatLabel(viewer)}의 채팅 목록`, ...lines, '(지난 대화는 room에 단톡방 이름이나 상대 이름을 적어 봅니다.)'].join('\n')
+  }
+  let room: string
+  if (roomRaw.startsWith('dm:') || roomRaw === 'story' || roomRaw === 'system') room = roomRaw
+  else {
+    const w = resolveTo(roomRaw, viewer, rosters)
+    if ('error' in w) return w.error
+    room = w.room
+  }
+  const pair: string[] = dmPair(room) ?? []
+  const member = isDm(room) ? pair.includes(viewer.id) : roomMembers(room, rosters).includes(viewer.id)
+  if (!member && !(ROLE === 'system' && me.lead)) return '들어 있지 않은 채팅방은 볼 수 없습니다.'
+  const n = Math.max(1, Math.min(100, Number(input.count) || 20))
+  const got = docsOf(await dbCall($, 'db_query', { slug, collection: CHAT, where: [{ field: 'room', op: '==', value: room }], limit: 1000 }))
+  const msgs = got.map(d => d.data as unknown as ChatMsg).filter(m => typeof m.at === 'number').sort((a, b) => a.at - b.at).slice(-n)
+  if (own && msgs.length) void markRead($, slug, me.id, { [room]: msgs[msgs.length - 1]!.at }).catch(() => {})
+  return [`${roomName(room, viewer.id, rosters)} · 최근 ${msgs.length}건${own ? '' : ` · ${chatLabel(viewer)}의 핸드폰(보기만)`}`, ...msgs.map(historyLine)].join('\n') || '아직 메시지가 없습니다.'
+}
+
 // ── 직원 에이전트 이어받기(부장 승인, 2026-12-06). 규칙과 안내문은 takeover.ts 에 있다 ──
 // 같은 세션에서 같은 직원·같은 업무의 에이전트를 새로 띄우지 못하게 막고(SendMessage로 이어 부르게 한다),
 // 새로 띄울 때 그 업무에 일한 흔적이 있으면 이어받기 안내를 붙이고 상태 파일 takeovers 에 남긴다.
@@ -841,6 +1074,51 @@ export const register: Register = on => {
     } catch {
       $.ui.log('시각 도구를 등록하지 못했습니다.')
     }
+    // 채팅 도구: 두 세션 모두(과장, 직원, 시스템구축팀 과장과 사원이 쓴다. 부장 지시, 2026-12-06)
+    try {
+      await $.tool.register({
+        name: 'chat',
+        description:
+          '핸드폰 채팅으로 메시지를 보냅니다. 어느 방에 있든 보낼 수 있습니다. to에 단톡방 이름(\'스토리기획팀\', \'시스템구축팀\')이나 사람 이름(1:1)을 적습니다. ' +
+          '단톡방에는 그 팀 사람과 부장님(비서가 있으면 비서)이 있습니다. 장치가 받는 사람에게 바로 전하고 모든 메시지를 원문 그대로 남깁니다(부장님이 보십니다). ' +
+          '보낸 메시지는 고치거나 지울 수 없습니다. 누가 묻거나 말을 걸면 반드시 답하고, 무엇을 답할지는 직접 정합니다.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            to: { type: 'string', description: "단톡방 이름('스토리기획팀', '시스템구축팀')이나 사람 이름(1:1)" },
+            text: { type: 'string', description: `보낼 말(${CHAT_MAX}자까지, 장치가 원문 그대로 전하고 남깁니다)` },
+          },
+          required: ['to', 'text'],
+        },
+        isDeferred: false,
+      })
+      await $.tool.register({
+        name: 'chat_read',
+        description:
+          '내 핸드폰의 채팅을 봅니다. room을 비우면 채팅 목록(방마다 안 읽은 수, 마지막 메시지), room에 단톡방 이름이나 상대 이름을 적으면 그 방의 지난 대화(count건, 기본 20)를 봅니다. ' +
+          '자기가 들어 있는 방만 볼 수 있습니다. 시스템구축팀 과장이 남의 채팅(of에 그 사람 이름, 또는 들어 있지 않은 방)을 볼 때는 볼 때마다 부장님 허가를 받습니다.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            room: { type: 'string', description: '단톡방 이름이나 상대 이름. 비우면 채팅 목록' },
+            count: { type: 'number', description: '지난 대화를 몇 건 볼지(1~100, 기본 20)' },
+            of: { type: 'string', description: '누구 핸드폰을 볼지(비우면 내 핸드폰. 남의 핸드폰은 시스템구축팀 과장이 부장님 허가를 받을 때만)' },
+          },
+        },
+        isDeferred: false,
+      })
+    } catch {
+      $.ui.log('채팅 도구를 등록하지 못했습니다.')
+    }
+    // 저장 공간을 살펴 새 채팅을 전한다
+    try {
+      $.clock.every(CHAT_POLL_MS, () => {
+        void pollChat($)
+      })
+      void pollChat($)
+    } catch {
+      $.ui.log('채팅을 살피는 시계를 켜지 못했습니다.')
+    }
     // 대화 도구: 기획팀 세션에만(과장과 직원이 쓴다)
     if (ROLE === 'lead') {
       try {
@@ -902,6 +1180,12 @@ export const register: Register = on => {
   }))
   on('tool.run', { tool: FEEL_TOOL }, async ($, e) => ({ result: await feelRun($, e.agentId, e as unknown as Record<string, unknown>) })).catch(() => ({
     result: '장치 고장으로 느낌을 남기지 못했습니다. 잠시 뒤 다시 남기십시오.',
+  }))
+  on('tool.run', { tool: CHAT_TOOL }, async ($, e) => ({ result: await chatSendRun($, e.agentId, e as unknown as Record<string, unknown>) })).catch(() => ({
+    result: '장치 고장으로 채팅을 보내지 못했습니다. 잠시 뒤 다시 보내십시오.',
+  }))
+  on('tool.run', { tool: CHAT_READ_TOOL }, async ($, e) => ({ result: await chatReadRun($, e.agentId, e as unknown as Record<string, unknown>) })).catch(() => ({
+    result: '장치 고장으로 채팅을 불러오지 못했습니다. 잠시 뒤 다시 보십시오.',
   }))
 
   // 메인 턴이 끝날 때와 세션이 끝날 때 시스템 기록을 상황판 저장 공간에 올린다

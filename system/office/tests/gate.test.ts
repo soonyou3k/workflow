@@ -434,9 +434,18 @@ test('시스템 기록 저장 공간(syslog/): 시스템구축팀 과장만 읽�
   expect(await allowed(jimin, `${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: 'syslog/x', data: {} }] })).toBe(false)
 })
 
-test('대화 기록: 시스템구축팀 과장만 읽고, 누구도 고치지 못한다. 대화 도구는 과장과 직원만 쓴다', async () => {
+test('대화 기록: 시스템구축팀 과장은 볼 때마다 부장 허가, 누구도 고치지 못한다. 대화 도구는 과장과 직원만 쓴다', async () => {
   const f = '/r/system/대화기록/2026-12/06.jsonl'
-  expect(await allowed(lead, 'Read', { file_path: f }, sys())).toBe(true)
+  const ask = async (who: Who, tool: string, input: Record<string, unknown>, c: Ctx) => {
+    const v = await judge(who, tool, input, c)
+    return !v.allow && v.askable === true
+  }
+  expect(await ask(lead, 'Read', { file_path: f }, sys())).toBe(true)
+  expect(await ask(lead, 'Bash', { command: 'cat system/대화기록/2026-12/06.jsonl' }, sys())).toBe(true)
+  expect(await ask(lead, `${A}db_query`, { slug: SLUG, collection: 'talk' }, sys())).toBe(true)
+  // 대화 기록을 품는 범위의 검색은 허가 없이 막는다(하위 폴더를 지정)
+  expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/r/system' }, sys())).toBe(false)
+  expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/r/system/office' }, sys())).toBe(true)
   expect(await allowed(lead, 'Read', { file_path: f }, lc())).toBe(false)
   expect(await allowed(jimin, 'Read', { file_path: f })).toBe(false)
   for (const c of [sys(), lc()]) {
@@ -447,7 +456,6 @@ test('대화 기록: 시스템구축팀 과장만 읽고, 누구도 고치지 �
   }
   expect(await allowed(lead, 'Bash', { command: 'cat system/대화기록/2026-12/06.jsonl' }, lc())).toBe(false)
   expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/r/system' }, lc())).toBe(false)
-  expect(await allowed(lead, `${A}db_query`, { slug: SLUG, collection: 'talk' }, sys())).toBe(true)
   expect(await allowed(lead, `${A}db_query`, { slug: SLUG, collection: 'talk' }, lc())).toBe(false)
   expect(await allowed(lead, `${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: 'talk/x', data: {} }] }, sys())).toBe(false)
   expect(await allowed(jimin, 'mcp__office__talk', { say: '안녕하세요' })).toBe(true)
@@ -547,10 +555,12 @@ test('명령줄 쓰기 검사: > 와 >> 는 바로 뒤에 오는 경로만 본�
   }
   for (const command of [
     "awk 'n>40{exit}' system/시스템기록/2026-12/06-과장세션.md",
-    "awk 'n>40{exit}' system/대화기록/2026-12/06.보냄",
     "awk 'n>40{exit}' system/연락기록/2026-12/06.보냄",
     'grep x system/시스템기록/2026-12/06-과장세션.md | head -n 3 > /tmp/x',
   ]) if (!(await allowed(lead, 'Bash', { command }, sys()))) wrong.push(`시스템구축팀 과장 통과해야 함: ${command}`)
+  // 대화 기록 읽기는 시스템구축팀 과장도 부장 허가(부장 지시, 2026-12-06)
+  const v = await judge(lead, 'Bash', { command: "awk 'n>40{exit}' system/대화기록/2026-12/06.보냄" }, sys())
+  if (v.allow || !v.askable) wrong.push('시스템구축팀 과장 허가 창이 떠야 함: 대화기록 읽기')
   for (const command of [
     'echo hi > system/시스템기록/a.md',
     'echo hi >> "system/대화기록/2026-12/06.jsonl"',
@@ -631,5 +641,42 @@ test('시스템구축팀 사원: 시스템구축팀 세션에서만, system/·�
     ['Read', { file_path: '/r/system/시스템기록/2026-12/06-시스템세션.md' }],
   ] as [string, Record<string, unknown>][]) {
     if (!(await hard(tool, input))) throw new Error(`막혀야 함: ${tool} ${JSON.stringify(input)}`)
+  }
+})
+
+test('회사 채팅: 채팅 도구는 회사 사람만, 저장 공간은 장치와 상황판만, 남의 채팅은 시스템구축팀 과장도 부장 허가', async () => {
+  const seojun: Who = { kind: 'sys', name: '임서준', rank: '사원', id: 'im-seojun' }
+  const kind = async (who: Who, tool: string, input: Record<string, unknown>, c: Ctx) => {
+    const v = await judge(who, tool, input, c)
+    return v.allow ? '통과' : v.askable ? '허가' : '막힘'
+  }
+  const CHAT = 'mcp__office__chat'
+  const READ = 'mcp__office__chat_read'
+  // 보내기: 과장(두 세션), 직원, 시스템구축팀 사원. 그 밖의 에이전트는 막는다
+  expect(await kind(jimin, CHAT, { to: '스토리기획팀', text: '안녕하세요' }, lc())).toBe('통과')
+  expect(await kind(lead, CHAT, { to: '서지민', text: 'x' }, lc())).toBe('통과')
+  expect(await kind(lead, CHAT, { to: '시스템구축팀', text: 'x' }, sys())).toBe('통과')
+  expect(await kind(seojun, CHAT, { to: '시스템구축팀', text: 'x' }, sys())).toBe('통과')
+  expect(await kind(other, CHAT, { to: '서지민', text: 'x' }, lc())).toBe('막힘')
+  // 보기: 자기 핸드폰은 통과, 남의 핸드폰은 직원·과장·사원은 막고 시스템구축팀 과장은 허가
+  expect(await kind(jimin, READ, {}, lc())).toBe('통과')
+  expect(await kind(jimin, READ, { room: '스토리기획팀' }, lc())).toBe('통과')
+  expect(await kind(jimin, READ, { of: '정태오' }, lc())).toBe('막힘')
+  expect(await kind(lead, READ, { of: '서지민' }, lc())).toBe('막힘')
+  expect(await kind(seojun, READ, { of: '오세진' }, sys())).toBe('막힘')
+  expect(await kind(seojun, READ, { room: '시스템구축팀' }, sys())).toBe('통과')
+  expect(await kind(lead, READ, { room: '시스템구축팀' }, sys())).toBe('통과')
+  expect(await kind(lead, READ, { room: '서지민' }, sys())).toBe('통과') // 내 1:1
+  expect(await kind(lead, READ, { room: 'dm:han-doyun|oh-sejin' }, sys())).toBe('통과')
+  expect(await kind(lead, READ, { room: '스토리기획팀' }, sys())).toBe('허가')
+  expect(await kind(lead, READ, { room: 'dm:han-doyun|seo-jimin' }, sys())).toBe('허가')
+  expect(await kind(lead, READ, { of: '한도윤' }, sys())).toBe('허가')
+  expect(await kind(other, READ, {}, sys())).toBe('막힘')
+  // 저장 공간 chat/, chatteam/, chatread/: 누구도 도구로 쓰지 못하고, 읽기는 시스템구축팀 과장만 부장 허가
+  for (const col of ['chat', 'chatteam', 'chatread']) {
+    expect(await kind(lead, `${A}db_query`, { slug: SLUG, collection: col }, lc())).toBe('막힘')
+    expect(await kind(lead, `${A}db_query`, { slug: SLUG, collection: col }, sys())).toBe('허가')
+    expect(await kind(lead, `${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: `${col}/x`, data: {} }] }, sys())).toBe('막힘')
+    expect(await kind(jimin, `${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: `${col}/x`, data: {} }] }, lc())).toBe('막힘')
   }
 })

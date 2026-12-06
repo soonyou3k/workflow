@@ -31,8 +31,12 @@
 //
 // 직원 대화(부장 지시, 2026-12-06): 과장과 직원은 말하기(talk), 느낌 남기기(feel) 도구를 쓴다.
 // 장치가 같은 방 사람에게만(귓속말은 고른 사람에게만) 전하고, 모든 말을 system/대화기록/ 에 남겨 저장 공간 talk/ 에 올린다.
-// 대화 기록은 부장과 시스템구축팀 과장만 본다. 누구도 도구로 쓰거나 고치거나 지울 수 없다. 허가로도 열지 않는다.
-// 시스템구축팀 과장은 팀 대화에 끼지 않는다.
+// 대화 기록은 부장만 늘 보고, 시스템구축팀 과장은 볼 때마다 부장 허가를 받는다(부장 지시, 2026-12-06).
+// 누구도 도구로 쓰거나 고치거나 지울 수 없다. 시스템구축팀 과장은 팀 대화에 끼지 않는다.
+//
+// 회사 채팅(부장 지시, 2026-12-06): 과장, 직원, 시스템구축팀 과장과 사원은 채팅 도구(chat, chat_read)로 핸드폰 채팅을 한다.
+// 저장 공간 chat/, chatteam/, chatread/ 는 장치와 상황판만 쓰고, 누구도 도구로 읽거나 고치지 못한다(채팅은 채팅 도구로 본다).
+// 시스템구축팀 과장이 남의 채팅(자기가 들어 있지 않은 방, 남의 핸드폰)과 저장 공간 chat/ 을 볼 때는 볼 때마다 부장 허가를 받는다.
 //
 // 팀 연락 기록(부장 지시, 2026-12-06): 두 팀 과장이 다른 세션에 글을 보내는 도구로 주고받은 글을
 // 장치가 system/연락기록/ 에 남겨 저장 공간 contact/ 에 올린다(contact.ts). 대화 기록과 같이
@@ -63,7 +67,8 @@ export type Ctx = {
 import { NOTE_DIR, noteOwner } from './memo'
 import { TALK_DIR } from './talk'
 import { CONTACT_DIR, SEND_TOOL } from './contact'
-import { SYS_DIR, SYS_NOTE_DIR, sysStaffOf } from './systeam'
+import { SYS_DIR, SYS_NOTE_DIR, SYS_LEAD, sysStaffOf } from './systeam'
+import { CHAT_TOOL, CHAT_READ_TOOL, needsBossOk } from './chat'
 
 const DB_WRITE = 'mcp__claude-artifacts__db_write'
 export const NOW_TOOL = 'mcp__office__now'
@@ -92,6 +97,12 @@ const talkPath = (p: unknown): boolean => {
   if (typeof p !== 'string') return false
   const t = p.replace(/^\/+|\/+$/g, '')
   return t === '' || t === 'talk' || t.startsWith('talk/')
+}
+// 회사 채팅(chat/, chatteam/, chatread/)
+const chatPath = (p: unknown): boolean => {
+  if (typeof p !== 'string') return false
+  const t = p.replace(/^\/+|\/+$/g, '')
+  return t === '' || /^(chat|chatteam|chatread)(\/|$)/.test(t)
 }
 // 팀 연락 기록(contact/)
 const contactPath = (p: unknown): boolean => {
@@ -274,6 +285,9 @@ function dbPaths(input: Record<string, unknown>): unknown[] {
 }
 
 const OK: Verdict = { allow: true }
+// 시스템구축팀 과장이 남의 대화를 볼 때 허가 창에 쓰는 사유(부장 지시, 2026-12-06)
+const BOSS_OK_TALK = '말하기 대화 기록은 시스템구축팀 과장도 볼 때마다 부장님 허가를 받습니다.'
+const BOSS_OK_CHAT = '남의 채팅(자기가 들어 있지 않은 방, 남의 핸드폰)은 시스템구축팀 과장도 볼 때마다 부장님 허가를 받습니다.'
 const no = (reason: string): Verdict => ({ allow: false, reason })
 // 역할 분리 차단: 부장이 허가 창에서 [이번 한 번 허가]를 누르면 그 한 건만 통과한다(부장 지시, 2026-12-06)
 const ask = (reason: string): Verdict => ({ allow: false, reason, askable: true })
@@ -349,7 +363,7 @@ function patternEscapes(input: Record<string, unknown>): boolean {
   return pattern.startsWith('/') || pattern.split('/').includes('..') || pattern.startsWith('~')
 }
 
-const STAFF_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'SubagentHandback', 'ToolSearch', DB_WRITE, NOW_TOOL, TALK_TOOL, FEEL_TOOL])
+const STAFF_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'SubagentHandback', 'ToolSearch', DB_WRITE, NOW_TOOL, TALK_TOOL, FEEL_TOOL, CHAT_TOOL, CHAT_READ_TOOL])
 
 export async function judge(
   who: Who,
@@ -491,6 +505,9 @@ async function judgeStaff(
 ): Promise<Verdict> {
   if (!STAFF_TOOLS.has(tool)) return no(`직원은 ${tool} 도구를 쓸 수 없습니다.`)
   if (tool === DB_WRITE) return judgeStaffMailbox(who, input, ctx)
+  if (tool === CHAT_READ_TOOL && typeof input.of === 'string' && input.of.trim() !== '' && input.of.trim().split(/\s+/).pop() !== who.name) {
+    return no('남의 핸드폰은 볼 수 없습니다.')
+  }
   const op = opOf(tool)
   if (op === null) return OK // 웹 검색 등 파일을 건드리지 않는 도구
 
@@ -558,7 +575,7 @@ function judgeStaffMailbox(who: { id: string }, input: Record<string, unknown>, 
 // 시스템구축팀 세션에서만 일한다. system/ 과 상황판 코드를 읽고 고치고 시험을 돌린다.
 // 커밋·올리기·상황판 게시·장치 설치는 과장 몫이다(사원이 한 일은 늘 시스템구축팀 과장이 검토한 뒤 올린다).
 // 회사 기록·업무 폴더 쓰기, 다른 사람의 인사 파일과 기억 노트, 그 밖의 에이전트에게 막힌 것은 모두 막는다.
-const SYS_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'Bash', 'WebSearch', 'WebFetch', 'TodoWrite', 'SubagentHandback', 'ToolSearch', NOW_TOOL])
+const SYS_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'Bash', 'WebSearch', 'WebFetch', 'TodoWrite', 'SubagentHandback', 'ToolSearch', NOW_TOOL, CHAT_TOOL, CHAT_READ_TOOL])
 // 명령줄에서 쓰는 모양(리디렉션, tee, sed -i, mv, cp, rm 등) 뒤에 회사 기록·업무 폴더가 오는 것
 const SYS_OUTSIDE_WRITE = /(\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\btee\b|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bln\b|\bmkdir\b|\btouch\b)[^;&|\n]*?(?<![\w.-])(\.\/)?(company|projects)\//
 // > 와 >> 는 바로 뒤에 오는 경로만 본다(SYSTEM_REDIRECT와 같은 까닭. awk 'n>3' company/x 같은 읽기는 쓰기가 아니다. 부장 지시, 2026-12-06)
@@ -574,6 +591,11 @@ async function judgeSys(
 ): Promise<Verdict> {
   if (ctx.role !== 'system') return no('시스템구축팀 사원은 시스템구축팀 세션에서만 일합니다.')
   if (!SYS_TOOLS.has(tool)) return no(`시스템구축팀 사원은 ${tool} 도구를 쓸 수 없습니다. 커밋, 올리기, 상황판 게시는 시스템구축팀 과장이 합니다.`)
+  if (tool === CHAT_TOOL) return OK
+  if (tool === CHAT_READ_TOOL) {
+    const of = typeof input.of === 'string' ? input.of.trim().split(/\s+/).pop() ?? '' : ''
+    return of === '' || of === who.name ? OK : no('남의 핸드폰은 볼 수 없습니다.')
+  }
   const base = await judgeOthers({ kind: 'other', type: `시스템구축팀 사원 ${who.name}` }, tool, input, ctx)
   if (!base.allow) return base
   const mineDir = `${SYS_DIR}/${who.name}`
@@ -633,7 +655,22 @@ async function judgeOthers(
   }
   if (DB_TOOLS.test(tool) && dbPaths(input).some(talkPath)) {
     if (DB_MUTATE.test(tool)) return no('대화 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
-    if (!(system && who.kind === 'lead')) return no('대화 기록은 부장과 시스템구축팀 과장만 봅니다.')
+    if (!(system && who.kind === 'lead')) return no('대화 기록은 부장만 봅니다.')
+    return ask(BOSS_OK_TALK)
+  }
+  if (DB_TOOLS.test(tool) && dbPaths(input).some(chatPath)) {
+    if (DB_MUTATE.test(tool)) return no('채팅 기록은 장치와 상황판만 씁니다. 누구도 고치거나 지울 수 없습니다.')
+    if (!(system && who.kind === 'lead')) return no('채팅은 채팅 도구로 자기가 들어 있는 방만 봅니다.')
+    return ask(BOSS_OK_CHAT)
+  }
+  // 채팅 도구: 과장(두 세션의 메인)과 직원만. 직원이 아닌 에이전트(면접 지원자 등)는 막는다
+  if ((tool === CHAT_TOOL || tool === CHAT_READ_TOOL) && who.kind !== 'lead') return no('채팅은 회사 사람만 합니다.')
+  if (tool === CHAT_READ_TOOL) {
+    const me = system ? SYS_LEAD : { id: LEAD_ID, name: LEAD_NAME }
+    if (system && needsBossOk(input, me)) return ask(BOSS_OK_CHAT)
+    if (!system && typeof input.of === 'string' && input.of.trim() !== '' && input.of.trim().split(/\s+/).pop() !== LEAD_NAME) {
+      return no('남의 핸드폰은 볼 수 없습니다.')
+    }
   }
   if (DB_TOOLS.test(tool) && dbPaths(input).some(contactPath)) {
     if (DB_MUTATE.test(tool)) return no('팀 연락 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
@@ -673,7 +710,7 @@ async function judgeOthers(
     // 읽기는 파일 도구와 같이 시스템구축팀 세션의 메인(시스템구축팀 과장)만
     const reader = system && who.kind === 'lead'
     if (!reader && namesDir(plain, '시스템기록')) return no('시스템 기록은 부장과 시스템구축팀 과장만 봅니다(명령줄 접근 차단).')
-    if (!reader && namesDir(plain, '대화기록')) return no('대화 기록은 부장과 시스템구축팀 과장만 봅니다(명령줄 접근 차단).')
+    if (namesDir(plain, '대화기록')) return reader ? ask(BOSS_OK_TALK) : no('대화 기록은 부장만 봅니다(명령줄 접근 차단).')
     if (!reader && namesDir(plain, '연락기록')) return no('팀 연락 기록은 부장과 시스템구축팀 과장만 봅니다(명령줄 접근 차단).')
     if (TRANSCRIPT_TEXT.test(cmd)) return no('에이전트 대화 기록은 볼 수 없습니다(명령줄 접근 차단).')
     if (individual && /\/work\//.test(cmd)) return no('각자 기획 단계에는 직원 작업 폴더를 볼 수 없습니다(명령줄 접근 차단).')
@@ -710,12 +747,12 @@ async function judgeOthers(
     }
   }
 
-  // 대화 기록: 시스템 기록과 같다
+  // 대화 기록: 쓰기는 누구도 못 하고, 읽기는 부장만 늘 본다. 시스템구축팀 과장은 볼 때마다 부장 허가(부장 지시, 2026-12-06)
   if (isUnder(r, TALK_DIR) || (op === 'search' && covers(r, TALK_DIR))) {
     if (op === 'write' || op === 'edit') return no('대화 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
-    if (!(system && who.kind === 'lead')) {
-      return no(isUnder(r, TALK_DIR) ? '대화 기록은 부장과 시스템구축팀 과장만 봅니다.' : '대화 기록이 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
-    }
+    if (!isUnder(r, TALK_DIR)) return no('대화 기록이 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
+    if (!(system && who.kind === 'lead')) return no('대화 기록은 부장만 봅니다.')
+    return ask(BOSS_OK_TALK)
   }
 
   // 팀 연락 기록: 시스템 기록과 같다
