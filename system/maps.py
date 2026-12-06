@@ -136,23 +136,30 @@ def portal_cut():
     return np.dstack([crop, a * 255]).astype(np.uint8), 105 - x0, 868 - y0
 ADD_PORTALS = {  # 맵: [(가운데 x, 바닥 고리 y, 크기 배율)] 원본 그림 기준
     # 화면 아래 가운데는 상황판 단추 줄에 가려지므로 그 위쪽 빈 바닥에 둔다
-    'office': [(1300, 690, .85)],            # 회의실로(아래)
-    'secretary': [(1570, 868, 1), (820, 770, 1)],  # 사무실로(오른쪽), 부장실로(아래)
+    # 새 미니맵(부장 제공, 2026-12-06)의 문: 로비-사무실, 사무실-회의실, 로비-비서실, 사무실-탕비실, 비서실-부장실
+    'office': [(1300, 690, .85)],            # 탕비실로(아래)
+    'meet': [(105, 868, 1)],                 # 사무실로(왼쪽)
+    'secretary': [(820, 770, 1)],            # 부장실로(아래)
+    'lobby': [(1570, 868, 1)],               # 사무실로(오른쪽)
 }
+# 그림에 있던 포탈 가운데 쓰지 않는 것은 지운다: (지울 칸 x0, y0, x1, y1, 대신 가져올 칸의 x0) 좌우를 뒤집어 붙인다
+ERASE = {'meet': [(1490, 730, 1660, 935, 15)]}
 CUT = None
 def add_portals(im, name):
     global CUT
     if name not in ADD_PORTALS: return im
     if CUT is None: CUT = portal_cut()
     cut, ox, oy = CUT; im = im.convert('RGBA')
+    for x0, y0, x1, y1, sx in ERASE.get(name, []):
+        im.paste(im.crop((sx, y0, sx + x1 - x0, y1)).transpose(Image.FLIP_LEFT_RIGHT), (x0, y0))
     for cx, cy, sc in ADD_PORTALS[name]:
         c = Image.fromarray(cut, 'RGBA')
         if sc != 1: c = c.resize((round(c.width * sc), round(c.height * sc)), Image.LANCZOS)
         im.alpha_composite(c, (round(cx - ox * sc), round(cy - oy * sc)))
     return im.convert('RGB')
 
-# 미니맵: 원본은 바깥이 투명한 그림이다. 빈 테두리를 잘라 반으로 줄인다(방 자리는 index.html의 MINI)
-Image.open(f'{ROOT}/src/minimap.webp').convert('RGBA').crop((30, 70, 1655, 885)).resize((812, 407), Image.LANCZOS).save(f'{ROOT}/minimap.webp', quality=90, method=6)
+# 미니맵: 원본은 바깥이 투명한 그림이다(2026-12-06 새 그림, 3줄 배치). 빈 테두리를 잘라 반으로 줄인다(방 자리는 index.html의 MINI)
+Image.open(f'{ROOT}/src/minimap.webp').convert('RGBA').crop((31, 64, 1223, 1229)).resize((596, 583), Image.LANCZOS).save(f'{ROOT}/minimap.webp', quality=90, method=6)
 
 out = {}
 for name, fn in (('office', office), ('meet', meet), ('lounge', lounge), ('boss', boss), ('secretary', secretary), ('lobby', lobby)):
