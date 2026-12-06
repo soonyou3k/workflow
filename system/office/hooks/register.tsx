@@ -14,7 +14,7 @@ import { BATCH, batches, parseRows } from './syslog'
 import { CONTACT_DIR, contactBatches, parseContact, receiver, SEND_TOOL, SENDER, SESSION_TOOL, sendInput, titleOf, type ContactLine } from './contact'
 import { applyEdits, checkNote, HEADINGS, kstLong, kstNow, mergeLog, NOTE_DIR, noteFile, splitHistory, splitLog, stampNote, type FileEdit } from './memo'
 import { SYS_LEAD, SYS_NOTE_DIR, SYS_STAFF, sysStaffOf } from './systeam'
-import { CHAT, CHAT_MAX, CHAT_POLL_MS, CHAT_READ, CHAT_READ_TOOL, CHAT_TEAM, CHAT_TOOL, chatDelivery, dmPair, everyone, findPerson, groupsOf, historyLine, isDm, label as chatLabel, listLine, makeMsg, receives, resolveTo, roomMembers, roomName, TEAMS, type ChatMember, type ChatMsg, type Rosters, type Team, withGwa } from './chat'
+import { CHAT, CHAT_MAX, CHAT_POLL_MS, CHAT_READ, CHAT_READ_TOOL, CHAT_TEAM, CHAT_TOOL, chatDelivery, dmPair, everyone, findPerson, groupsOf, historyLine, isDm, label as chatLabel, listLine, makeMsg, receives, resolveTo, roomMembers, roomName, TEAMS, type ChatMember, type ChatMsg, type Rosters, type Team, withGwa, CHAT_ROOM, roomDocId, summarizeRoom } from './chat'
 import { ROLE } from './role'
 import { cutoffDay, nextCursorOf, runArchive, usageOf, type Doc } from './archive'
 import { lookOf, officePixelSvg, relColor, STATE_COLOR } from './pixel'
@@ -764,6 +764,7 @@ const rosters: Rosters = {}
 let teamSent = '' // 저장 공간에 마지막으로 쓴 우리 팀 명단
 let chatBusy = false
 let chatAgain = false
+let roomsBuilt = false // 이 세션에서 방 요약을 모두 다시 만들었는가
 const DB = 'mcp__claude-artifacts__'
 
 // 장치가 저장 공간 도구를 부른다(차단 검사를 건너뛰는 장치 호출)
@@ -869,6 +870,27 @@ async function chatDeliver($: EngineInterface, to: ChatMember, msgs: ChatMsg[]) 
 
 const lastFile = (r: string) => `${r}/${CHAT_DIR}/${ROLE}.받음`
 
+// 방 요약을 원래 메시지로 다시 계산해 쓴다(rooms를 비우면 저장 공간에 있는 모든 방)
+async function refreshRooms($: EngineInterface, slug: string, rooms?: Set<string>) {
+  const read = async (where?: unknown[]) => {
+    const out: ChatMsg[] = []
+    let cursor: string | null = null
+    for (let i = 0; i < 100; i++) {
+      const text = await dbCall($, 'db_query', { slug, collection: CHAT, ...(where ? { where } : {}), limit: 1000, ...(cursor ? { cursor } : {}) })
+      for (const d of docsOf(text)) if (typeof d.data.at === 'number') out.push(d.data as unknown as ChatMsg)
+      cursor = nextCursorOf(text)
+      if (!cursor) break
+    }
+    return out
+  }
+  const byRoom = new Map<string, ChatMsg[]>()
+  if (rooms) for (const room of rooms) byRoom.set(room, await read([{ field: 'room', op: '==', value: room }]))
+  else for (const m of await read()) byRoom.set(m.room, [...(byRoom.get(m.room) ?? []), m])
+  const at = kstNow()
+  const ops = [...byRoom].map(([room, msgs]) => ({ op: 'set', path: `${CHAT_ROOM}/${roomDocId(room)}`, data: summarizeRoom(room, msgs, rosters, at) }))
+  for (let i = 0; i < ops.length; i += 50) await dbCall($, 'db_write', { slug, ops: ops.slice(i, i + 50) })
+}
+
 // 저장 공간을 살펴 새 메시지를 전한다
 async function pollChat($: EngineInterface) {
   if (chatBusy) {
@@ -881,6 +903,11 @@ async function pollChat($: EngineInterface) {
     const slug = await slugOf($, r)
     if (!slug) return
     await syncRosters($, r, slug)
+    // 세션마다 처음 한 번은 방 요약을 모두 다시 만든다(꺼져 있던 동안 상황판에서 부장님이 보낸 말, 보관으로 지운 말)
+    if (!roomsBuilt) {
+      await refreshRooms($, slug)
+      roomsBuilt = true
+    }
     const saved = Number((await readText($, lastFile(r)))?.trim() ?? NaN)
     if (!Number.isFinite(saved)) {
       // 처음 켤 때는 지난 메시지를 다시 전하지 않는다
@@ -890,6 +917,8 @@ async function pollChat($: EngineInterface) {
     const got = docsOf(await dbCall($, 'db_query', { slug, collection: CHAT, where: [{ field: 'at', op: '>', value: saved }], orderBy: 'at', limit: 100 }))
     const msgs = got.map(d => d.data as unknown as ChatMsg).filter(m => typeof m.at === 'number').sort((a, b) => a.at - b.at)
     if (!msgs.length) return
+    // 새 메시지가 들어온 방의 요약을 다시 계산한다(전하기보다 먼저: 상황판 목록과 안 읽은 수)
+    await refreshRooms($, slug, new Set(msgs.map(m => m.room))).catch(() => $.ui.log('채팅 방 요약을 고치지 못했습니다.'))
     const mine = rosters[MY_TEAM] ?? []
     for (const p of mine) {
       const list = msgs.filter(m => receives(m, p.id))
@@ -1038,6 +1067,7 @@ async function archiveRun($: EngineInterface, force = false): Promise<string> {
       },
       Date.now(),
     )
+    if (res.removed) await refreshRooms($, slug).catch(() => $.ui.log('보관 뒤 채팅 방 요약을 고치지 못했습니다.'))
     if (res.done) await $.fs.write(archiveMark(r), `${today}\n`)
     return res.text
   } catch (err) {

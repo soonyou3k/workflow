@@ -1,7 +1,7 @@
 // 회사 채팅 규칙 시험. 작성: 시스템구축팀 과장
 import { expect, test } from 'claude-code/testing'
 import {
-  BOSS, chatDelivery, withGwa, dmRoom, everyone, groupsOf, kst, makeMsg, needsBossOk, receives, resolveTo, roomMembers, roomName, unreadCount,
+  BOSS, chatDelivery, withGwa, roomDocId, summarizeRoom, ROOM_ATS, dmRoom, everyone, groupsOf, kst, makeMsg, needsBossOk, receives, resolveTo, roomMembers, roomName, unreadCount,
   type ChatMember, type Rosters,
 } from '../hooks/chat'
 
@@ -76,4 +76,22 @@ test('시스템구축팀 과장이 남의 채팅을 보면 부장 허가', () =>
   expect(needsBossOk({ room: 'dm:boss|han-doyun' }, me)).toBe(true)
   expect(needsBossOk({ of: '서지민' }, me)).toBe(true)
   expect(needsBossOk({ of: '과장 오세진' }, me)).toBe(false)
+})
+
+test('방 요약: 마지막 메시지, 최근 시각과 보낸 사람, 메시지 수. 방 문서 이름은 : 와 | 를 _ 로', () => {
+  expect(roomDocId('dm:boss|han-doyun')).toBe('dm_boss_han-doyun')
+  expect(roomDocId('story')).toBe('story')
+  const at = Date.UTC(2026, 11, 6, 10, 0)
+  const a = makeMsg(jimin, 'story', '첫 말', at, R).data
+  const b = makeMsg(han, 'story', '둘째 말', at + 1000, R).data
+  const c = makeMsg(han, 'dm:han-doyun|seo-jimin', '다른 방', at + 2000, R).data
+  const sum = summarizeRoom('story', [b, c, a], R, '2026-12-06 19:00')
+  expect(sum).toEqual({ room: 'story', members: ['han-doyun', 'seo-jimin', 'boss'], last: { at: at + 1000, from: 'han-doyun', fromName: '한도윤', fromRank: '과장', text: '둘째 말' }, ats: [[at, 'seo-jimin'], [at + 1000, 'han-doyun']], count: 2, updated: '2026-12-06 19:00' })
+  // 메시지가 없는 방은 방 사람 규칙으로, 최근 ROOM_ATS건만 담는다
+  expect(summarizeRoom('system', [], R, 'x')).toMatchObject({ members: ['oh-sejin', 'im-seojun', 'boss'], last: null, ats: [], count: 0 })
+  const many = Array.from({ length: ROOM_ATS + 5 }, (_, i) => makeMsg(jimin, 'story', String(i), at + i, R).data)
+  const big = summarizeRoom('story', many, R, 'x')
+  expect(big.count).toBe(ROOM_ATS + 5)
+  expect(big.ats.length).toBe(ROOM_ATS)
+  expect(big.ats[0]![0]).toBe(at + 5)
 })

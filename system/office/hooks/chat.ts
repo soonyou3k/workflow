@@ -183,3 +183,34 @@ export function needsBossOk(input: { room?: unknown; of?: unknown }, me: Pick<Ch
   if (pair) return !pair.includes(me.id)
   return false
 }
+
+// ── 방 요약(부장 승인, 2026-12-06) ──
+// 상황판은 최근 메시지 일부만 받으므로, 채팅 목록과 안 읽은 수는 방마다 요약 문서로 센다.
+// chatroom/<방 문서 이름>: { room, members, last, ats: [[at, 보낸 사람]…](최근 ROOM_ATS건, 시간순), count, updated }
+// 두 세션의 장치가 새 메시지를 볼 때마다 그 방 메시지 전체로 다시 계산해 쓴다. 원래 메시지에서 늘 같은 결과가 나오므로
+// 두 장치가 함께 써도 어긋나지 않는다.
+export const CHAT_ROOM = 'chatroom'
+export const ROOM_ATS = 500
+export const roomDocId = (room: string) => room.replace(/[:|]/g, '_')
+
+export type RoomSummary = {
+  room: string
+  members: string[]
+  last: { at: number; from: string; fromName: string; fromRank: string; text: string } | null
+  ats: [number, string][]
+  count: number
+  updated: string
+}
+
+export function summarizeRoom(room: string, msgs: ChatMsg[], r: Rosters, updated: string): RoomSummary {
+  const list = msgs.filter(m => m.room === room && typeof m.at === 'number').sort((a, b) => a.at - b.at)
+  const lm = list[list.length - 1]
+  return {
+    room,
+    members: lm?.members?.length ? lm.members : roomMembers(room, r),
+    last: lm ? { at: lm.at, from: lm.from, fromName: lm.fromName, fromRank: lm.fromRank, text: lm.text } : null,
+    ats: list.slice(-ROOM_ATS).map(m => [m.at, m.from] as [number, string]),
+    count: list.length,
+    updated,
+  }
+}

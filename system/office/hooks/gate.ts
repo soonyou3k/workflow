@@ -35,7 +35,7 @@
 // 누구도 도구로 쓰거나 고치거나 지울 수 없다. 시스템구축팀 과장은 팀 대화에 끼지 않는다.
 //
 // 회사 채팅(부장 지시, 2026-12-06): 과장, 직원, 시스템구축팀 과장과 사원은 채팅 도구(chat, chat_read)로 핸드폰 채팅을 한다.
-// 저장 공간 chat/, chatteam/, chatread/ 는 장치와 상황판만 쓰고, 누구도 도구로 읽거나 고치지 못한다(채팅은 채팅 도구로 본다).
+// 저장 공간 chat/, chatteam/, chatread/, chatroom/ 은 장치와 상황판만 쓰고, 누구도 도구로 읽거나 고치지 못한다(채팅은 채팅 도구로 본다).
 // 시스템구축팀 과장이 남의 채팅(자기가 들어 있지 않은 방, 남의 핸드폰)과 저장 공간 chat/ 을 볼 때는 볼 때마다 부장 허가를 받는다.
 //
 // 팀 연락 기록(부장 지시, 2026-12-06): 두 팀 과장이 다른 세션에 글을 보내는 도구로 주고받은 글을
@@ -99,11 +99,11 @@ const talkPath = (p: unknown): boolean => {
   const t = p.replace(/^\/+|\/+$/g, '')
   return t === '' || t === 'talk' || t.startsWith('talk/')
 }
-// 회사 채팅(chat/, chatteam/, chatread/)
+// 회사 채팅(chat/, chatteam/, chatread/, chatroom/)
 const chatPath = (p: unknown): boolean => {
   if (typeof p !== 'string') return false
   const t = p.replace(/^\/+|\/+$/g, '')
-  return t === '' || /^(chat|chatteam|chatread)(\/|$)/.test(t)
+  return t === '' || /^(chat|chatteam|chatread|chatroom)(\/|$)/.test(t)
 }
 // 팀 연락 기록(contact/)
 const contactPath = (p: unknown): boolean => {

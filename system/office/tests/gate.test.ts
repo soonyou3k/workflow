@@ -672,8 +672,8 @@ test('회사 채팅: 채팅 도구는 회사 사람만, 저장 공간은 장치�
   expect(await kind(lead, READ, { room: 'dm:han-doyun|seo-jimin' }, sys())).toBe('허가')
   expect(await kind(lead, READ, { of: '한도윤' }, sys())).toBe('허가')
   expect(await kind(other, READ, {}, sys())).toBe('막힘')
-  // 저장 공간 chat/, chatteam/, chatread/: 누구도 도구로 쓰지 못하고, 읽기는 시스템구축팀 과장만 부장 허가
-  for (const col of ['chat', 'chatteam', 'chatread']) {
+  // 저장 공간 chat/, chatteam/, chatread/, chatroom/: 누구도 도구로 쓰지 못하고, 읽기는 시스템구축팀 과장만 부장 허가
+  for (const col of ['chat', 'chatteam', 'chatread', 'chatroom']) {
     expect(await kind(lead, `${A}db_query`, { slug: SLUG, collection: col }, lc())).toBe('막힘')
     expect(await kind(lead, `${A}db_query`, { slug: SLUG, collection: col }, sys())).toBe('허가')
     expect(await kind(lead, `${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: `${col}/x`, data: {} }] }, sys())).toBe('막힘')

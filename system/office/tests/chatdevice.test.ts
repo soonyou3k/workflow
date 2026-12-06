@@ -108,6 +108,9 @@ test('보내면 chat/ 에 한 건, 새 메시지는 우리 팀 사람에게 한 
   expect(log.spawns[0]).toContain('과장 한도윤: 오늘 3시 회의입니다.')
   expect(log.submits.length).toBe(0)
   await settle(() => db.has('chatread/seo-jimin'))
+  // 방 요약: 새 메시지가 들어온 방을 다시 계산해 쓴다
+  await settle(() => Number((db.get('chatroom/story')?.data as { count?: number } | undefined)?.count) === 1)
+  expect(db.get('chatroom/story')!.data).toMatchObject({ room: 'story', count: 1, last: { from: 'han-doyun', text: '오늘 3시 회의입니다.' } })
   expect((db.get('chatread/seo-jimin')!.data.rooms as Record<string, number>).story).toBe(sent[0]!.data.at)
 
   // 3. 부장님이 상황판에서 과장에게 1:1로 보낸 메시지는 과장 차례에 넣는다
@@ -117,6 +120,8 @@ test('보내면 chat/ 에 한 건, 새 메시지는 우리 팀 사람에게 한 
   await $.tool.call({ tool: 'mcp__office__chat', to: '서지민', text: '확인 부탁합니다.' } as never)
   await settle(() => log.submits.length > 0)
   expect(log.submits[0]).toContain('부장 규냥: 한 과장, 잠깐 와요.')
+  await settle(() => db.has('chatroom/dm_boss_han-doyun'))
+  expect(db.get('chatroom/dm_boss_han-doyun')!.data).toMatchObject({ room: 'dm:boss|han-doyun', count: 1, members: ['boss', 'han-doyun'] })
   // 같은 메시지를 두 번 전하지 않는다
   await $.tool.call({ tool: 'mcp__office__chat', to: '서지민', text: '한 번 더' } as never)
   await settle(() => log.spawns.length + log.sends.length >= 3)
