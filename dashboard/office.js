@@ -53,9 +53,14 @@
   }
 
   // 앉은 그림(sprites/sit-<자세>.png, 칸 크기와 기준점은 sprites/sit.js). 그림이 없는 직원은 선 그림의 윗몸만 그린다
-  const SITI = {};
+  // 면접 지원자 앉은 그림은 sprites/applicants-sit-front.png와 applicants-sit.js(앞모습만). 화면의 지원자 아이디는 Chars.ALIAS로 그림 아이디로 바꾼다
+  const SITI = {}, APPSITI = {};
   for (const pose of ['front', 'back', 'left', 'right']) { const im = new Image(); im.onload = () => { SITI[pose] = im }; im.src = `sprites/sit-${pose}.png` }
-  const sitInfo = (id, pose) => { const M = window.SIT, i = M ? M.ids.indexOf(id) : -1; return i >= 0 && SITI[pose] ? { i, m: M[pose], im: SITI[pose] } : null };
+  { const im = new Image(); im.onload = () => { APPSITI.front = im }; im.src = 'sprites/applicants-sit-front.png' }
+  const sitInfo = (id, pose) => {
+    const M = window.SIT, i = M ? M.ids.indexOf(id) : -1; if (i >= 0 && SITI[pose]) return { i, m: M[pose], im: SITI[pose] };
+    const A = window.APPSIT, aid = Chars.ALIAS[id] || id, j = A ? A.ids.indexOf(aid) : -1; return j >= 0 && A[pose] && APPSITI[pose] ? { i: j, m: A[pose], im: APPSITI[pose] } : null;
+  };
   // 회의실 양 끝 자리: 방석 높이(y632) 아래에서 탁자와 겹치는 곳(다리)은 그리지 않는다
   function tableClip() {
     g.beginPath(); g.rect(0, 0, W, H);

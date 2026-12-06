@@ -259,6 +259,7 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
 <script src="chars.js"></script>
 <script src="maps/pieces.js"></script>
 <script src="sprites/sit.js"></script>
+<script src="sprites/applicants-sit.js"></script>
 <script src="office.js"></script>
 <script>
 {
@@ -304,7 +305,7 @@ const stageEl=document.getElementById('stage');let U=1;
 new ResizeObserver(()=>{U=stageEl.clientWidth/LW;document.getElementById('app').style.setProperty('--u',U);if(D)place()}).observe(stageEl);
 function shade(hex,k){const n=parseInt(hex.slice(1),16);const f=v=>Math.max(0,Math.min(255,Math.round(v*k)));return'#'+[f(n>>16),f(n>>8&255),f(n&255)].map(v=>v.toString(16).padStart(2,'0')).join('')}
 Chars.useSheets(SPRITE_IDS,{front:'sprites/front.png',back:'sprites/back.png',left:'sprites/left.png',right:'sprites/right.png'}).then(()=>{if(D){party();info()}});
-// 면접 지원자 그림 24명(부장이 준 그림, 2026-12-06). 앉은 그림을 받기 전까지 앉을 때는 선 그림의 윗몸만 그린다
+// 면접 지원자 그림 24명(부장이 준 그림, 2026-12-06). 비서실 의자에서는 앉은 앞모습(sprites/applicants-sit-front.png), 부장실 손님 의자에서는 등받이에 가리므로 선 뒷모습의 윗몸을 그린다
 const APP_LOOKS=24;Chars.useSheets(Array.from({length:APP_LOOKS},(_,i)=>'applicant-'+(i+1)),{front:'sprites/applicants-front.png',back:'sprites/applicants-back.png',left:'sprites/applicants-left.png',right:'sprites/applicants-right.png'});
 // 면접 지원자(저장 공간 status/applicants: {at, list:[{id, name, look, state}]}). 과장이 쓴다(비서실 직원을 뽑으면 비서실 직원이 쓴다).
 // state: '도착'(공용 로비에서 기다림), '부장실 대기'(비서실), '부장실 면담'(부장실 손님 의자), '퇴장'(승강기로 걸어가 사라짐). look: 지원자 그림 번호 1~24
