@@ -372,7 +372,7 @@ function rotate(){if(!D||D.hold)return;const now=Date.now(),R=Office.REST;
     if(reduce){p.spot=ns;const a=approach(ns);p.pos={...a[a.length-1]};p.path=[]}else{p.path=route(p.spot,ns);p.spot=ns}}
   try{localStorage.setItem('office-spots',JSON.stringify(Object.fromEntries(people.map(p=>[p.id,p.spot]))))}catch(e){}
 }
-const ACT_ICON=s=>s.act==='tv'?'📺':s.act==='vend'?(s.what==='snack'?'🍫':'🥤'):s.act==='pantry'?(s.what==='snack'?'🍪':'☕'):s.act==='seat'?'☕':'';
+const ACT_ICON=s=>s.act==='tv'?'📺':s.act==='vend'?(s.what==='snack'?'🍫':'🥤'):s.act==='pantry'?(s.what==='snack'?'🍪':'🍵'):s.act==='seat'?'😌':'';
 const ACT_GO={toilet:'화장실로',vend:'자판기로',tv:'TV 보러',pantry:'탕비실로',seat:'자리 옮기는 중'};
 // 실제 대화 말풍선(저장 공간 talk/ 의 새 말). 이름 → {parts, whisper, at}
 const SAY={};
