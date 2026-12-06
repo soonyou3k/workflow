@@ -225,6 +225,50 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
 .hint{font-size:12px;color:var(--dim);margin:8px 0 0}
 [data-p][hidden]{display:none!important}
 .node{font-size:12px}.hud .node{color:#c3c9e8}
+/* 회사 채팅(부장 지시, 2026-12-06): 창은 상황판 모양, 창 안 핸드폰만 시안 색(하늘빛 회색 바탕, 내 말은 노란 말풍선). 카카오톡 이름과 표지는 쓰지 않는다 */
+#phone.pop.mid{width:min(400px,calc(100% - 28px));height:min(720px,calc(100% - 170px));max-height:none;overflow:hidden;display:flex;flex-direction:column}#phone.pop.mid[hidden]{display:none}
+#phbox{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
+.phpick{flex:none;display:flex;flex-wrap:wrap;gap:4px}
+.phpick button{font-size:11px;line-height:1.3;padding:2px 7px;border:1px solid #6f78a3;border-radius:10px;background:transparent;color:#ccd2ee;cursor:pointer}
+.phpick button:hover{border-color:#fee500}.phpick button[aria-checked=true]{background:#fee500;border-color:#fee500;color:#222;font-weight:bold}.phpick button:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.phfr{flex:1;min-height:0;width:100%;max-width:340px;align-self:center;border:8px solid #111;border-radius:30px;background:#fff;color:#222;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 0 0 2px #000}
+.phsb{flex:none;height:22px;display:flex;justify-content:space-between;padding:3px 16px 0;font-size:11px;color:#222}
+.phscr{flex:1;min-height:0;display:flex;flex-direction:column}
+.phlh{flex:none;display:flex;justify-content:space-between;align-items:center;padding:4px 12px 6px 14px}.phlh b{font-size:17px}
+.phlh button,.phrh button{background:none;border:0;cursor:pointer;color:#222;font-size:18px;line-height:1;padding:2px 6px;min-height:28px}
+.phlh button:focus-visible,.phrh button:focus-visible{outline:2px solid #3d85c6}
+.phlist{flex:1;min-height:0;overflow:auto}
+.phit{all:unset;box-sizing:border-box;display:flex;gap:10px;align-items:center;width:100%;padding:7px 12px;cursor:pointer}
+.phit:hover{background:#f4f4f4}.phit:focus-visible{outline:2px solid #3d85c6;outline-offset:-2px}
+.phav{flex:none;width:42px;height:42px;border-radius:15px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px;font-weight:bold;text-shadow:0 1px 0 #0003}
+.phav.gp{background:#9bb3c9;display:grid;align-items:stretch;justify-content:stretch;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px;padding:4px}.phav.gp i{border-radius:5px;display:block}
+.phav.sm{width:34px;height:34px;border-radius:13px;font-size:13px}.phav.sp{visibility:hidden}
+.phtx{flex:1;min-width:0;display:flex;flex-direction:column}
+.phtx b{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.phtx b small{color:#999;font-weight:normal;margin-left:4px;font-size:12px}
+.phtx span{font-size:12px;color:#777;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.phmeta{flex:none;font-size:11px;color:#999;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.phmeta i{font-style:normal;background:#fa5a44;color:#fff;border-radius:10px;padding:0 6px;font-size:11px;line-height:16px;font-weight:bold}
+.phroom{flex:1;min-height:0;background:#b2c7d9;display:flex;flex-direction:column}
+.phrh{flex:none;display:flex;align-items:center;gap:4px;padding:2px 10px 6px 4px;font-size:14px}.phrh b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.phrh small{color:#555;font-size:12px}
+.phmsgs{flex:1;min-height:0;overflow:auto;padding:4px 10px 10px;display:flex;flex-direction:column;gap:6px}
+.phday{align-self:center;background:rgba(0,0,0,.15);color:#fff;font-size:11px;border-radius:10px;padding:1px 10px;margin:4px 0}
+.phm{display:flex;gap:6px;align-items:flex-start}.phm.cont{margin-top:-3px}.phm>div{min-width:0}
+.phnm{font-size:11px;color:#444;margin-bottom:3px}
+.phbw{display:flex;align-items:flex-end;gap:4px}
+.phb{background:#fff;color:#222;border-radius:4px 12px 12px 12px;padding:6px 9px;font-size:12.5px;line-height:1.5;max-width:200px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:keep-all}
+.pht{flex:none;font-size:10px;color:#556;white-space:nowrap;text-align:right;line-height:1.3}.pht em{display:block;color:#e8b400;font-style:normal;font-weight:bold;font-size:11px}
+.phm.me{justify-content:flex-end}.phm.me .phb{background:#fee500;border-radius:12px 4px 12px 12px;max-width:230px}.phm.me .phbw{flex-direction:row-reverse}
+.phnone{margin:auto;color:#556;font-size:12px;text-align:center;padding:20px;line-height:1.6}
+.phin{flex:none;background:#fff;display:flex;align-items:flex-end;gap:6px;padding:7px 8px}
+.phin textarea{flex:1;resize:none;height:32px;max-height:88px;background:#f2f2f2;color:#222;border:0;border-radius:16px;padding:6px 12px;font:12.5px/1.5 Galmuri11,sans-serif;color-scheme:light}
+.phin textarea:focus{outline:2px solid #e8c800}
+.phin button{flex:none;background:#fee500;color:#222;border:0;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer;min-height:32px}.phin button:disabled{background:#f6f1b0;color:#a09a70;cursor:default}
+.phin.ro{justify-content:center;font-size:12px;color:#777;padding:10px}
+.who2 .phb2{font-size:11px;min-height:24px;padding:2px 8px 4px;margin-top:4px}
+/* 배치도: 메시지를 보내거나 받은 사람 머리 위에 잠깐 뜨는 핸드폰 */
+.phpop{position:absolute;left:50%;top:0;z-index:5;pointer-events:none;font-style:normal;font-weight:normal;font-size:calc(12px*var(--u));line-height:1;filter:drop-shadow(0 1px 0 #000);animation:phpop 3s ease-out forwards}
+@keyframes phpop{0%{transform:translate(-50%,-60%) scale(.4);opacity:0}10%{transform:translate(-50%,calc(-100% - 2px*var(--u))) scale(1.2);opacity:1}18%,30%,42%{transform:translate(-50%,calc(-100% - 2px*var(--u))) rotate(-12deg)}24%,36%{transform:translate(-50%,calc(-100% - 2px*var(--u))) rotate(12deg)}50%,85%{transform:translate(-50%,calc(-100% - 2px*var(--u)));opacity:1}100%{transform:translate(-50%,calc(-100% - 7px*var(--u)));opacity:0}}
+@media(prefers-reduced-motion:reduce){.phpop{animation:none;transform:translate(-50%,calc(-100% - 2px*var(--u)))}}
 @media(max-width:960px){.quest{display:none}.hud{padding-bottom:12px}.maptabs{top:56px}.pop.left{top:96px}.pop.right{top:56px}}
 @media(prefers-reduced-motion:reduce){.node.now i,.dots i{animation:none}}
 </style>
@@ -247,6 +291,7 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
     <button data-w="hr" aria-pressed="false"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1h4v3H3zM1 5h8v4H1zM4 6h2v2H4z"/></svg>인사</button>
     <button data-w="rep" aria-pressed="false"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1h6v8H2zM3 3h4v1H3zM3 5h4v1H3zM3 7h2v1H3z"/></svg>보고함<b id="pn" hidden></b></button>
     <button data-w="memo" aria-pressed="false"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1h5l2 2v6H2zM3 3h3v1H3zM3 5h4v1H3zM3 7h4v1H3z"/></svg>메모</button>
+    <button data-w="phone" aria-pressed="false"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1h5v8H3zM4 2v5h3V2z"/></svg>채팅<b id="tn" hidden></b></button>
     <button class="mb" id="mbtn"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 2h8v6H1zM2 3l3 2 3-2v1L5 6 2 4z"/></svg>우체통<b id="mn" hidden></b></button>
   </nav>
   <section class="win pop left party" id="party" hidden><h2>팀원</h2><button class="x" data-close>닫기</button><div class="legend" id="legend"></div></section>
@@ -258,6 +303,7 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
     <p class="hint">업무평가, 정규직 전환, 승진, 포상, 연봉협상, 징계, 감봉, 해고는 장면이나 팀원 창에서 직원을 누르면 열리는 직원 창에서 합니다.</p></section>
   <section class="win pop mid" id="rep" hidden><h2>보고함 <small>과장이 올린 보고</small></h2><button class="x" data-close>닫기</button><div id="replist"></div></section>
   <section class="win pop mid" id="memo" hidden><h2>메모 <small>부장님 개인 메모장 · 과장과 직원은 볼 수 없음</small></h2><button class="x" data-close>닫기</button><div id="memobox"></div></section>
+  <section class="win pop mid" id="phone" hidden><h2>채팅 <small id="phsub"></small></h2><button class="x" data-close>닫기</button><div id="phbox"></div></section>
   <div class="notice" id="notice" role="status" hidden><b>새 보고</b><span id="ntext"></span><button id="nopen">보기</button><button id="nclose">닫기</button></div>
   <section class="win pop right info" id="info" hidden></section>
   <div class="modal" id="modal" hidden><section class="win dlg" id="dlg" role="dialog" aria-modal="true"></section></div><p class="toast" id="toast" hidden></p>
@@ -721,7 +767,8 @@ function info(){
   el.innerHTML=`<h2>${esc(p.rank)} ${esc(p.name)}</h2><button class="x" aria-label="닫기">닫기</button>
    <div class="who2"><canvas width="88" height="104"></canvas><div><b>${esc(p.rank)} ${esc(p.name)}</b><span style="color:var(--dim);font-size:12px">${esc(p.role||'팀원')} · ${esc(p.state)} · 마친 작업 ${p.papers}건</span>
      <div class="meter"><span>열정</span><span class="bar" style="--c:#ef7b5b"><b style="width:${s.열정??0}%"></b></span><span>${s.열정??'-'}</span></div>
-     <div class="meter"><span>행복</span><span class="bar" style="--c:#7bd389"><b style="width:${s.행복도??0}%"></b></span><span>${s.행복도??'-'}</span></div></div></div>
+     <div class="meter"><span>행복</span><span class="bar" style="--c:#7bd389"><b style="width:${s.행복도??0}%"></b></span><span>${s.행복도??'-'}</span></div>
+     <button class="kb phb2" data-phone>📱 핸드폰 보기</button></div></div>
    <div class="ctabs">${CT.map(k=>`<button aria-pressed="${k===ctab}" data-c="${k}">${k}</button>`).join('')}</div>
    <div data-p="인사 파일"${ctab==='인사 파일'?'':' hidden'}><dl class="kv"><dt>성별·나이</dt><dd>${esc(p.gender)} · 만 ${esc(p.age)}세</dd><dt>연차</dt><dd>${p.employment==='비정규직'?'계약 1년':esc(p.year)+'년차'}</dd><dt>고용 형태</dt><dd>${esc(p.employment)}</dd><dt>연봉</dt><dd>${p.salary!=null?Number(p.salary).toLocaleString('ko-KR')+'만 원':'-'}</dd><dt>입사일</dt><dd>${esc(p.joined)}</dd>${p.contractEnd?`<dt>계약 만료</dt><dd>${esc(p.contractEnd)}</dd>`:''}</dl>
      <div class="goal"><span style="color:var(--gold)">목표</span> ${esc(g.내용||'-')}<div class="meter"><span>달성</span><span class="bar" style="--c:#f2c45c"><b style="width:${g.달성도??0}%"></b></span><span>${g.달성도??0}%</span></div><span style="color:var(--dim);font-size:11px">${esc(g.기준||'')}</span></div>
@@ -732,6 +779,7 @@ function info(){
    <div class="acts">${HRT.map(k=>`<button class="kb${['징계','감봉','해고'].includes(k)?' warn':''}" data-k="${esc(k)}">${esc(k)}</button>`).join('')}</div>`;
   el.querySelectorAll('.ctabs button').forEach(b=>b.onclick=()=>{ctab=b.dataset.c;info()});
   el.querySelectorAll('.acts [data-k]').forEach(x=>x.onclick=()=>askRequest(x.dataset.k,p));
+  el.querySelector('[data-phone]').onclick=()=>openPhone(p.id);
   el.querySelector('.x').onclick=()=>select(null);portrait(el.querySelector('.who2 canvas'),p,1);
   el.querySelectorAll('.msg canvas').forEach(cn=>portrait(cn,p));
   const box=el.querySelector('.msgs');if(!box.hidden)box.scrollTop=box.scrollHeight;
@@ -892,8 +940,11 @@ async function initCaps(){
       if(fresh.length)notice(fresh)},()=>{});
     if(owner)db.collection('notes').onSnapshot(q=>{notes=Object.fromEntries(q.docs.filter(d=>d.exists).map(d=>[d.id,d.data()]));if(sel&&ctab==='기억 노트')info()},()=>{});
     if(owner)db.collection('memos').onSnapshot(q=>{memos=q.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()}));memoUI()},()=>{});
+    // 회사 채팅(chatteam/, chatread/, chat/). 부장만 본다
+    if(owner)chatSub();
   }
   memoUI();
+  phoneUI();
   cmdbar();
 }
 // status/<직원 아이디>: {state, task, updated, at}, status/team: {project, stage, meeting, at}
@@ -1016,6 +1067,176 @@ function memoUI(){
   else if(!document.getElementById('mtext')||(document.activeElement!==document.getElementById('mtext')&&!memoDirty&&!memoDel))memoEditor();
 }
 memoUI();
+// ── 회사 채팅(부장 지시, 2026-12-06): 카카오톡처럼 생긴 핸드폰 채팅 창 ──
+// 저장 공간 형식과 방 사람 규칙은 system/office/hooks/chat.ts와 똑같다(한쪽을 바꾸면 다른 쪽도 고친다).
+// - chatteam/<story|system>: {team, updated, members:[{id, name, rank, lead, agent?, dept?}]}. 그 팀 세션의 장치가 쓴다. dept '비서실'은 두 단톡방에 모두 든다
+// - chat/<YYYYMMDDHHMMSSmmm>-<보낸 사람 아이디>: {day, t, at, room, from, fromName, fromRank, text, members}. day·t·문서 이름은 한국 시각
+// - chatread/<아이디>: {rooms:{<방>: 마지막으로 읽은 at}}. 상황판은 부장 것(chatread/boss)만 쓴다
+// 방: 'story'(스토리기획팀 단톡방), 'system'(시스템구축팀 단톡방), 'dm:<아이디>|<아이디>'(아이디 순서대로)
+// 부장은 '내 핸드폰'으로 읽고 쓰고, 다른 사람 핸드폰은 보기만 한다. 남의 읽음 기록은 바꾸지 않는다
+const CH_TEAMS=['story','system'],CH_TEAM_NAME={story:'스토리기획팀',system:'시스템구축팀'},CH_MAX=2000,CH_SEC='비서실';
+const CH_BOSS={id:'boss',name:'규냥',rank:'부장',lead:false};
+let chRoster={},chReads={},chReadsReady=false,chMsgs=[],chSeen=null,chReady=false,chOwner='boss',chRoom=null,chPick=false,chKey='',chStick='',chBusy=false;
+const chDraft={},chMark={};
+const chIsSec=m=>!!m&&m.dept===CH_SEC;
+const chSecs=()=>CH_TEAMS.flatMap(t=>(chRoster[t]||[]).filter(chIsSec));
+// 회사 사람 모두(부장 먼저, 같은 사람은 한 번만)
+function chEveryone(){const out=[CH_BOSS];for(const t of CH_TEAMS)for(const m of chRoster[t]||[])if(!out.some(x=>x.id===m.id))out.push(m);return out}
+const chDmRoom=(a,b)=>`dm:${[a,b].sort().join('|')}`;
+const chPair=room=>{const m=/^dm:([^|]+)\|([^|]+)$/.exec(String(room));return m?[m[1],m[2]]:null};
+// 방 사람 아이디(chat.ts roomMembers와 같다)
+function chRoomMembers(room){
+  if(room==='story'||room==='system'){const own=(chRoster[room]||[]).filter(m=>!chIsSec(m)).map(m=>m.id),sec=chSecs().map(m=>m.id);return[...new Set([...own,CH_BOSS.id,...sec])]}
+  return chPair(room)||[]}
+// 이 사람이 받을 메시지인가, 안 읽은 사람 수(보낸 사람 빼고). chat.ts receives, unreadCount와 같다
+const chReceives=(m,id)=>m.from!==id&&(m.members||[]).includes(id);
+const chUnreadCount=m=>(m.members||[]).filter(id=>id!==m.from&&((chReads[id]||{})[m.room]||0)<m.at).length;
+const chPad=(n,w=2)=>String(n).padStart(w,'0');
+// 한국 시각(chat.ts kst와 같다)
+function chKst(ms){const d=new Date(ms+9*3600e3);
+  const day=`${d.getUTCFullYear()}-${chPad(d.getUTCMonth()+1)}-${chPad(d.getUTCDate())}`,t=`${chPad(d.getUTCHours())}:${chPad(d.getUTCMinutes())}:${chPad(d.getUTCSeconds())}`;
+  return{day,t,id:`${day.replace(/-/g,'')}${t.replace(/:/g,'')}${chPad(d.getUTCMilliseconds(),3)}`}}
+// 보낼 메시지(chat.ts makeMsg와 같은 문서 이름과 칸)
+function chMakeMsg(me,room,text,at){const k=chKst(at);
+  return{path:`chat/${k.id}-${me.id}`,data:{day:k.day,t:k.t,at,room,from:me.id,fromName:me.name,fromRank:me.rank,text,members:chRoomMembers(room)}}}
+// 저장 공간에서 읽은 메시지를 고르게 맞춘다(칸이 빠졌으면 at으로 채운다)
+function chNorm(id,x){if(!x||typeof x.room!=='string'||x.from==null)return null;const at=Number(x.at);if(!isFinite(at))return null;const k=chKst(at);
+  return{id,at,room:x.room,from:String(x.from),fromName:String(x.fromName||x.from),fromRank:String(x.fromRank||''),text:String(x.text??''),
+    members:Array.isArray(x.members)?x.members.map(String):[],day:/^\d{4}-\d{2}-\d{2}$/.test(x.day)?x.day:k.day,t:/^\d{2}:\d{2}/.test(String(x.t||''))?String(x.t):k.t}}
+function chWho(id){if(id===CH_BOSS.id)return CH_BOSS;const e=chEveryone().find(m=>m.id===id);if(e)return e;
+  const p=people.find(q=>q.id===id&&!q.app);return p?{id:p.id,name:p.name,rank:p.rank}:{id,name:String(id),rank:''}}
+const chLabel=m=>`${m.rank?m.rank+' ':''}${m.name}`;
+// 얼굴: 상황판 직원이면 그 사람 색(L.shirt)에 성 한 글자, 아니면 회색에 성 한 글자
+const chColor=id=>{const p=people.find(q=>q.id===id&&!q.app);return p&&p.L?p.L.shirt:'#9aa0aa'};
+const chFace=(id,name,sm)=>`<span class="phav${sm?' sm':''}" style="background:${chColor(id)}" aria-hidden="true">${esc([...String(name||'?')][0]||'?')}</span>`;
+const chGroupFace=(room,me)=>`<span class="phav gp" aria-hidden="true">${chRoomMembers(room).filter(id=>id!==me).slice(0,4).map(id=>`<i style="background:${chColor(id)}"></i>`).join('')}</span>`;
+// 방 이름(그 핸드폰 주인이 보는 이름)
+function chRoomTitle(room,me){if(CH_TEAMS.includes(room))return CH_TEAM_NAME[room];const pr=chPair(room);if(!pr)return room;
+  const o=pr[0]===me?pr[1]:pr[1]===me?pr[0]:null;return o?chLabel(chWho(o)):`${chLabel(chWho(pr[0]))}, ${chLabel(chWho(pr[1]))}`}
+// 그 사람 핸드폰의 채팅 목록: 들어 있는 단톡방 + 들어 있고 메시지가 있는 1:1 방. 최근 메시지 순
+function chRooms(me){const out=new Map();
+  for(const t of CH_TEAMS)if(chRoomMembers(t).includes(me))out.set(t,{room:t,last:null,unread:0});
+  for(const m of chMsgs){if(CH_TEAMS.includes(m.room)){if(!out.has(m.room))continue}else{const pr=chPair(m.room);if(!pr||!pr.includes(me))continue}
+    if(!out.has(m.room))out.set(m.room,{room:m.room,last:null,unread:0});const r=out.get(m.room);r.last=m;
+    if(chReceives(m,me)&&((chReads[me]||{})[m.room]||0)<m.at)r.unread++}
+  return[...out.values()].sort((a,b)=>(b.last?b.last.at:-1)-(a.last?a.last.at:-1))}
+const chBossUnread=()=>chMsgs.filter(m=>chReceives(m,CH_BOSS.id)&&((chReads[CH_BOSS.id]||{})[m.room]||0)<m.at).length;
+function chWhen(m){if(m.day===chKst(Date.now()).day)return m.t.slice(0,5);if(m.day===chKst(Date.now()-864e5).day)return'어제';const[,mo,d]=m.day.split('-');return`${+mo}월 ${+d}일`}
+function chDayLine(day){const[y,mo,d]=day.split('-').map(Number);return`${y}년 ${mo}월 ${d}일 ${'일월화수목금토'[new Date(Date.UTC(y,mo-1,d)).getUTCDay()]}요일`}
+const phoneEl=document.getElementById('phone');
+const chShown=()=>!phoneEl.hidden&&document.visibilityState!=='hidden';
+function chatSub(){
+  db.collection('chatteam').onSnapshot(q=>{chRoster={};for(const d of q.docs){if(!d.exists||!CH_TEAMS.includes(d.id))continue;const v=d.data()||{};chRoster[d.id]=(Array.isArray(v.members)?v.members:[]).filter(m=>m&&m.id!=null).map(m=>({...m,id:String(m.id),name:String(m.name||m.id),rank:String(m.rank||'')}))}phoneUI()},()=>{});
+  db.collection('chatread').onSnapshot(q=>{chReads={};for(const d of q.docs){if(!d.exists)continue;const v=d.data()||{};chReads[d.id]=v.rooms&&typeof v.rooms==='object'?{...v.rooms}:{}}
+    // 보내는 중인 부장 읽음 기록은 받은 값보다 늦으면 남긴다
+    const b={...(chReads.boss||{})};for(const[k,v]of Object.entries(chMark))if(!(b[k]>=v))b[k]=v;chReads.boss=b;chReadsReady=true;phoneUI()},()=>{});
+  db.collection('chat').orderBy('at','desc').limit(500).onSnapshot(q=>{
+    const list=q.docs.filter(d=>d.exists).map(d=>chNorm(d.id,d.data())).filter(Boolean).sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id)).slice(-500);
+    const first=chSeen===null;if(first)chSeen=new Set();const fresh=list.filter(m=>!chSeen.has(m.id));for(const m of list)chSeen.add(m.id);
+    chMsgs=list;chReady=true;if(!first&&fresh.length)chArrive(fresh);phoneUI()},()=>{chReady=true;phoneUI()});
+}
+// 처음 불러온 뒤 새로 들어온 메시지: 부장님이 받는 것은 알림을 띄우고 [채팅] 버튼을 흔든다(그 방을 보고 있으면 띄우지 않는다).
+// 배치도에서는 보낸 사람과 받는 사람 머리 위에 📱을 잠깐 띄운다
+function chArrive(fresh){
+  const mine=fresh.filter(m=>chReceives(m,CH_BOSS.id)&&!(chShown()&&chOwner===CH_BOSS.id&&chRoom===m.room));
+  if(mine.length){const m=mine[mine.length-1];toast(`💬 ${m.fromRank?m.fromRank+' ':''}${m.fromName}: ${cut(m.text.replace(/\s+/g,' '),60)}${mine.length>1?` (외 ${mine.length-1}건)`:''}`);
+    const b=document.querySelector('#dock [data-w="phone"]');b.classList.remove('ring');void b.offsetWidth;b.classList.add('ring')}
+  const ids=new Set();for(const m of fresh){ids.add(m.from);for(const id of m.members)ids.add(id)}
+  for(const id of ids)phonePop(id);
+}
+function phonePop(id){const tag=ov.querySelector(`.tag[data-t="${CSS.escape(id===CH_BOSS.id?CHIEF.id:id)}"]`);if(!tag)return;
+  tag.querySelector('.phpop')?.remove();const n=document.createElement('b');n.className='phpop';n.textContent='📱';n.setAttribute('aria-hidden','true');tag.appendChild(n);setTimeout(()=>n.remove(),3000)}
+// 읽음: 부장님이 자기 핸드폰에서 방을 열어 보고 있으면 chatread/boss의 그 방 값을 마지막 메시지 at으로 고친다(다른 방 값은 그대로 둔다)
+function chMarkRead(){
+  if(!db||!owner||!chReadsReady||chOwner!==CH_BOSS.id||!chRoom||!chShown())return;
+  let last=0;for(const m of chMsgs)if(m.room===chRoom&&m.at>last)last=m.at;if(!last)return;
+  const rooms={...(chReads.boss||{})};if((rooms[chRoom]||0)>=last)return;
+  rooms[chRoom]=last;chMark[chRoom]=last;chReads.boss=rooms;const room=chRoom;
+  db.doc('chatread/boss').set({rooms}).catch(()=>{if(chMark[room]===last)delete chMark[room];toast('읽음 기록을 남기지 못했습니다.')});
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)phoneUI()});
+function chAutoSize(ta){ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,88)+'px'}
+async function chSend(){
+  const ta=document.querySelector('#phbox .phin textarea');if(!ta||chBusy||!db||chOwner!==CH_BOSS.id||!chRoom)return;
+  const pr=chPair(chRoom);if(pr&&!pr.includes(CH_BOSS.id))return;
+  const text=ta.value.trim();if(!text)return;
+  if(text.length>CH_MAX){toast(`한 번에 ${CH_MAX}자까지 보낼 수 있습니다. 지금 ${text.length}자입니다.`);return}
+  const room=chRoom,{path,data}=chMakeMsg(CH_BOSS,room,text,Date.now());
+  // 보낸 메시지가 화면에 들어오면 맨 아래로 내린다(chStick: 보낸 메시지 문서 이름)
+  chBusy=true;ta.value='';delete chDraft[room];chAutoSize(ta);chStick=path.slice(5);const sb=ta.parentElement.querySelector('button');if(sb)sb.disabled=true;
+  try{await db.doc(path).set(data)}
+  catch(e){chStick='';if(!ta.value){ta.value=text;chDraft[room]=text;chAutoSize(ta)}toast('메시지를 보내지 못했습니다. 저장 공간 연결을 확인해 주십시오.')}
+  finally{chBusy=false;phoneUI()}
+}
+// 채팅 창: 위에 누구 핸드폰을 볼지 고르는 칸, 아래에 핸드폰(채팅 목록 → 대화 화면)
+function phoneUI(){
+  const tn=document.getElementById('tn'),n=chReady&&chReadsReady?chBossUnread():0;tn.textContent=n>99?'99+':n;tn.hidden=!n;
+  const box=document.getElementById('phbox'),sub=document.getElementById('phsub');
+  if(!db||!owner){chKey='';sub.textContent='';box.innerHTML=`<p class="empty">${db?'채팅은 부장님 계정에서만 볼 수 있습니다.':'저장 공간에 연결되지 않았습니다. 저장 공간이 연결되면 채팅을 보고 쓸 수 있습니다.'}</p>`;return}
+  if(phoneEl.hidden)return;
+  if(chOwner!==CH_BOSS.id&&!chEveryone().some(m=>m.id===chOwner)&&!people.some(q=>q.id===chOwner&&!q.app)){chOwner=CH_BOSS.id;chRoom=null;chPick=false}
+  const mine=chOwner===CH_BOSS.id,me=chWho(chOwner);
+  sub.textContent=mine?'내 핸드폰 · 부장님이 직접 읽고 씁니다':`${chLabel(me)}의 핸드폰 · 보기만 합니다`;
+  if(!box.querySelector('.phfr')){chKey='';box.innerHTML='<div class="phpick" role="radiogroup" aria-label="누구 핸드폰을 볼지"></div><div class="phfr"><div class="phsb"><span class="phclock"></span><span aria-hidden="true">▂▄▆ 🔋</span></div><div class="phscr"></div></div>';
+    box.querySelector('.phpick').addEventListener('click',e=>{const b=e.target.closest('[data-o]');if(!b||b.dataset.o===chOwner)return;chOwner=b.dataset.o;chRoom=null;chPick=false;phoneUI()})}
+  // 고르는 칸: 내 핸드폰(부장님) 먼저, 그 뒤로 chatteam 문서의 모든 사람
+  const all=chEveryone().filter(m=>m.id!==CH_BOSS.id);if(!mine&&!all.some(m=>m.id===chOwner))all.push(me);
+  const ph=`<button role="radio" data-o="${CH_BOSS.id}" aria-checked="${mine}">내 핸드폰</button>`+all.map(m=>`<button role="radio" data-o="${esc(m.id)}" aria-checked="${m.id===chOwner}">${esc(chLabel(m))}</button>`).join('');
+  const pick=box.querySelector('.phpick');if(pick.dataset.h!==ph){pick.innerHTML=ph;pick.dataset.h=ph}
+  box.querySelector('.phclock').textContent=chKst(Date.now()).t.slice(0,5);
+  const scr=box.querySelector('.phscr'),key=`${chOwner}|${chRoom||''}|${chPick?1:0}`,fresh=key!==chKey;chKey=key;
+  if(!chReady){scr.innerHTML='<p class="phnone">불러오는 중입니다.</p>';chKey='';return}
+  if(chPick&&mine){// 새 1:1: 사람을 고르면 그 사람과의 방을 연다(첫 말을 보내야 방이 생긴다)
+    if(fresh){scr.innerHTML='<div class="phlh"><span style="display:flex;align-items:center;gap:2px"><button data-back aria-label="채팅 목록으로">‹</button><b>새 1:1 채팅</b></span></div><div class="phlist"></div>';
+      scr.querySelector('[data-back]').onclick=()=>{chPick=false;phoneUI()};
+      scr.querySelector('.phlist').addEventListener('click',e=>{const b=e.target.closest('[data-to]');if(!b)return;chPick=false;chRoom=chDmRoom(CH_BOSS.id,b.dataset.to);phoneUI();scr.querySelector('.phin textarea')?.focus()})}
+    const ps=chEveryone().filter(m=>m.id!==CH_BOSS.id);
+    scr.querySelector('.phlist').innerHTML=ps.length?ps.map(m=>`<button class="phit" data-to="${esc(m.id)}">${chFace(m.id,m.name)}<span class="phtx"><b>${esc(chLabel(m))}</b><span>${esc(m.dept||CH_TEAM_NAME[CH_TEAMS.find(t=>(chRoster[t]||[]).some(x=>x.id===m.id))]||'')}</span></span></button>`).join(''):'<p class="phnone">아직 채팅 명단이 없습니다.</p>';
+    return}
+  chPick=false;
+  if(!chRoom){// 채팅 목록
+    if(fresh){scr.innerHTML=`<div class="phlh"><b>채팅</b>${mine?'<button data-new aria-label="새 1:1 채팅 열기" title="새 1:1 채팅">＋</button>':''}</div><div class="phlist"></div>`;
+      const nb=scr.querySelector('[data-new]');if(nb)nb.onclick=()=>{chPick=true;phoneUI()};
+      scr.querySelector('.phlist').addEventListener('click',e=>{const b=e.target.closest('[data-room]');if(!b)return;chRoom=b.dataset.room;phoneUI()})}
+    const rooms=chRooms(chOwner),grp=r=>CH_TEAMS.includes(r);
+    const html=rooms.map(r=>{const l=r.last,pr=chPair(r.room),o=pr?(pr[0]===chOwner?pr[1]:pr[0]):null,title=chRoomTitle(r.room,chOwner);
+      const prev=l?(grp(r.room)?`${l.fromName}: `:'')+l.text.replace(/\s+/g,' '):'아직 메시지가 없습니다';
+      return`<button class="phit" data-room="${esc(r.room)}" aria-label="${esc(title)}${r.unread?`, 안 읽은 메시지 ${r.unread}개`:''}">${grp(r.room)?chGroupFace(r.room,chOwner):chFace(o,chWho(o).name)}<span class="phtx"><b>${esc(title)}${grp(r.room)?`<small>${chRoomMembers(r.room).length}</small>`:''}</b><span>${esc(cut(prev,60))}</span></span><span class="phmeta">${l?esc(chWhen(l)):''}${r.unread?`<i>${r.unread>99?'99+':r.unread}</i>`:''}</span></button>`}).join('')
+      ||`<p class="phnone">${mine?'채팅 명단이 아직 올라오지 않았습니다. [＋]로 1:1 채팅을 열 수 있습니다.':'이 사람이 들어 있는 채팅방이 없습니다.'}</p>`;
+    const ls=scr.querySelector('.phlist');if(ls.dataset.h!==html){ls.innerHTML=html;ls.dataset.h=html}
+    return}
+  // 대화 화면
+  const pr=chPair(chRoom),grp=CH_TEAMS.includes(chRoom),canSend=mine&&(grp?chRoomMembers(chRoom).includes(CH_BOSS.id):!!pr&&pr.includes(CH_BOSS.id));
+  if(fresh){scr.innerHTML=`<div class="phroom"><div class="phrh"><button data-back aria-label="채팅 목록으로">‹</button><b></b><small></small></div><div class="phmsgs" role="log" aria-live="polite"></div>
+      ${canSend?`<div class="phin"><textarea rows="1" maxlength="${CH_MAX}" placeholder="메시지 입력" aria-label="메시지 입력(Enter 보내기, Shift+Enter 줄바꿈)"></textarea><button type="button" disabled>전송</button></div>`:`<div class="phin ro">${mine?'이 방에는 보낼 수 없습니다.':'다른 사람 핸드폰은 보기만 할 수 있습니다.'}</div>`}</div>`;
+    scr.querySelector('[data-back]').onclick=()=>{chRoom=null;phoneUI()};
+    const ta=scr.querySelector('.phin textarea');
+    if(ta){const room=chRoom,bt=scr.querySelector('.phin button');ta.value=chDraft[room]||'';bt.disabled=!ta.value.trim();
+      ta.oninput=()=>{chDraft[room]=ta.value;bt.disabled=!ta.value.trim();chAutoSize(ta)};
+      ta.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();chSend()}};
+      bt.onclick=()=>chSend();requestAnimationFrame(()=>chAutoSize(ta))}}
+  const rh=scr.querySelector('.phrh');rh.querySelector('b').textContent=chRoomTitle(chRoom,chOwner);rh.querySelector('small').textContent=grp?chRoomMembers(chRoom).length:'';
+  const sb=scr.querySelector('.phin button');if(sb){const ta=scr.querySelector('.phin textarea');sb.disabled=chBusy||!ta.value.trim()}
+  const ms=chMsgs.filter(m=>m.room===chRoom),same=(a,b)=>!!a&&!!b&&a.from===b.from&&a.day===b.day&&a.t.slice(0,5)===b.t.slice(0,5);
+  let html='',day=null;
+  ms.forEach((m,i)=>{if(m.day!==day){html+=`<div class="phday">${esc(chDayLine(m.day))}</div>`;day=m.day}
+    const prev=i&&ms[i-1].day===m.day?ms[i-1]:null,head=!same(prev,m),u=chUnreadCount(m),showT=!same(m,ms[i+1]);
+    const meta=u||showT?`<span class="pht">${u?`<em aria-label="안 읽은 사람 ${u}명">${u}</em>`:''}${showT?esc(m.t.slice(0,5)):''}</span>`:'';
+    html+=m.from===chOwner?`<div class="phm me"><div class="phbw"><div class="phb">${esc(m.text)}</div>${meta}</div></div>`
+      :`<div class="phm${head?'':' cont'}">${head?chFace(m.from,m.fromName,1):'<span class="phav sm sp"></span>'}<div>${head?`<div class="phnm">${esc(m.fromRank?m.fromRank+' ':'')}${esc(m.fromName)}</div>`:''}<div class="phbw"><div class="phb">${esc(m.text)}</div>${meta}</div></div></div>`});
+  if(!ms.length)html=`<p class="phnone">${canSend&&pr?'아직 메시지가 없습니다.<br>첫 말을 보내면 방이 생깁니다.':'아직 메시지가 없습니다.'}</p>`;
+  const el=scr.querySelector('.phmsgs'),atEnd=el.scrollHeight-el.scrollTop-el.clientHeight<40;
+  if(el.dataset.h!==html){el.innerHTML=html;el.dataset.h=html}
+  const stick=!!chStick&&ms.some(m=>m.id===chStick);if(stick)chStick='';
+  if(fresh||atEnd||stick)el.scrollTop=el.scrollHeight;
+  chMarkRead();
+}
+// 다른 곳(정보 창 [핸드폰 보기])에서 그 사람 핸드폰을 고른 채로 연다
+function openPhone(id){chOwner=id||CH_BOSS.id;chRoom=null;chPick=false;if(phoneEl.hidden)openWin('phone');else phoneUI()}
+// 창을 열거나 닫을 때(메뉴, [닫기], Esc) 다시 그린다. 열려 있는 동안 시계를 고친다
+new MutationObserver(()=>phoneUI()).observe(phoneEl,{attributes:true,attributeFilter:['hidden']});
+setInterval(()=>{const c=document.querySelector('#phbox .phclock');if(c&&!phoneEl.hidden)c.textContent=chKst(Date.now()).t.slice(0,5)},20000);
+phoneUI();
 function render(){sync();hud();buildOverlay();party();quests();logs();info();cmdbar()}
 async function load(){
   try{const r=await fetch('data.json',{cache:'no-store'});if(!r.ok)throw new Error(r.status);D=await r.json();applyLive();render()}
