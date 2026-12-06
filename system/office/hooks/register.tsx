@@ -15,6 +15,7 @@ import { applyEdits, checkNote, HEADINGS, kstLong, kstNow, mergeLog, NOTE_DIR, n
 import { SYS_NOTE_DIR, sysStaffOf } from './systeam'
 import { ROLE } from './role'
 import { lookOf, officePixelSvg, relColor, STATE_COLOR } from './pixel'
+import { addTakeover, blockText, isMyMinute, latestSpawn, projectOf, takeoverText, TAKEOVER_WHY, type SpawnRec } from './takeover'
 
 const COLUMN_COLOR: Record<string, string> = { '할 일': '#8a8f98', '진행 중': '#3d7fd6', 검토: '#e08a2a', 완료: '#2a9d8f' }
 
@@ -24,6 +25,8 @@ const TITLE = '스토리기획팀 상황판'
 const view = atom({ plugin: 'office', key: 'view' } as const, 'office' as View)
 const selected = atom({ plugin: 'office', key: 'selected' } as const, null as string | null)
 const tick = atom({ plugin: 'office', key: 'tick' } as const, 0)
+// 이 세션에서 업무 에이전트로 띄운 직원 에이전트와 업무(이어받기, takeover.ts). 세션 동안 남고 장치를 다시 읽어도 남는다
+const spawns = atom({ plugin: 'office', key: 'spawns' } as const, [] as SpawnRec[])
 
 
 const WRITES = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash'])
@@ -719,6 +722,64 @@ async function breakTick($: EngineInterface) {
   }
 }
 
+// ── 직원 에이전트 이어받기(부장 승인, 2026-12-06). 규칙과 안내문은 takeover.ts 에 있다 ──
+// 같은 세션에서 같은 직원·같은 업무의 에이전트를 새로 띄우지 못하게 막고(SendMessage로 이어 부르게 한다),
+// 새로 띄울 때 그 업무에 일한 흔적이 있으면 이어받기 안내를 붙이고 상태 파일 takeovers 에 남긴다.
+const SPAWN_TOOLS = new Set(['Agent', 'Task'])
+
+// 기획팀 직원 에이전트 종류면 명단의 그 직원. 시스템구축팀 사원과 명단에 없는 종류는 null
+async function staffOfType($: EngineInterface, r: string, type: string): Promise<Member | null> {
+  if (!type.startsWith('office:') || sysStaffOf(type)) return null
+  const roster = await readJson<{ members: Member[] }>($, `${r}/company/roster.json`, { members: [] })
+  return roster.members.find(m => m.agent === type) ?? null
+}
+
+const nowProject = async ($: EngineInterface, r: string) =>
+  projectOf(await readJson<{ project?: unknown; meeting_project?: unknown }>($, `${r}/company/current.json`, {}))
+
+// 같은 직원·같은 업무 에이전트가 이 세션에 이미 있으면 막는 안내문, 없으면 null.
+// 이 세션이 더는 모르는 에이전트(목록에 없음)는 이어 부를 수 없으므로 세지 않는다
+async function sameWork($: EngineInterface, r: string, type: string): Promise<string | null> {
+  const recs = await read($, spawns)
+  if (!recs.length) return null
+  const m = await staffOfType($, r, type)
+  if (!m) return null
+  const project = await nowProject($, r)
+  if (!project) return null
+  const alive = new Set((await $.agent.list()).map(a => a.id))
+  const last = latestSpawn(recs, type, project, alive)
+  return last ? blockText(m.rank, m.name, project, last.agentId) : null
+}
+
+// 이 업무에 그 직원이 일한 흔적: 작업 폴더의 파일 수, 회의록 가운데 자기 발언 파일(저장소 기준 경로)
+async function tracesOf($: EngineInterface, r: string, project: string, name: string): Promise<{ work: number; minutes: string[] }> {
+  const ls = async (dir: string) => {
+    try {
+      return (await $.fs.list(`${r}/${dir}`)).map(f => ({ name: String(f.name).split('/').pop() ?? '', kind: f.kind }))
+    } catch {
+      return [] // 폴더가 없으면 흔적 없음
+    }
+  }
+  const count = async (dir: string, depth: number): Promise<number> => {
+    let n = 0
+    for (const f of await ls(dir)) {
+      if (f.kind === 'file') n++
+      else if (f.kind === 'dir' && depth > 0) n += await count(`${dir}/${f.name}`, depth - 1)
+    }
+    return n
+  }
+  const work = await count(`projects/${project}/work/${name}`, 3)
+  const mdir = `projects/${project}/minutes`
+  const minutes: string[] = []
+  for (const f of await ls(mdir)) {
+    if (f.kind === 'file' && isMyMinute(f.name, name)) minutes.push(`${mdir}/${f.name}`)
+    else if (f.kind === 'dir') {
+      for (const g of await ls(`${mdir}/${f.name}`)) if (g.kind === 'file' && isMyMinute(g.name, name)) minutes.push(`${mdir}/${f.name}/${g.name}`)
+    }
+  }
+  return { work, minutes: minutes.sort() }
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const ran = await next(e)
@@ -882,8 +943,53 @@ export const register: Register = on => {
   })
 
   on('agent.spawn', async ($, e, next) => {
-    const ran = await next(e)
-    if (ran.agentId) agentTypes.set(ran.agentId, e.subagentType)
+    // 멈춘 에이전트를 이어 부르는 것(SendMessage)과 장치가 대화로 띄우는 에이전트는 업무 에이전트로 세지 않고 안내도 붙이지 않는다
+    if (e.resume || next.origin.plugin === 'office' || !e.subagentType.startsWith('office:')) {
+      const ran = await next(e)
+      if (ran.agentId) agentTypes.set(ran.agentId, e.subagentType)
+      return ran
+    }
+    let ev = e
+    let member: Member | null = null
+    let project: string | null = null
+    let undo: { path: string; prev: string } | null = null
+    try {
+      const r = await getRoot($)
+      member = await staffOfType($, r, e.subagentType)
+      project = member ? await nowProject($, r) : null
+      if (member && project) {
+        const t = await tracesOf($, r, project, member.name)
+        if (t.work > 0 || t.minutes.length > 0) {
+          ev = { ...e, prompt: `${e.prompt}\n\n${takeoverText(r, member.rank, member.name, project, t.work, t.minutes)}` }
+          // 직원이 일을 시작하기 전에 상태 파일에 남긴다(직원이 상태 파일을 통째로 쓰기 전)
+          const path = `${r}/company/status/${member.name}.json`
+          const prev = await readText($, path)
+          const text = addTakeover(prev, member.name, { time: kstNow(await $.clock.now()), project, why: TAKEOVER_WHY })
+          if (text === null) $.ui.log(`${member.name} 상태 파일을 읽을 수 없어 이어받음 기록을 남기지 못했습니다.`)
+          else {
+            await $.fs.write(path, text)
+            if (prev !== null) undo = { path, prev }
+          }
+        }
+      }
+    } catch {
+      $.ui.log('이어받기 안내를 붙이지 못했습니다. 에이전트는 그대로 띄웁니다.')
+    }
+    const ran = await next(ev)
+    if (ran.agentId) {
+      agentTypes.set(ran.agentId, e.subagentType)
+      if (member && project) {
+        const rec: SpawnRec = { agentId: ran.agentId, type: e.subagentType, name: member.name, project, at: new Date(await $.clock.now()).toISOString() }
+        await update($, spawns, list => [...list, rec])
+      }
+    } else if (undo) {
+      // 띄우지 못했으면 이어받음 기록을 되돌린다
+      try {
+        await $.fs.write(undo.path, undo.prev)
+      } catch {
+        $.ui.log('띄우지 못한 에이전트의 이어받음 기록을 되돌리지 못했습니다.')
+      }
+    }
     return ran
   })
 
@@ -921,12 +1027,20 @@ export const register: Register = on => {
       exists: p => $.fs.exists(p),
     })
     let permitted = false
-    if (!verdict.allow) {
-      // 역할 분리 차단만 부장 허가 창을 띄운다. 그 밖의 차단은 무조건 막는다
-      if (!verdict.askable) {
-        act($, r, who, e.tool, input, `막힘: ${verdict.reason}`)
-        return { deny: `[접근 차단] ${verdict.reason}` }
+    // 역할 분리 차단만 부장 허가 창을 띄운다. 그 밖의 차단은 무조건 막는다
+    if (!verdict.allow && !verdict.askable) {
+      act($, r, who, e.tool, input, `막힘: ${verdict.reason}`)
+      return { deny: `[접근 차단] ${verdict.reason}` }
+    }
+    // 같은 직원·같은 업무 에이전트가 이 세션에 이미 있으면 새로 띄우지 않는다(이어받기, takeover.ts). 허가 창보다 먼저 본다
+    if (SPAWN_TOOLS.has(e.tool)) {
+      const dup = await sameWork($, r, String(input.subagent_type ?? ''))
+      if (dup) {
+        act($, r, who, e.tool, input, `막힘: 같은 업무 에이전트가 이미 있음`)
+        return { deny: dup }
       }
+    }
+    if (!verdict.allow) {
       if (!(await permit($, r, who, e.tool, input, verdict.reason))) {
         act($, r, who, e.tool, input, `막힘(부장 허가 없음): ${verdict.reason}`)
         return { deny: `[접근 차단] ${verdict.reason} 부장님이 허가하지 않았습니다.` }

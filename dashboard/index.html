@@ -704,7 +704,10 @@ function info(){
   const said=(D.minutes||[]).filter(x=>x.name===p.name);
   const working=p.state!=='대기';
   const rels=people.filter(q=>q!==p).map(q=>({q,v:pairOf(p.name,q.name)})).filter(r=>r.v!=null).sort((a,b)=>b.v-a.v);
-  let msgs=hist.length?hist.map(h=>`<div class="msg"><canvas width="52" height="48"></canvas><div class="b">${esc(h.text)}<small>${esc(h.time)}${h.file?' · '+esc(h.file):''}</small></div></div>`).join('')
+  // 에이전트가 바뀌어 새 에이전트가 이 직원의 일을 이어받은 기록(상태 파일 takeovers, 장치가 씀). 한 일 사이에 시각 순으로 끼운다
+  const rows=[...hist,...(p.takeovers||[]).map(t=>({time:t.time,tk:t}))].sort((x,y)=>String(x.time).localeCompare(String(y.time)));
+  let msgs=rows.length?rows.map(h=>h.tk?`<span class="sys" title="${esc(h.tk.why?h.tk.why+': ':'')}새 에이전트가 이 직원의 일을 이어받았습니다">이어받음 · 업무 ${esc(h.tk.project||'-')} · ${esc(h.tk.time||'')}</span>`
+    :`<div class="msg"><canvas width="52" height="48"></canvas><div class="b">${esc(h.text)}<small>${esc(h.time)}${h.file?' · '+esc(h.file):''}</small></div></div>`).join('')
     :'<span class="sys">아직 마친 작업이 없습니다</span>';
   if(said.length)msgs+=`<span class="sys">회의: ${esc(D.meeting?mName():'')}</span>`+said.map(x=>`<div class="msg meet"><canvas width="52" height="48"></canvas><div class="b">${esc(x.text)}<small>${esc(x.no)}번 발언 · 회의록 원문</small></div></div>`).join('');
   msgs+=working?`<span class="sys">지금 하는 일 · ${esc(p.state)}</span><div class="msg now"><canvas width="52" height="48"></canvas><div class="b">${esc(p.task||'')} <span class="dots"><i></i><i></i><i></i></span><small>${esc(p.updated||'')}부터</small></div></div>`

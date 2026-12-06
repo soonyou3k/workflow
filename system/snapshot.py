@@ -160,6 +160,8 @@ def main():
             "task": st.get("task", ""),
             "updated": st.get("updated", ""),
             "history": (st.get("history") or [])[-40:],
+            # 에이전트가 바뀌어 이어받은 기록(장치가 씀, takeover.ts). 상황판 정보 창에 '이어받음'으로 보인다
+            "takeovers": (st.get("takeovers") or [])[-20:],
         })
 
     project = current.get("project")
