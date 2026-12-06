@@ -502,11 +502,11 @@ function draw(){
 function pairOf(a,b){const P=D.pairs||{};return P[a+'|'+b]??P[b+'|'+a]??null}
 
 // 맵 고르기(탭). 누르지 않으면 상황에 맞는 맵을 보여 준다
-// 미니맵 안 방 자리(%: 왼쪽, 위, 폭, 높이)
+// 미니맵 안 방 자리(%: 왼쪽, 위, 폭, 높이). 방 사람 수에는 부장실 큰 의자의 부장님도 센다(부장 지시, 2026-12-06)
 const MINI={lobby:[.5,.5,33,34],office:[33.8,.5,32.2,34],meet:[66.4,.5,33.1,34],secretary:[.5,34.9,33,31.8],lounge:[33.8,34.9,32.2,31.8],boss:[.5,67.1,33,32.4]};
 function mapTabs(){
   const el=document.getElementById('maptabs'),cur=mapNow();
-  el.innerHTML=`<div class="mini">${MAPS.map(m=>{const[l,t,w,h]=MINI[m],n=people.filter(p=>where(p)===m&&onMap(p)).length;
+  el.innerHTML=`<div class="mini">${MAPS.map(m=>{const[l,t,w,h]=MINI[m],n=people.filter(p=>where(p)===m&&onMap(p)).length+(m==='boss'?1:0);
       return`<button role="tab" aria-selected="${m===cur}" data-m="${m}" aria-label="${MAPN[m]} ${n}명" title="${MAPN[m]} ${n}명" style="left:${l}%;top:${t}%;width:${w}%;height:${h}%"><b class="${n?'':'z'}">${n}</b></button>`}).join('')}</div>`+
     (view?`<button class="auto" data-m="">자동</button>`:'');
   el.querySelectorAll('button').forEach(b=>b.onclick=()=>{view=b.dataset.m||null;mapTabs();draw();place()});
