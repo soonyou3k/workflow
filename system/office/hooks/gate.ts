@@ -562,7 +562,9 @@ function judgeStaffMailbox(who: { id: string }, input: Record<string, unknown>, 
 // 회사 기록·업무 폴더 쓰기, 다른 사람의 인사 파일과 기억 노트, 그 밖의 에이전트에게 막힌 것은 모두 막는다.
 const SYS_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'Bash', 'WebSearch', 'WebFetch', 'TodoWrite', 'SubagentHandback', 'ToolSearch', NOW_TOOL])
 // 명령줄에서 쓰는 모양(리디렉션, tee, sed -i, mv, cp, rm 등) 뒤에 회사 기록·업무 폴더가 오는 것
-const SYS_OUTSIDE_WRITE = /(\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\btee\b|>|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bln\b|\bmkdir\b|\btouch\b)[^;&|\n]*?(?<![\w.-])(\.\/)?(company|projects)\//
+const SYS_OUTSIDE_WRITE = /(\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\btee\b|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bln\b|\bmkdir\b|\btouch\b)[^;&|\n]*?(?<![\w.-])(\.\/)?(company|projects)\//
+// > 와 >> 는 바로 뒤에 오는 경로만 본다(SYSTEM_REDIRECT와 같은 까닭. awk 'n>3' company/x 같은 읽기는 쓰기가 아니다. 부장 지시, 2026-12-06)
+const SYS_OUTSIDE_REDIRECT = />{1,2}\|?[\s'"]*(?:[^\s'";&|<>]*\/)?(?<![\w.-])(company|projects)\//
 // git 은 보기(status, diff, log, show, grep, blame, ls-files)만
 const SYS_GIT = /\bgit\s+(?:-C\s+\S+\s+|-c\s+\S+\s+|--no-pager\s+)*(?!(status|diff|log|show|grep|blame|ls-files)\b)\S/
 
@@ -586,7 +588,7 @@ async function judgeSys(
     if (SYS_GIT.test(cmd)) return no('git 은 보기만 합니다. 커밋과 올리기는 시스템구축팀 과장이 합니다(명령줄 접근 차단).')
     if (/(^|[\s;&|(])claude\s+(?!plugin\s+test\b)/.test(cmd)) return no('claude 명령은 시험 돌리기(claude plugin test)만 씁니다(명령줄 접근 차단).')
     if (/agents\.json/.test(cmd)) return no('직원 에이전트 목록은 스토리기획팀 과장 전용입니다(명령줄 접근 차단).')
-    if (SYS_OUTSIDE_WRITE.test(cmd)) return no('회사 기록(company/)과 업무 폴더(projects/)는 고칠 수 없습니다(명령줄 접근 차단).')
+    if (SYS_OUTSIDE_WRITE.test(cmd) || SYS_OUTSIDE_REDIRECT.test(cmd)) return no('회사 기록(company/)과 업무 폴더(projects/)는 고칠 수 없습니다(명령줄 접근 차단).')
     // 인사 파일과 기억 노트 폴더는 자기 것도 읽기·쓰기 도구로 다룬다
     if (/(^|[\s'"=:/])staff(\/|[\s'"]|$)/.test(cmd)) return no('인사 파일과 기억 노트는 명령줄로 다루지 않습니다. 자기 것은 읽기·쓰기 도구로 다룹니다.')
     return OK

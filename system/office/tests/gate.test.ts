@@ -593,6 +593,9 @@ test('시스템구축팀 사원: 시스템 세션에서만, system/·상황판 �
   expect(await ok('Write', { file_path: '/r/dashboard/index.html' })).toBe(true)
   expect(await ok('Bash', { command: 'cd system/office && claude plugin test .' })).toBe(true)
   expect(await ok('Bash', { command: 'git diff system/office/hooks/gate.ts' })).toBe(true)
+  // 따옴표 안의 비교 표시 > 는 쓰기가 아니다(부장 지시, 2026-12-06)
+  expect(await ok('Bash', { command: "awk 'n>3{exit}' company/roster.json" })).toBe(true)
+  expect(await ok('Bash', { command: "awk '{n++} n>40{exit}' projects/p/minutes/01.md | head -n 3 > /tmp/x" })).toBe(true)
   expect(await ok('Read', { file_path: '/r/system/staff/기억/임서준/노트.md' })).toBe(true)
   expect(await ok('Edit', { file_path: '/r/system/staff/기억/임서준/노트.md' })).toBe(true)
   expect(await ok('Read', { file_path: '/r/system/staff/임서준/인사.md' })).toBe(true)
@@ -612,6 +615,8 @@ test('시스템구축팀 사원: 시스템 세션에서만, system/·상황판 �
     ['Bash', { command: 'bash system/install-mod.sh system' }],
     ['Bash', { command: 'claude -p "x"' }],
     ['Bash', { command: 'echo x > company/roster.json' }],
+    ['Bash', { command: 'cat x >>"projects/p/a.md"' }],
+    ['Bash', { command: 'echo x >| ./company/roster.json' }],
     ['Bash', { command: 'cat system/staff/오세진/인사.md' }],
     ['Bash', { command: `cat ${CONTACTS}` }],
     ['Bash', { command: 'cat system/시스템기록/2026-12/06-시스템세션.md' }],
