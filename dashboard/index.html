@@ -943,7 +943,7 @@ async function initCaps(){
       if(fresh.length)notice(fresh)},()=>{});
     if(owner)db.collection('notes').onSnapshot(q=>{notes=Object.fromEntries(q.docs.filter(d=>d.exists).map(d=>[d.id,d.data()]));if(sel&&ctab==='기억 노트')info()},()=>{});
     if(owner)db.collection('memos').onSnapshot(q=>{memos=q.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()}));memoUI()},()=>{});
-    // 회사 채팅(chatteam/, chatread/, chat/). 부장만 본다
+    // 회사 채팅(chatteam/, chatread/, chat/, chatroom/). 부장만 본다
     if(owner)chatSub();
   }
   memoUI();
@@ -1116,18 +1116,38 @@ const chGroupFace=(room,me)=>`<span class="phav gp" aria-hidden="true">${chRoomM
 // 방 이름(그 핸드폰 주인이 보는 이름)
 function chRoomTitle(room,me){if(CH_TEAMS.includes(room))return CH_TEAM_NAME[room];const pr=chPair(room);if(!pr)return room;
   const o=pr[0]===me?pr[1]:pr[1]===me?pr[0]:null;return o?chLabel(chWho(o)):`${chLabel(chWho(pr[0]))}, ${chLabel(chWho(pr[1]))}`}
-// 그 사람 핸드폰의 채팅 목록: 들어 있는 단톡방 + 들어 있고 메시지가 있는 1:1 방. 최근 메시지 순
-function chRooms(me){const out=new Map();
-  for(const t of CH_TEAMS)if(chRoomMembers(t).includes(me))out.set(t,{room:t,last:null,unread:0});
-  for(const m of chAll()){if(CH_TEAMS.includes(m.room)){if(!out.has(m.room))continue}else{const pr=chPair(m.room);if(!pr||!pr.includes(me))continue}
-    if(!out.has(m.room))out.set(m.room,{room:m.room,last:null,unread:0});const r=out.get(m.room);r.last=m;
-    if(chReceives(m,me)&&((chReads[me]||{})[m.room]||0)<m.at)r.unread++}
+// 방 요약(부장 승인, 2026-12-06): 아래 chat 구독은 최근 CH_WIN건만 받으므로, 그 밖에만 메시지가 있는 방은 목록에서 빠지고 안 읽은 수가 틀렸다.
+// 그래서 장치가 방마다 쓰는 요약 문서(system/office/hooks/chat.ts summarizeRoom)를 함께 쓴다.
+// - chatroom/<방 문서 이름(방 아이디의 ':'와 '|'를 '_'로)>: {room, members, last:{at, from, fromName, fromRank, text}|null, ats:[[at, 보낸 사람]…](최근 500건, 시간순), count, updated}
+// 요약은 장치가 새 메시지를 본 뒤에 고치므로 조금 늦을 수 있다. 그래서 늘 받은 메시지와 합쳐 더 늦은 쪽을 쓴다.
+// 요약이 없거나 깨졌으면(칸마다 따로 본다) 받은 메시지만으로 동작한다.
+let chSums={};
+const chSumId=room=>String(room).replace(/[:|]/g,'_');
+function chNormSum(id,x){if(!x||typeof x!=='object'||typeof x.room!=='string'||chSumId(x.room)!==id)return null;
+  if(!CH_TEAMS.includes(x.room)&&!chPair(x.room))return null;
+  const num=v=>typeof v==='number'&&isFinite(v);
+  const ats=Array.isArray(x.ats)?x.ats.filter(a=>Array.isArray(a)&&num(a[0])&&a[1]!=null).map(a=>[a[0],String(a[1])]):[];
+  let last=null;const l=x.last;
+  if(l&&typeof l==='object'&&num(l.at)&&l.from!=null){const k=chKst(l.at);last={id:'',at:l.at,room:x.room,from:String(l.from),fromName:String(l.fromName||l.from),fromRank:String(l.fromRank||''),text:String(l.text??''),members:[],day:k.day,t:k.t}}
+  return{room:x.room,last,ats,count:Number.isInteger(x.count)&&x.count>=0?x.count:null}}
+// 그 사람 핸드폰의 채팅 목록: 들어 있는 단톡방 + 들어 있고 메시지가 있는 1:1 방. 최근 메시지 순.
+// 요약과 받은 메시지(불러온 메시지 포함)를 합친다. 마지막 메시지는 더 늦은 쪽, 안 읽은 수는 같은 at·보낸 사람을 한 번만 센다.
+// 받은 메시지는 받는 사람 명단(members)까지 보고(chReceives), 요약에만 있는 것은 보낸 사람이 그 사람이 아니면 받은 것으로 본다
+function chRooms(me){const out=new Map(),rd=chReads[me]||{};
+  const mine=room=>CH_TEAMS.includes(room)?chRoomMembers(room).includes(me):(chPair(room)||[]).includes(me);
+  const get=room=>{if(!out.has(room))out.set(room,{room,last:null,unread:0,keys:new Map()});return out.get(room)};
+  for(const t of CH_TEAMS)if(mine(t))get(t);
+  for(const s of Object.values(chSums)){if(!mine(s.room)||!out.has(s.room)&&!s.last&&!s.ats.length)continue;const r=get(s.room);
+    if(s.last)r.last=s.last;for(const[at,from]of s.ats)r.keys.set(`${at}|${from}`,[at,from!==me])}
+  for(const m of chAll()){if(!mine(m.room))continue;const r=get(m.room);if(!r.last||m.at>=r.last.at)r.last=m;r.keys.set(`${m.at}|${m.from}`,[m.at,chReceives(m,me)])}
+  for(const r of out.values()){const seen=rd[r.room]||0;for(const[at,rc]of r.keys.values())if(rc&&seen<at)r.unread++;delete r.keys}
   return[...out.values()].sort((a,b)=>(b.last?b.last.at:-1)-(a.last?a.last.at:-1))}
-const chBossUnread=()=>chAll().filter(m=>chReceives(m,CH_BOSS.id)&&((chReads[CH_BOSS.id]||{})[m.room]||0)<m.at).length;
+// [채팅] 버튼 숫자: 부장님 목록의 안 읽은 수를 더한 것
+const chBossUnread=()=>chRooms(CH_BOSS.id).reduce((n,r)=>n+r.unread,0);
 function chWhen(m){if(m.day===chKst(Date.now()).day)return m.t.slice(0,5);if(m.day===chKst(Date.now()-864e5).day)return'어제';const[,mo,d]=m.day.split('-');return`${+mo}월 ${+d}일`}
 function chDayLine(day){const[y,mo,d]=day.split('-').map(Number);return`${y}년 ${mo}월 ${d}일 ${'일월화수목금토'[new Date(Date.UTC(y,mo-1,d)).getUTCDay()]}요일`}
 // 이전 대화 더 보기(기록 보관, 부장 승인 2026-12-06): 아래 chat 구독은 최근 CH_WIN건만 받는다. 받은 수가 CH_WIN건이면(창이 꽉 차면)
-// 어느 방이든 앞 메시지가 잘렸을 수 있으므로, 대화 화면 맨 위 [이전 대화 더 보기]로 그 방 메시지를 저장 공간에서 통째로 불러와
+// 어느 방이든 앞 메시지가 잘렸을 수 있으므로(방 요약이 있으면 그 count로 가린다, chMore), 대화 화면 맨 위 [이전 대화 더 보기]로 그 방 메시지를 저장 공간에서 통째로 불러와
 // (where room ==, 상황판에 이미 쓰는 조회 방식) 화면에서 정렬해 앞에 붙인다. 30일이 지난 메시지는 장치가 저장소 system/보관/YYYY-MM/로
 // 옮기고 저장 공간에서 지우므로 더 불러올 것이 없으면 그 안내를 보인다.
 // chOld[방]: 'loading'(불러오는 중) 또는 불러온 메시지 배열. chAll(): 최근 메시지와 불러온 메시지를 합친 것(같은 문서는 한 번, 시간순)
@@ -1136,7 +1156,10 @@ let chFull=false,chAllMemo=null,chPrepend='';const chOld={};
 function chAll(){if(chAllMemo)return chAllMemo;const by=new Map();
   for(const r in chOld)if(Array.isArray(chOld[r]))for(const m of chOld[r])by.set(m.id,m);for(const m of chMsgs)by.set(m.id,m);
   return chAllMemo=[...by.values()].sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id))}
-const chMore=room=>chFull&&!Array.isArray(chOld[room]);
+// 버튼을 보일지: 창이 꽉 찼고 아직 불러오지 않은 방이면, 그 방 요약의 count가 화면에 있는 그 방 메시지 수보다 클 때만 보인다
+// (같거나 작으면 보관 안내). 요약이 없으면 창이 찼는지만 본다. 창이 안 찼으면 모든 메시지가 이미 화면에 있다
+const chMore=room=>{if(!chFull||Array.isArray(chOld[room]))return false;const s=chSums[room];if(!s||s.count==null)return true;
+  let n=0;for(const m of chAll())if(m.room===room)n++;return s.count>n};
 // 불러온 방은 구독을 이어 둔다. 첫 응답이 일부만 담겨 와도 뒤 응답으로 채워지고, 장치가 보관하려고 지운 메시지도 빠진다
 const chOldUn={};
 function chLoadOld(room){if(!db||!room||chOld[room]==='loading'||Array.isArray(chOld[room]))return;chOld[room]='loading';phoneUI();
@@ -1149,6 +1172,7 @@ const phoneEl=document.getElementById('phone');
 const chShown=()=>!phoneEl.hidden&&document.visibilityState!=='hidden';
 function chatSub(){
   db.collection('chatteam').onSnapshot(q=>{chRoster={};for(const d of q.docs){if(!d.exists||!CH_TEAMS.includes(d.id))continue;const v=d.data()||{};chRoster[d.id]=(Array.isArray(v.members)?v.members:[]).filter(m=>m&&m.id!=null).map(m=>({...m,id:String(m.id),name:String(m.name||m.id),rank:String(m.rank||'')}))}phoneUI()},()=>{});
+  db.collection('chatroom').onSnapshot(q=>{const s={};for(const d of q.docs){if(!d.exists)continue;const v=chNormSum(d.id,d.data());if(v)s[v.room]=v}chSums=s;phoneUI()},()=>{chSums={};phoneUI()});
   db.collection('chatread').onSnapshot(q=>{chReads={};for(const d of q.docs){if(!d.exists)continue;const v=d.data()||{};chReads[d.id]=v.rooms&&typeof v.rooms==='object'?{...v.rooms}:{}}
     // 보내는 중인 부장 읽음 기록은 받은 값보다 늦으면 남긴다
     const b={...(chReads.boss||{})};for(const[k,v]of Object.entries(chMark))if(!(b[k]>=v))b[k]=v;chReads.boss=b;chReadsReady=true;phoneUI()},()=>{});
@@ -1168,10 +1192,11 @@ function chArrive(fresh){
 }
 function phonePop(id){const tag=ov.querySelector(`.tag[data-t="${CSS.escape(id===CH_BOSS.id?CHIEF.id:id)}"]`);if(!tag)return;
   tag.querySelector('.phpop')?.remove();const n=document.createElement('b');n.className='phpop';n.textContent='📱';n.setAttribute('aria-hidden','true');tag.appendChild(n);setTimeout(()=>n.remove(),3000)}
-// 읽음: 부장님이 자기 핸드폰에서 방을 열어 보고 있으면 chatread/boss의 그 방 값을 마지막 메시지 at으로 고친다(다른 방 값은 그대로 둔다)
+// 읽음: 부장님이 자기 핸드폰에서 방을 열어 보고 있으면 chatread/boss의 그 방 값을 마지막 메시지 at으로 고친다(다른 방 값은 그대로 둔다).
+// 마지막 메시지는 받은 메시지와 그 방 요약의 last 가운데 늦은 것이다(목록에서 연 방이 창 밖에만 메시지가 있어도 안 읽은 수가 지워지게)
 function chMarkRead(){
   if(!db||!owner||!chReadsReady||chOwner!==CH_BOSS.id||!chRoom||!chShown())return;
-  let last=0;for(const m of chAll())if(m.room===chRoom&&m.at>last)last=m.at;if(!last)return;
+  let last=0;for(const m of chAll())if(m.room===chRoom&&m.at>last)last=m.at;const s=chSums[chRoom];if(s&&s.last&&s.last.at>last)last=s.last.at;if(!last)return;
   const rooms={...(chReads.boss||{})};if((rooms[chRoom]||0)>=last)return;
   rooms[chRoom]=last;chMark[chRoom]=last;chReads.boss=rooms;const room=chRoom;
   db.doc('chatread/boss').set({rooms}).catch(()=>{if(chMark[room]===last)delete chMark[room];toast('읽음 기록을 남기지 못했습니다.')});
