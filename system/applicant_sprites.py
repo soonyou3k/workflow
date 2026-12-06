@@ -1,6 +1,6 @@
 # 면접 지원자 그림(부장이 준 세 장, 2026-12-06)을 사람별 80×112 칸으로 잘라 상황판용 그림을 만든다.
 # 작성: 시스템 구축 담당
-# 원본: dashboard/sprites/src/applicants-{1,2,3}.webp (한 장에 여덟 명, 네 줄: 앞, 뒤, 왼쪽, 오른쪽, 흰 바탕)
+# 원본: dashboard/sprites/src/applicants-{1,2,3}.webp (한 장에 여덟 명, 네 줄: 앞, 뒤, 왼쪽, 오른쪽, 투명 바탕. 흰 바탕 그림은 테두리가 깨끗이 안 떨어져 바꿈)
 # 결과: dashboard/sprites/applicants-{front,back,left,right}.png (가로로 스물네 칸, 1번 그림 왼쪽부터 지원자 번호 1~24)
 # 실행: python3 system/applicant_sprites.py
 import os, numpy as np
@@ -13,18 +13,8 @@ FW, FH, FOOT, TALL = 80, 112, 108, 104     # 직원 그림과 같은 칸, 발 �
 
 def people(path):
     im = np.array(Image.open(path).convert('RGBA'))
-    rgb = im[:, :, :3].astype(int); mn = rgb.min(2)
-    # 바탕: 가장자리에서 이어진 밝은 칸. 테두리 안에 갇힌 아주 흰 칸(팔과 몸 사이 틈)도 바탕으로 본다
-    light = mn >= 232
-    lab, n = nd.label(light)
-    edge = set(np.unique(np.r_[lab[0], lab[-1], lab[:, 0], lab[:, -1]])) - {0}
-    bg = np.isin(lab, list(edge))
-    sizes = nd.sum(light, lab, range(1, n + 1))
-    pure = nd.mean(mn >= 248, lab, range(1, n + 1))
-    for k in range(1, n + 1):
-        if k not in edge and sizes[k - 1] >= 25 and pure[k - 1] > .9: bg |= lab == k
-    # 바탕 가장자리의 옅은 테 한 줄을 깎는다
-    bg = nd.binary_dilation(bg) & (mn >= 200) | bg
+    # 바탕이 투명한 그림(2026-12-06 부장이 다시 준 그림). 옅은 가장자리는 버린다
+    bg = im[:, :, 3] <= 100
     im[:, :, 3] = np.where(bg, 0, 255)
     fg = ~bg; lab, n = nd.label(fg, structure=np.ones((3, 3)))
     objs = nd.find_objects(lab); sizes = nd.sum(fg, lab, range(1, n + 1))
