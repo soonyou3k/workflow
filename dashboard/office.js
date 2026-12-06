@@ -147,14 +147,14 @@
   // 부장실(큰 길 y800), 비서실(큰 길 y820), 공용 로비(큰 길 y800). 자리 번호 bs
   // 부장실: 책상 앞 손님 의자 둘(뒷모습, 과장 보고와 일대일 인사 업무), 더 오면 의자 사이 뒤에 선다. 부장 자리(큰 의자)는 비워 둔다
   // 비서실: 부장실 차례를 기다리는 1인 의자 둘(앞모습), 더 오면 탁자 앞과 깔개 왼쪽에 선다. 비서 자리는 비워 둔다
-  // 공용 로비: 면접 지원자가 들어오는 곳(지원자는 아직 화면에 그리지 않는다)
+  // 공용 로비: 면접 지원자가 들어오는 곳. 0번은 승강기 앞(지원자가 나타나고 사라지는 곳, 그리지 않음), 나머지는 승강기 앞에서 기다리는 선 자리
   const BB = 800, SB = 820;
   const guest = x => ({ x, sit: [x, 642], top: 515, cut: 619, z: 744, stop: 780, tag: 700, o: 'back', path: [[x, BB]] });
   const wait = x => ({ x, sit: [x, 668], top: 544, cut: 648, z: 700, stop: 748, o: 'front', path: [[x, SB]] });
   const EXTRA = {
     boss: [guest(1074), guest(1272), { stand: 1, x: 1173, y: 790, path: [[1173, BB]] }],
     secretary: [wait(1090), wait(1455), { stand: 1, x: 1272, y: 760, path: [[1272, SB]] }, { stand: 1, x: 960, y: 760, path: [[960, SB]] }],
-    lobby: [],
+    lobby: [{ stand: 1, hide: 1, x: 585, y: 530, path: [[585, BB]] }, ...[480, 640, 800, 960, 1120, 1280].map(x => ({ stand: 1, x, y: 690, path: [[x, BB]] }))],
   };
   for (const [m, list] of Object.entries(EXTRA)) EXTRA[m] = list.map(s => spot({ ...s, map: m }));
 

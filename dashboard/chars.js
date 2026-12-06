@@ -550,19 +550,22 @@
   }
 
   // 그림 파일(직원별 앞, 뒤, 왼쪽, 오른쪽)이 있으면 그것을 쓴다. 한 칸은 80×112(이 모듈 단위의 두 배).
-  // 그림이 없는 직원(새로 채용한 직원 등)은 코드로 그린 캐릭터를 쓴다.
-  const SHEET = { ids: [], img: {}, fw: 80, fh: 112 };
+  // 그림 묶음은 여러 개일 수 있다(직원 그림, 면접 지원자 그림). 그림이 없는 사람(새로 채용한 직원 등)은 코드로 그린 캐릭터를 쓴다.
+  // alias: 화면의 사람 아이디를 그림 아이디로 바꾼다(지원자 a01 → 지원자 그림 applicant-7)
+  const SHEETS = [], ALIAS = {};
   function useSheets(ids, urls) {
-    SHEET.ids = ids;
+    const sh = { ids, img: {}, fw: 80, fh: 112 }; SHEETS.push(sh);
     return Promise.all(Object.entries(urls).map(([d, u]) => new Promise(res => {
-      const im = new Image(); im.onload = () => { SHEET.img[d] = im; cache.clear(); res(true) }; im.onerror = () => res(false); im.src = u;
+      const im = new Image(); im.onload = () => { sh.img[d] = im; cache.clear(); res(true) }; im.onerror = () => res(false); im.src = u;
     })));
   }
   const cache = new Map();
   function sprite(id, o = {}) {
+    id = ALIAS[id] || id;
     const dir = o.back ? 'back' : o.dir === 'left' || o.dir === 'right' ? o.dir : 'front';
-    const i = SHEET.ids.indexOf(id);
-    if (i >= 0 && SHEET.img[dir]) {
+    for (const SHEET of SHEETS) {
+      const i = SHEET.ids.indexOf(id);
+      if (i < 0 || !SHEET.img[dir]) continue;
       const key = `${id}|sheet|${dir}`;
       if (cache.has(key)) return cache.get(key);
       const cv = document.createElement('canvas'); cv.width = SHEET.fw; cv.height = SHEET.fh;
@@ -592,5 +595,5 @@
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(cv, (W - cw) / 2 * k, 0, cw * k, ch * k, dx, dy, dw, dh);
   }
-  window.Chars = { W, H, LOOKS, lookOf, sprite, draw, face, useSheets };
+  window.Chars = { W, H, LOOKS, lookOf, sprite, draw, face, useSheets, ALIAS };
 })();
