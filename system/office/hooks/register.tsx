@@ -16,6 +16,7 @@ import { applyEdits, checkNote, HEADINGS, kstLong, kstNow, mergeLog, NOTE_DIR, n
 import { SYS_LEAD, SYS_NOTE_DIR, SYS_STAFF, sysStaffOf } from './systeam'
 import { CHAT, CHAT_MAX, CHAT_POLL_MS, CHAT_READ, CHAT_READ_TOOL, CHAT_TEAM, CHAT_TOOL, chatDelivery, dmPair, everyone, findPerson, groupsOf, historyLine, isDm, label as chatLabel, listLine, makeMsg, receives, resolveTo, roomMembers, roomName, TEAMS, type ChatMember, type ChatMsg, type Rosters, type Team, withGwa } from './chat'
 import { ROLE } from './role'
+import { cutoffDay, nextCursorOf, runArchive, usageOf, type Doc } from './archive'
 import { lookOf, officePixelSvg, relColor, STATE_COLOR } from './pixel'
 import { addTakeover, blockText, busyText, Inflight, inflightKey, isMyMinute, latestSpawn, projectOf, takeoverText, TAKEOVER_WHY, type SpawnRec } from './takeover'
 
@@ -980,6 +981,72 @@ async function chatReadRun($: EngineInterface, agentId: string | undefined, inpu
   return [`${roomName(room, viewer.id, rosters)} · 최근 ${msgs.length}건${own ? '' : ` · ${chatLabel(viewer)}의 핸드폰(보기만)`}`, ...msgs.map(historyLine)].join('\n') || '아직 메시지가 없습니다.'
 }
 
+// ── 기록 보관(부장 승인, 2026-12-06). 규칙은 archive.ts 에 있다 ──
+// 시스템구축팀 세션의 장치가 하루에 한 번(세션을 시작할 때) 오래된 채팅, 대화 기록, 팀 연락 기록, 시스템 기록을
+// 저장소 system/보관/ 으로 옮긴다. 커밋해 시스템구축팀 브랜치에 올리고, 올라간 파일에 있는 것만 저장 공간에서 지운다.
+const archiveMark = (r: string) => `${r}/${CHAT_DIR}/보관한날` // 장치만 쓴다. 저장소에 올리지 않는다
+let archiveBusy = false
+
+async function git($: EngineInterface, r: string, args: string[], timeoutMs = 60000) {
+  return $.process.run(['git', ...args], { cwd: r, timeoutMs } as never)
+}
+
+// 한 모음의 문서 전부(여러 쪽으로 나눠 읽는다)
+async function listAll($: EngineInterface, slug: string, collection: string): Promise<Doc[]> {
+  const out: Doc[] = []
+  let cursor: string | null = null
+  for (let i = 0; i < 100; i++) {
+    const text = await dbCall($, 'db_list', { slug, collection, limit: 1000, ...(cursor ? { cursor } : {}) })
+    for (const d of docsOf(text)) out.push({ id: d.id, data: d.data })
+    cursor = nextCursorOf(text)
+    if (!cursor) break
+  }
+  return out
+}
+
+// 보고함에 올린다(작성자 시스템구축팀 과장)
+async function sysReport($: EngineInterface, slug: string, key: string, title: string, body: string) {
+  const at = kstNow()
+  const id = `sys-${at.replace(/[-: ]/g, '').slice(0, 12)}-${key}`
+  await dbSet($, slug, `reports/${id}`, { title, author: '시스템구축팀 과장', at, body, read: false })
+}
+
+async function archiveRun($: EngineInterface, force = false): Promise<string> {
+  if (ROLE !== 'system') return '기록 보관은 시스템구축팀 세션의 장치만 합니다.'
+  if (archiveBusy) return '기록 보관이 이미 돌고 있습니다.'
+  archiveBusy = true
+  try {
+    const r = await getRoot($)
+    const slug = await slugOf($, r)
+    if (!slug) return '상황판 저장 공간을 찾지 못했습니다.'
+    const today = cutoffDay(Date.now(), 0)
+    if (!force && (await readText($, archiveMark(r)))?.trim() === today) return '오늘은 이미 보관했습니다.'
+    const res = await runArchive(
+      {
+        usage: async () => usageOf(await dbCall($, 'db_usage', { slug })),
+        list: col => listAll($, slug, col),
+        readFile: path => readText($, `${r}/${path}`),
+        writeFile: (path, text) => $.fs.write(`${r}/${path}`, text),
+        git: async args => {
+          const o = await git($, r, args, args[0] === 'push' || args[0] === 'fetch' ? 180000 : 60000)
+          return { exitCode: o.exitCode, stdout: o.stdout, stderr: o.stderr, truncated: o.isStdoutTruncated }
+        },
+        remove: async paths => {
+          await dbCall($, 'db_write', { slug, ops: paths.map(path => ({ op: 'delete', path })) })
+        },
+        report: (key, title, body) => sysReport($, slug, key, title, body),
+      },
+      Date.now(),
+    )
+    if (res.done) await $.fs.write(archiveMark(r), `${today}\n`)
+    return res.text
+  } catch (err) {
+    return `기록 보관이 중간에 멈췄습니다. 올라간 것이 확인되지 않은 기록은 저장 공간에서 지우지 않았습니다: ${err instanceof Error ? err.message : String(err)}`.slice(0, 400)
+  } finally {
+    archiveBusy = false
+  }
+}
+
 // ── 직원 에이전트 이어받기(부장 승인, 2026-12-06). 규칙과 안내문은 takeover.ts 에 있다 ──
 // 같은 세션에서 같은 직원·같은 업무의 에이전트를 새로 띄우지 못하게 막고(SendMessage로 이어 부르게 한다),
 // 새로 띄울 때 그 업무에 일한 흔적이 있으면 이어받기 안내를 붙이고 상태 파일 takeovers 에 남긴다.
@@ -1118,6 +1185,15 @@ export const register: Register = on => {
       void pollChat($)
     } catch {
       $.ui.log('채팅을 살피는 시계를 켜지 못했습니다.')
+    }
+    // 기록 보관: 시스템구축팀 세션에서 하루에 한 번
+    if (ROLE === 'system') {
+      void archiveRun($).then(
+        t => {
+          if (!/^(오늘은 이미|옮길 기록이 없습니다)/.test(t)) $.ui.log(t)
+        },
+        () => $.ui.log('기록 보관을 하지 못했습니다.'),
+      )
     }
     // 대화 도구: 기획팀 세션에만(과장과 직원이 쓴다)
     if (ROLE === 'lead') {

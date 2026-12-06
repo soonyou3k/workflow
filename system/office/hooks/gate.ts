@@ -66,6 +66,7 @@ export type Ctx = {
 
 import { NOTE_DIR, noteOwner } from './memo'
 import { TALK_DIR } from './talk'
+import { ARCHIVE_DIR, archiveFileName, BOSS_OK_FILES } from './archive'
 import { CONTACT_DIR, SEND_TOOL } from './contact'
 import { SYS_DIR, SYS_NOTE_DIR, SYS_LEAD, sysStaffOf } from './systeam'
 import { CHAT_TOOL, CHAT_READ_TOOL, needsBossOk } from './chat'
@@ -288,6 +289,9 @@ const OK: Verdict = { allow: true }
 // 시스템구축팀 과장이 남의 대화를 볼 때 허가 창에 쓰는 사유(부장 지시, 2026-12-06)
 const BOSS_OK_TALK = '말하기 대화 기록은 시스템구축팀 과장도 볼 때마다 부장님 허가를 받습니다.'
 const BOSS_OK_CHAT = '남의 채팅(자기가 들어 있지 않은 방, 남의 핸드폰)은 시스템구축팀 과장도 볼 때마다 부장님 허가를 받습니다.'
+const BOSS_OK_ARCHIVE = '보관한 채팅과 말하기 대화 기록은 시스템구축팀 과장도 볼 때마다 부장님 허가를 받습니다.'
+// 명령줄이 보관 폴더를 경로로 가리키는가(system/보관, 보관/…). 낱말 '보관'만으로는 보지 않는다(커밋 문구 등)
+const ARCHIVE_PATH = /(system\/보관(?![가-힣\w])|(^|[\s'"=:])보관\/)/
 const no = (reason: string): Verdict => ({ allow: false, reason })
 // 역할 분리 차단: 부장이 허가 창에서 [이번 한 번 허가]를 누르면 그 한 건만 통과한다(부장 지시, 2026-12-06)
 const ask = (reason: string): Verdict => ({ allow: false, reason, askable: true })
@@ -706,12 +710,16 @@ async function judgeOthers(
     }
     // 추적만 끊는 git rm --cached 를 뺀 뒤, 쓰기 모양과 폴더를 경로로 가리키는 읽기를 본다
     const plain = cmd.replace(GIT_UNTRACK, '')
+    if (ARCHIVE_PATH.test(plain) && (/(\btee\b|\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\brm\b|\bmv\b|\bcp\b|\btruncate\b|\bln\b)/.test(plain) || />{1,2}\|?[\s'"]*(?:[^\s'";&|<>]*\/)?보관\//.test(plain))) {
+      return no('보관 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다(명령줄 접근 차단).')
+    }
     if (LOG_WRITE_CMD.test(plain) || LOG_REDIRECT.test(plain)) return no('시스템 기록, 대화 기록, 팀 연락 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다(명령줄 접근 차단).')
     // 읽기는 파일 도구와 같이 시스템구축팀 세션의 메인(시스템구축팀 과장)만
     const reader = system && who.kind === 'lead'
     if (!reader && namesDir(plain, '시스템기록')) return no('시스템 기록은 부장과 시스템구축팀 과장만 봅니다(명령줄 접근 차단).')
     if (namesDir(plain, '대화기록')) return reader ? ask(BOSS_OK_TALK) : no('대화 기록은 부장만 봅니다(명령줄 접근 차단).')
     if (!reader && namesDir(plain, '연락기록')) return no('팀 연락 기록은 부장과 시스템구축팀 과장만 봅니다(명령줄 접근 차단).')
+    if (ARCHIVE_PATH.test(plain)) return reader ? ask(BOSS_OK_ARCHIVE) : no('보관 기록은 부장과 시스템구축팀 과장만 봅니다(명령줄 접근 차단).')
     if (TRANSCRIPT_TEXT.test(cmd)) return no('에이전트 대화 기록은 볼 수 없습니다(명령줄 접근 차단).')
     if (individual && /\/work\//.test(cmd)) return no('각자 기획 단계에는 직원 작업 폴더를 볼 수 없습니다(명령줄 접근 차단).')
     return OK
@@ -761,6 +769,16 @@ async function judgeOthers(
     if (!(system && who.kind === 'lead')) {
       return no(isUnder(r, CONTACT_DIR) ? '팀 연락 기록은 부장과 시스템구축팀 과장만 봅니다.' : '팀 연락 기록이 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
     }
+  }
+
+  // 보관 기록(부장 승인, 2026-12-06): 장치만 쓴다. 읽기는 시스템구축팀 과장만, 채팅과 대화 기록 파일은 볼 때마다 부장 허가
+  if (isUnder(r, ARCHIVE_DIR) || (op === 'search' && covers(r, ARCHIVE_DIR))) {
+    if (op === 'write' || op === 'edit') return no('보관 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
+    if (!(system && who.kind === 'lead')) return no('보관 기록은 부장과 시스템구축팀 과장만 봅니다.')
+    const f = archiveFileName(r)
+    if (!f || !f.endsWith('.jsonl')) {
+      if (op === 'search' && tool !== 'Glob') return no('보관 기록은 파일을 지정해 찾습니다(채팅과 대화 기록 파일은 부장 허가).')
+    } else if (BOSS_OK_FILES.includes(f)) return ask(BOSS_OK_ARCHIVE)
   }
 
   // 기억 노트: 과장은 자기 노트만, 시스템구축팀 세션은 읽기만, 그 밖의 에이전트는 막는다
