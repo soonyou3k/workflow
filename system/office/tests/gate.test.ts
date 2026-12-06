@@ -517,6 +517,9 @@ test('팀 연락 기록: 시스템구축팀 과장만 읽고, 누구도 고치�
   // 직원이 아닌 에이전트(회의 진행, 면접 지원자 등)도 두 세션 모두에서 못 쓴다(부장 지시, 2026-12-06)
   for (const c of [sys(), lc()]) {
     expect(await hard({ kind: 'other', type: 'general-purpose' }, 'mcp__claude-code-remote__send_message', send, c)).toBe(true)
+    // 에이전트에게 말 보내기(SendMessage)도 과장만. 과장은 직원을 이어 부를 때 쓴다
+    expect(await hard({ kind: 'other', type: 'general-purpose' }, 'SendMessage', { to: 'x', message: 'y' }, c)).toBe(true)
+    expect(await allowed(lead, 'SendMessage', { to: 'x', message: 'y' }, c)).toBe(true)
   }
 })
 
