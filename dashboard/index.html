@@ -261,6 +261,7 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
 .phm.me{justify-content:flex-end}.phm.me .phb{background:#fee500;border-radius:12px 4px 12px 12px;max-width:230px}.phm.me .phbw{flex-direction:row-reverse}
 .phnone{margin:auto;color:#556;font-size:12px;text-align:center;padding:20px;line-height:1.6}
 .phmore{align-self:center;margin:2px 0 4px}.phmore button{font:inherit;font-size:11.5px;background:rgba(255,255,255,.85);color:#333;border:0;border-radius:12px;padding:3px 12px;min-height:24px;cursor:pointer}.phmore button:hover{background:#fff}.phmore button:disabled{color:#888;cursor:default}.phmore button:focus-visible{outline:2px solid #3d85c6}
+.phnote{margin:0 8px 6px;padding:5px 8px;border-radius:6px;background:#fff4cf;color:#5c4300;font-size:11px;line-height:1.4}
 .phold{align-self:center;color:#4a5c6e;font-size:10.5px;text-align:center;margin:2px 0 4px;line-height:1.4}
 .phin{flex:none;background:#fff;display:flex;align-items:flex-end;gap:6px;padding:7px 8px}
 .phin textarea{flex:1;resize:none;height:32px;max-height:88px;background:#f2f2f2;color:#222;border:0;border-radius:16px;padding:6px 12px;font:12.5px/1.5 Galmuri11,sans-serif;color-scheme:light}
@@ -1240,6 +1241,11 @@ const CH_TEAMS=['story','system'],CH_TEAM_NAME={story:'스토리기획팀',syste
 const CH_BOSS={id:'boss',name:'규냥',rank:'부장',lead:false};
 let chRoster={},chReads={},chReadsReady=false,chMsgs=[],chSeen=null,chReady=false,chOwner='boss',chRoom=null,chPick=false,chKey='',chStick='',chBusy=false;
 const chDraft={},chMark={};
+// 세션이 깨어 있는지(부장 지시·승인, 2026-12-06): 각 팀 세션의 장치가 깨어 있는 동안 1분마다 chatteam/<팀>의 alive(밀리초)를 적는다.
+// 부장님이 보낸 채팅의 받는 사람에 그 팀 사람이 있는데 alive가 없거나 90초 넘게 지났으면 세션이 잠든 것으로 본다.
+// 기획팀 세션은 상황판 요청과 같은 댓글(toClaude)로 깨우고(1분 안에 깨운 적이 있으면 다시 보내지 않는다), 시스템구축팀 세션은 깨울 길이 없어 핸드폰 화면에 안내만 띄운다
+const CH_ALIVE_MS=90000,CH_WAKE_MS=60000,CH_NOTE_MS=10000;
+let chAlive={},chWokeAt=0,chNotes=[];
 const chIsSec=m=>!!m&&m.dept===CH_SEC;
 const chSecs=()=>CH_TEAMS.flatMap(t=>(chRoster[t]||[]).filter(chIsSec));
 // 회사 사람 모두(부장 먼저, 같은 사람은 한 번만)
@@ -1333,7 +1339,7 @@ function chLoadOld(room){if(!db||!room||chOld[room]==='loading'||Array.isArray(c
 const phoneEl=document.getElementById('phone');
 const chShown=()=>!phoneEl.hidden&&document.visibilityState!=='hidden';
 function chatSub(){
-  db.collection('chatteam').onSnapshot(q=>{chRoster={};for(const d of q.docs){if(!d.exists||!CH_TEAMS.includes(d.id))continue;const v=d.data()||{};chRoster[d.id]=(Array.isArray(v.members)?v.members:[]).filter(m=>m&&m.id!=null).map(m=>({...m,id:String(m.id),name:String(m.name||m.id),rank:String(m.rank||'')}))}phoneUI()},()=>{});
+  db.collection('chatteam').onSnapshot(q=>{chRoster={};chAlive={};for(const d of q.docs){if(!d.exists||!CH_TEAMS.includes(d.id))continue;const v=d.data()||{};if(Number.isFinite(+v.alive)&&+v.alive>0)chAlive[d.id]=+v.alive;chRoster[d.id]=(Array.isArray(v.members)?v.members:[]).filter(m=>m&&m.id!=null).map(m=>({...m,id:String(m.id),name:String(m.name||m.id),rank:String(m.rank||'')}))}phoneUI()},()=>{});
   db.collection('chatroom').onSnapshot(q=>{const s={};for(const d of q.docs){if(!d.exists)continue;const v=chNormSum(d.id,d.data());if(v)s[v.room]=v}chSums=s;phoneUI()},()=>{chSums={};phoneUI()});
   db.collection('chatread').onSnapshot(q=>{chReads={};for(const d of q.docs){if(!d.exists)continue;const v=d.data()||{};chReads[d.id]=v.rooms&&typeof v.rooms==='object'?{...v.rooms}:{}}
     // 보내는 중인 부장 읽음 기록은 받은 값보다 늦으면 남긴다
@@ -1373,10 +1379,23 @@ async function chSend(){
   const room=chRoom,{path,data}=chMakeMsg(CH_BOSS,room,text,Date.now());
   // 보낸 메시지가 화면에 들어오면 맨 아래로 내린다(chStick: 보낸 메시지 문서 이름)
   chBusy=true;ta.value='';delete chDraft[room];chAutoSize(ta);chStick=path.slice(5);const sb=ta.parentElement.querySelector('button');if(sb)sb.disabled=true;
-  try{await db.doc(path).set(data)}
+  try{await db.doc(path).set(data);chWake(room,data)}
   catch(e){chStick='';if(!ta.value){ta.value=text;chDraft[room]=text;chAutoSize(ta)}toast('메시지를 보내지 못했습니다. 저장 공간 연결을 확인해 주십시오.')}
   finally{chBusy=false;phoneUI()}
 }
+// 팀 사람 아이디(비서실은 빼고)
+const chTeamIds=t=>(chRoster[t]||[]).filter(m=>!chIsSec(m)).map(m=>m.id);
+const chAsleep=t=>!(chAlive[t]>0)||Date.now()-chAlive[t]>CH_ALIVE_MS;
+// 핸드폰 화면(그 방 대화 화면)에 잠깐 띄우는 안내
+function chNoteAdd(room,text){const now=Date.now();chNotes=chNotes.filter(n=>now-n.at<CH_NOTE_MS&&!(n.room===room&&n.text===text));chNotes.push({room,text,at:now});phoneUI();setTimeout(phoneUI,CH_NOTE_MS+50)}
+// 부장님이 보낸 메시지의 받는 사람에 잠든 팀 세션 사람이 있으면 깨우거나 알린다
+async function chWake(room,m){
+  const to=(m.members||[]).filter(id=>id!==CH_BOSS.id),has=t=>room===t||to.some(id=>chTeamIds(t).includes(id));
+  if(has('system')&&chAsleep('system'))chNoteAdd(room,'시스템구축팀 세션이 지금 꺼져 있습니다. 켜지면 전해집니다.');
+  if(!has('story')||!chAsleep('story')||Date.now()-chWokeAt<CH_WAKE_MS)return;
+  const name=CH_TEAMS.includes(room)?CH_TEAM_NAME[room]:`1:1 ${chRoomTitle(room,CH_BOSS.id)}`;
+  const r=await toClaude(`[채팅 알림] 부장님이 회사 채팅을 보내셨습니다(${name}, ${String(m.t||'').slice(0,5)}). 채팅은 곧 따로 전해집니다. 이 알림에는 답글을 달지 않아도 됩니다.`);
+  if(r==='sent')chWokeAt=Date.now();else chNoteAdd(room,`기획팀 세션을 깨우지 못했습니다(${r}). 세션이 켜지면 전해집니다.`)}
 // 채팅 창: 위에 누구 핸드폰을 볼지 고르는 칸, 아래에 핸드폰(채팅 목록 → 대화 화면)
 function phoneUI(){
   const tn=document.getElementById('tn'),n=chReady&&chReadsReady?chBossUnread():0;tn.textContent=n>99?'99+':n;tn.hidden=!n;
@@ -1416,7 +1435,7 @@ function phoneUI(){
     return}
   // 대화 화면
   const pr=chPair(chRoom),grp=CH_TEAMS.includes(chRoom),canSend=mine&&(grp?chRoomMembers(chRoom).includes(CH_BOSS.id):!!pr&&pr.includes(CH_BOSS.id));
-  if(fresh){scr.innerHTML=`<div class="phroom"><div class="phrh"><button data-back aria-label="채팅 목록으로">‹</button><b></b><small></small></div><div class="phmsgs" role="log" aria-live="polite"></div>
+  if(fresh){scr.innerHTML=`<div class="phroom"><div class="phrh"><button data-back aria-label="채팅 목록으로">‹</button><b></b><small></small></div><div class="phmsgs" role="log" aria-live="polite"></div><div class="phnote" role="status" hidden></div>
       ${canSend?`<div class="phin"><textarea rows="1" maxlength="${CH_MAX}" placeholder="메시지 입력" aria-label="메시지 입력(Enter 보내기, Shift+Enter 줄바꿈)"></textarea><button type="button" disabled>전송</button></div>`:`<div class="phin ro">${mine?'이 방에는 보낼 수 없습니다.':'다른 사람 핸드폰은 보기만 할 수 있습니다.'}</div>`}</div>`;
     scr.querySelector('[data-back]').onclick=()=>{chRoom=null;phoneUI()};
     const ta=scr.querySelector('.phin textarea');
@@ -1425,6 +1444,10 @@ function phoneUI(){
       ta.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();chSend()}};
       bt.onclick=()=>chSend();requestAnimationFrame(()=>chAutoSize(ta))}
     const room=chRoom;scr.querySelector('.phmsgs').addEventListener('click',e=>{if(e.target.closest('[data-more]'))chLoadOld(room)})}
+  {const nb=scr.querySelector('.phnote'),now=Date.now(),txt=mine?chNotes.filter(n=>n.room===chRoom&&now-n.at<CH_NOTE_MS).map(n=>n.text).join('\n'):'';
+    // 안내가 나타나거나 사라져 대화 칸 높이가 바뀌어도, 맨 아래를 보고 있었으면 맨 아래에 둔다
+    if(nb&&(nb.hidden!==!txt||nb.textContent!==txt)){const el=scr.querySelector('.phmsgs'),end=el.scrollHeight-el.scrollTop-el.clientHeight<40;
+      nb.hidden=!txt;nb.textContent=txt;nb.style.whiteSpace='pre-line';if(end)el.scrollTop=el.scrollHeight}}
   const rh=scr.querySelector('.phrh');rh.querySelector('b').textContent=chRoomTitle(chRoom,chOwner);rh.querySelector('small').textContent=grp?chRoomMembers(chRoom).length:'';
   const sb=scr.querySelector('.phin button');if(sb){const ta=scr.querySelector('.phin textarea');sb.disabled=chBusy||!ta.value.trim()}
   const ms=chAll().filter(m=>m.room===chRoom),same=(a,b)=>!!a&&!!b&&a.from===b.from&&a.day===b.day&&a.t.slice(0,5)===b.t.slice(0,5);
