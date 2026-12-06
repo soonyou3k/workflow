@@ -373,7 +373,9 @@ function rotate(){if(!D||D.hold)return;const now=Date.now(),R=Office.REST;
   try{localStorage.setItem('office-spots',JSON.stringify(Object.fromEntries(people.map(p=>[p.id,p.spot]))))}catch(e){}
 }
 const ACT_ICON=s=>s.act==='tv'?'📺':s.act==='vend'?(s.what==='snack'?'🍫':'🥤'):s.act==='pantry'?(s.what==='snack'?'🍪':'🍵'):s.act==='seat'?'😌':'';
-const ACT_GO={toilet:'화장실로',vend:'자판기로',tv:'TV 보러',pantry:'탕비실로',seat:'자리 옮기는 중'};
+// 걸어가는 중에는 도착해서 할 일을 그림 문자로 띄운다(글자로 목적지를 쓰지 않는다, 부장 지시 2026-12-06)
+// 회의실 📋, 업무 자리 💻, 휴게 공간 🛋️, 휴게 공간 안에서는 다음 활동(화장실 🚻)
+const GO_ICON=(p,rs)=>p.spot.map==='meet'?'📋':p.spot.map==='office'?'💻':p.pos.map==='lounge'&&rs?(rs.act==='toilet'?'🚻':ACT_ICON(rs)||'🛋️'):'🛋️';
 // 실제 대화 말풍선(저장 공간 talk/ 의 새 말). 이름 → {parts, whisper, at}
 const SAY={};
 function sayParts(text,whisper){const out=[];let v=String(text||'').replace(/\s+/g,' ').trim();
@@ -498,7 +500,7 @@ function place(){
     hit.style.left=(g.x-16)/LW*100+'%';hit.style.top=(g.hy-2)/LH*100+'%';hit.style.width=32/LW*100+'%';hit.style.height=(w?54:44)/LH*100+'%';
     const talking=!w&&p.spot.map==='meet'&&talker===p.name,prep=!w&&p.spot.map==='meet'&&!talking&&speakers().includes(p.name);
     const hold=!w&&!!D.hold,say=!w&&!talking?sayNow(p):null,rs=p.spot.map==='lounge'?Office.REST[p.spot.rest]:null;
-    const txt=w?(p.spot.map==='meet'?'회의실로 이동':p.spot.map==='office'?'자리로 이동':p.pos.map==='lounge'?ACT_GO[rs&&rs.act]||'휴게 공간으로':'휴게 공간으로'):hold?(p.role==='과장'?'부장님 질문에 답하는 중':'잠시 대기'):talking?talkText():say?say:prep?'발언 준비 중…':p.spot.map==='meet'?'':p.state!=='대기'?cut(p.task,7):rs?ACT_ICON(rs):'';
+    const txt=w?GO_ICON(p,rs):hold?(p.role==='과장'?'부장님 질문에 답하는 중':'잠시 대기'):talking?talkText():say?say:prep?'발언 준비 중…':p.spot.map==='meet'?'':p.state!=='대기'?cut(p.task,7):rs?ACT_ICON(rs):'';
     b.hidden=!txt;if(b.firstChild.textContent!==txt)b.firstChild.textContent=txt;b.classList.toggle('talk',(talking||!!say)&&!hold);b.classList.toggle('wh',!!say&&!!SAY[p.name].whisper&&!hold);b.classList.toggle('prep',prep&&!hold);
     tag.style.translate='0 0';plateBg(tag.querySelector('.plate'));placed.push(tag)}
   // 겹치는 이름표는 위(아래 붙는 이름표는 아래)로 비켜 놓는다
