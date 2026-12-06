@@ -8,7 +8,7 @@
 <style>
 /* VOICE: 사내 상황판이지만 손에 잡히는 게임 화면. 짧은 게임 UI 말투, 숫자는 정확히.
    IDEA: 도트 그래픽 경영 시뮬레이션의 한 화면. 사무실 장면, 파티 창, 퀘스트 창, 대화 기록 창.
-   PICTURE: 맵 세 개(회의실 ← 사무실 → 휴게 공간, 포탈로 이어짐). 맵마다 그림 한 장을 깔고 책상·의자·탁자 조각을 사람과 앞뒤 순서대로 덧그린다. 회의실 화면의 진행 단계와 회의록, 일하는 사람의 켜진 모니터.
+   PICTURE: 맵 세 개(회의실 ← 사무실 → 탕비실, 포탈로 이어짐). 맵마다 그림 한 장을 깔고 책상·의자·탁자 조각을 사람과 앞뒤 순서대로 덧그린다. 회의실 화면의 진행 단계와 회의록, 일하는 사람의 켜진 모니터.
    COLOUR and TYPE: 밤색 남색 바탕에 금색 테두리, 상태 색은 한 가지씩. Galmuri11 도트 글꼴.
    LAYOUT: 장면이 화면 전체를 채운다. 위에 진행 바와 맵 탭, 아래 가운데에 메뉴. 팀원·작업보드·기록·업무·인사 창과 직원 창은 팝업으로 연다. */
 :root{color-scheme:dark;--bg:#0c0f1d;--panel:#171c33;--panel2:#20274a;--edge:#3a4372;--gold:#f2c45c;--ink:#eef0ff;--dim:#9aa3c9;--red:#ef6b5b;--green:#7bd389}
@@ -271,10 +271,10 @@ const LOOK={'han-doyun':{shirt:'#2f3f6e'},'seo-jimin':{shirt:'#c0504d'},'jeong-t
 const SPARE=[{shirt:'#8a6d1f'},{shirt:'#3a8a7a'}];
 // 그림 파일이 있는 직원(sprites/*.png 칸 순서)
 const SPRITE_IDS=['han-doyun','seo-jimin','jeong-taeo','park-junho','lee-haeun','choi-yuna','kim-seoyeon','yoon-jaemin'];
-// 책상 위 개인 소품, 쉴 때 즐겨 가는 자리(휴게 공간 자리 번호)
+// 책상 위 개인 소품, 쉴 때 즐겨 가는 자리(탕비실 자리 번호)
 const ITEM={'han-doyun':'trophy','seo-jimin':'tumbler','jeong-taeo':'energy','park-junho':'figure','lee-haeun':'cactus','choi-yuna':'books','kim-seoyeon':'doll','yoon-jaemin':'mug'};
 const FAV={'han-doyun':9,'seo-jimin':7,'jeong-taeo':5,'park-junho':3,'lee-haeun':4,'choi-yuna':6,'kim-seoyeon':0,'yoon-jaemin':1};
-const MAPS=['lobby','secretary','office','lounge','boss','meet'],MAPN={meet:'회의실',office:'사무실',lounge:'휴게 공간',boss:'부장실',secretary:'비서실',lobby:'공용 로비'};
+const MAPS=['lobby','secretary','office','lounge','boss','meet'],MAPN={meet:'회의실',office:'사무실',lounge:'탕비실',boss:'부장실',secretary:'비서실',lobby:'공용 로비'};
 // 부장실에 있는 사람: 상태가 '부장실'로 시작(과장 보고 '부장실 보고', 일대일 인사 '부장실 면담' 등). '부장실 대기'는 비서실에서 차례를 기다린다(부장 지시, 2026-12-06)
 const inBoss=p=>/^부장실/.test(p.state||'')&&!/^부장실 대기/.test(p.state||''),inWait=p=>/^부장실 대기/.test(p.state||'');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -314,7 +314,7 @@ function plateTx(){try{const g=document.createElement('canvas').getContext('2d')
     e.style.setProperty('--tx',((m.width-m.actualBoundingBoxRight-m.actualBoundingBoxLeft)/200).toFixed(3))})}catch(e){}}
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{Office.clearCache();plateTy();if(D)place()});
 
-// ── 자리 정하기: 회의 중이면 회의실, 일하는 중이면 자기 책상, 대기면 휴게 공간 ──
+// ── 자리 정하기: 회의 중이면 회의실, 일하는 중이면 자기 책상, 대기면 탕비실 ──
 const inMeeting=p=>!!D.meeting&&!inBoss(p)&&!inWait(p)&&(p.state==='회의 중'||p.role==='과장');
 // 질문 답변 중(status/team의 hold)에는 아무도 자리를 옮기지 않는다. 직원은 하던 자리에서 기다린다
 function spots(list){
@@ -338,8 +338,8 @@ function spots(list){
     PLAN[p.id]={rest:r,until:Date.now()+stayOf(p,r)*rnd(.25,1)*1000};out[p.id]={map:'lounge',rest:r}}
   return out;
 }
-// ── 휴게 공간 활동(임시 연출, 부장 지시 2026-12-06) ──
-// 쉬는 사람은 자리에 앉아 쉬기, 탕비실, TV, 자판기, 화장실을 번갈아 한다. 시간이 되면 다음 활동으로 걸어간다.
+// ── 탕비실 활동(임시 연출, 부장 지시 2026-12-06) ──
+// 쉬는 사람은 자리에 앉아 쉬기, 차 마시기, TV, 자판기, 화장실을 번갈아 한다. 시간이 되면 다음 활동으로 걸어간다.
 // 앉을 자리는 (1) 쉬고 있는 동료 가운데 친밀도가 50보다 높은 사람 곁에 절반의 확률로 (2) 열에 일곱은 즐겨 가는 자리 (3) 아무 빈자리 순으로 고른다.
 // 사람마다 좋아하는 활동과 머무는 시간이 다르고, 일어서는 때도 저마다 다르다(한꺼번에 움직이지 않는다).
 // 실제로 말을 하고 있으면 자리를 뜨지 않는다. 대화 내용은 저장 공간 talk/ 의 실제 말만 보여 준다(지어낸 말은 넣지 않는다)
@@ -387,7 +387,7 @@ function rotate(){if(!D||D.hold)return;const now=Date.now(),R=Office.REST;
 }
 const ACT_ICON=s=>s.act==='tv'?'📺':s.act==='vend'?(s.what==='snack'?'🍫':'🥤'):s.act==='pantry'?(s.what==='snack'?'🍪':'🍵'):s.act==='seat'?'😌':'';
 // 걸어가는 중에는 도착해서 할 일을 그림 문자로 띄운다(글자로 목적지를 쓰지 않는다, 부장 지시 2026-12-06)
-// 회의실 📋, 업무 자리 💻, 휴게 공간 🛋️, 휴게 공간 안에서는 다음 활동(화장실 🚻). 휴게 공간 안에서 앉을 자리만 옮길 때는 말풍선을 띄우지 않는다
+// 회의실 📋, 업무 자리 💻, 탕비실 🛋️, 탕비실 안에서는 다음 활동(화장실 🚻). 탕비실 안에서 앉을 자리만 옮길 때는 말풍선을 띄우지 않는다
 const GO_ICON=(p,rs)=>p.spot.map==='meet'?'📋':p.spot.map==='office'?'💻':p.spot.map==='boss'?'👔':p.spot.map==='secretary'?'⏳':p.pos.map==='lounge'&&rs?(rs.act==='toilet'?'🚻':rs.act==='seat'?'':ACT_ICON(rs)||'🛋️'):'🛋️';
 // 실제 대화 말풍선(저장 공간 talk/ 의 새 말). 이름 → {parts, whisper, at}
 const SAY={};
@@ -625,11 +625,12 @@ function logs(){
     const rows=[];let i=0;for(const d of talkDocs.slice().sort((a,b)=>(a.start||0)-(b.start||0)))for(const l of d.lines||[])rows.push({...l,i:i++});
     rows.sort((a,b)=>String(b.t).localeCompare(String(a.t))||b.i-a.i);
     const whos=[...new Set(rows.flatMap(r=>[r.from,...(r.to||[])]))].sort();
-    const shown=rows.filter(r=>(!tkRoom||r.room===tkRoom)&&(!tkWho||r.from===tkWho||(r.to||[]).includes(tkWho)));
+    // 지난 기록의 방 이름 '휴게 공간'은 원문대로 두고 '탕비실'로 고르면 함께 보인다(2026-12-06 이름 변경)
+    const shown=rows.filter(r=>(!tkRoom||r.room===tkRoom||tkRoom==='탕비실'&&r.room==='휴게 공간')&&(!tkWho||r.from===tkWho||(r.to||[]).includes(tkWho)));
     document.getElementById('logsub').textContent=`${tkDay} · ${shown.length}건 · 부장님만 봅니다`;
     const opt=(v,cur,all)=>`<option value=""${cur?'':' selected'}>${all}</option>`+v.map(x=>`<option${x===cur?' selected':''}>${esc(x)}</option>`).join('');
     const said=r=>r.kind==='느낌'?`<span style="color:#9aa3c9">[느낌 · ${esc(r.about)}에게 ${esc(r.feel)}, 친밀도 ${r.delta>0?'+':''}${esc(r.delta)}]</span> ${esc(r.text)}`:`${r.urgent?'<b style="color:#f2c45c">(급함)</b> ':''}${r.auto?'<span style="color:#9aa3c9">(일하는 중이라 장치가 대신 답함)</span> ':''}${esc(r.text)}`;
-    html=`<div class="rk slc"><button data-d="-1" aria-label="전날">◀</button><b>${esc(tkDay)}</b><button data-d="1" aria-label="다음 날">▶</button><select aria-label="방">${opt(['회의실','사무실','휴게 공간','부장실','비서실'],tkRoom,'모든 방')}</select><select aria-label="사람">${opt(whos,tkWho,'모든 사람')}</select><span>최근 순</span></div>`
+    html=`<div class="rk slc"><button data-d="-1" aria-label="전날">◀</button><b>${esc(tkDay)}</b><button data-d="1" aria-label="다음 날">▶</button><select aria-label="방">${opt(['회의실','사무실','탕비실','부장실','비서실'],tkRoom,'모든 방')}</select><select aria-label="사람">${opt(whos,tkWho,'모든 사람')}</select><span>최근 순</span></div>`
       +(shown.length?`<table class="sl"><tr><th>시각</th><th>방</th><th>말한 사람</th><th>들은 사람</th><th>말</th></tr>${shown.slice(0,500).map(r=>`<tr${r.whisper?' class="wh"':''}><td>${esc(r.t)}</td><td>${esc(r.room)}</td><td>${esc(r.from)}</td><td>${r.kind==='느낌'?'-':r.whisper?'귓속말 → '+esc((r.to||[]).join(', ')):esc((r.to||[]).join(', ')||'(아무도 없음)')}</td><td>${said(r)}</td></tr>`).join('')}</table>${shown.length>500?'<p class="empty">최근 500건만 보입니다. 방이나 사람을 골라 좁혀 보십시오.</p>':''}`
       :`<p class="empty">${tkWait?'불러오는 중입니다.':'이 날의 대화가 없습니다. 과장과 직원이 말을 하면 바로 올라옵니다.'}</p>`);
     ch.innerHTML=html;
@@ -758,7 +759,7 @@ function askRequest(kind,t,w){
   const label=Object.keys(KIND).find(k=>KIND[k]===kind)||kind;
   const opts=list.map(x=>`<option value="${esc(x.ref)}"${w&&w.ref===x.ref?' selected':''}>${esc(x.title)}</option>`).join('');
   const intro=order?'과장 한도윤에게 업무를 지시합니다. 과장이 받는 즉시 수행하고, 직원들은 상황판에서 바로 움직입니다.'
-    :ask?'진행 중인 업무에 대해 과장 한도윤에게 묻습니다. 과장은 받는 즉시 하던 일을 멈추고 답합니다. 그동안 직원들은 하던 작업 단위만 멈추고 지금 있는 자리에서 기다립니다(휴게 공간으로 가지 않습니다). 답은 이 화면의 댓글 답글과 보고함으로 옵니다.'
+    :ask?'진행 중인 업무에 대해 과장 한도윤에게 묻습니다. 과장은 받는 즉시 하던 일을 멈추고 답합니다. 그동안 직원들은 하던 작업 단위만 멈추고 지금 있는 자리에서 기다립니다(탕비실으로 가지 않습니다). 답은 이 화면의 댓글 답글과 보고함으로 옵니다.'
     :close?`진행 중인 업무를 중단하고 종결합니다. 과장이 받는 즉시 직원들의 작업을 멈추고, 업무를 닫은 뒤 결과를 보고합니다.`
     :'과장 한도윤에게 요청을 보냅니다. 과장이 받는 즉시 처리합니다. 전할 말이 있으면 적어 주십시오.';
   dlg.innerHTML=`<h2>[${esc(label)}]</h2><p>${t?`대상: ${esc(t.rank)} ${esc(t.name)}<br>`:''}${w&&!order&&!ask?`대상 업무: ${esc(w.title)}<br>`:''}${intro}</p>

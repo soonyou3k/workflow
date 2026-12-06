@@ -4,15 +4,15 @@ import { expect, test } from 'claude-code/testing'
 import { convKey, deliveryText, feelDelta, hearers, LONG_AT, LONG_EVERY, longNotice, pairKey, parseTalk, roomOf, talkBatches, TALK_DOC_MAX, type Person, type TalkLine } from '../hooks/talk'
 
 const P = (id: string, name: string, rank: string, room: Person['room'], lead = false): Person => ({ id, name, rank, room, lead, agent: lead ? undefined : `office:${id}` })
-const han = P('han', '한도윤', '과장', '휴게 공간', true)
-const jimin = P('jimin', '서지민', '대리', '휴게 공간')
-const taeo = P('taeo', '정태오', '주임', '휴게 공간')
+const han = P('han', '한도윤', '과장', '탕비실', true)
+const jimin = P('jimin', '서지민', '대리', '탕비실')
+const taeo = P('taeo', '정태오', '주임', '탕비실')
 const yuna = P('yuna', '최유나', '신입사원', '사무실')
 const people = [han, jimin, taeo, yuna]
 
 test('있는 방은 상황판과 같은 규칙으로 정한다', () => {
-  expect(roomOf('대기', false, false)).toBe('휴게 공간')
-  expect(roomOf(undefined, false, false)).toBe('휴게 공간')
+  expect(roomOf('대기', false, false)).toBe('탕비실')
+  expect(roomOf(undefined, false, false)).toBe('탕비실')
   expect(roomOf('기획 중', false, false)).toBe('사무실')
   expect(roomOf('회의 중', false, true)).toBe('회의실')
   expect(roomOf('기획 중', false, true)).toBe('사무실')
@@ -38,13 +38,13 @@ test('대화가 길어지면 그 자리에서 직급이 가장 높은 사람에�
   expect(longNotice(LONG_AT + 1, jimin, [taeo])).toBeNull()
   expect(longNotice(LONG_AT + LONG_EVERY, taeo, [jimin])?.name).toBe('서지민')
   expect(convKey(jimin, [taeo], true)).toBe(convKey(taeo, [jimin], true))
-  expect(convKey(jimin, [taeo], false)).toBe('방:휴게 공간')
+  expect(convKey(jimin, [taeo], false)).toBe('방:탕비실')
 })
 
 test('전하는 글에 방, 말한 사람, 원문, 같은 방 사람이 들어간다', () => {
-  const l: TalkLine = { t: '13:05:01', kind: '말', room: '휴게 공간', from: '대리 서지민', to: ['주임 정태오'], whisper: true, urgent: false, text: '커피 드실래요?' }
+  const l: TalkLine = { t: '13:05:01', kind: '말', room: '탕비실', from: '대리 서지민', to: ['주임 정태오'], whisper: true, urgent: false, text: '커피 드실래요?' }
   const s = deliveryText([l], taeo, [han, jimin, taeo], ['[장치 알림] 예시'])
-  expect(s).toContain('[귓속말 · 휴게 공간 · 13:05] 대리 서지민 → 나: 커피 드실래요?')
+  expect(s).toContain('[귓속말 · 탕비실 · 13:05] 대리 서지민 → 나: 커피 드실래요?')
   expect(s).toContain('[장치 알림] 예시')
   expect(s).toContain('같은 방: 과장 한도윤, 대리 서지민')
 })

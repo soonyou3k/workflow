@@ -1,6 +1,6 @@
 // 스토리기획팀 상황판 장면(맵 한 장 768×432). 작성: 시스템 구축 담당
-// 맵 여섯 개(층 구조는 부장이 준 미니맵, 2026-12-06): 윗줄 공용 로비 - 비서실 - 사무실 - 휴게 공간(미니맵의 탕비실), 아랫줄 부장실(비서실 아래) - 회의실(사무실 아래).
-// 맵 사이는 문마다 있는 포탈로 오간다(로비↔비서실, 비서실↔사무실, 비서실↔부장실, 사무실↔휴게 공간, 사무실↔회의실).
+// 맵 여섯 개(층 구조는 부장이 준 미니맵, 2026-12-06): 윗줄 공용 로비 - 비서실 - 사무실 - 탕비실, 아랫줄 부장실(비서실 아래) - 회의실(사무실 아래).
+// 맵 사이는 문마다 있는 포탈로 오간다(로비↔비서실, 비서실↔사무실, 비서실↔부장실, 사무실↔탕비실, 사무실↔회의실).
 // 맵마다 바탕 그림 한 장(maps/<맵>.webp, 1536×864)을 깔고, 사람보다 앞에 오는 집기(책상, 의자 등받이, 탁자)는
 // 같은 그림에서 오려 낸 조각(maps/<맵>-fg.png, 위치는 maps/pieces.js)을 앞뒤 순서에 맞춰 덧그린다. 조각은 system/maps.py가 만든다.
 // 아래 자리와 길의 좌표는 원본 그림(1672×941) 기준으로 적고, 불러올 때 장면 단위로 바꾼다.
@@ -42,7 +42,7 @@
   function cupAt(x, y) { R(x, y, 5, 6, '#3a3048'); R(x + 1, y + 1, 3, 4, '#ffffff'); R(x + 1, y + 1, 3, 1, '#6a3a1a'); px(x + 2, y - 2, 'rgba(255,255,255,.7)'); px(x + 3, y - 4, 'rgba(255,255,255,.5)') }
 
   // ── 그림 ──
-  const MAPS = { meet: { name: '회의실' }, office: { name: '사무실' }, lounge: { name: '휴게 공간' }, boss: { name: '부장실' }, secretary: { name: '비서실' }, lobby: { name: '공용 로비' } };
+  const MAPS = { meet: { name: '회의실' }, office: { name: '사무실' }, lounge: { name: '탕비실' }, boss: { name: '부장실' }, secretary: { name: '비서실' }, lobby: { name: '공용 로비' } };
   const ART = {};
   for (const m of Object.keys(MAPS)) {
     const pieces = (window.MAP_PIECES || {})[m] || [], a = ART[m] = { bg: new Image(), fg: pieces.length ? new Image() : null, pieces, ready: false };
@@ -119,11 +119,11 @@
   // 회의실 큰 화면(진행 단계와 회의록)
   const SCREEN = [650, 108, 1028, 300].map(I);
 
-  // 휴게 공간: 큰 길 y405, 세로 통로 x500(왼쪽)·x1300(오른쪽), 깔개 앞 길 y740, 바 의자 앞 길 y680
+  // 탕비실: 큰 길 y405, 세로 통로 x500(왼쪽)·x1300(오른쪽), 깔개 앞 길 y740, 바 의자 앞 길 y680
   const LT = 405;
   const sofa = x => ({ x, sit: [x - 2, 576], top: 452, cut: 556, z: 600, stop: 618, o: 'front', path: [[500, LT], [500, 740], [735, 740], [735, 618]] });
   const stool = x => ({ x, sit: [x - 1, 537], top: 415, cut: 519, z: 545, stop: 640, tag: 600, o: 'back', path: [[500, LT], [500, 680], [x, 680]] });
-  // act: 그 자리에서 하는 일(앉아 쉬며 대화 seat, 탕비실 pantry, 자판기 vend, TV tv, 화장실 toilet). grp: 가까이 앉은 자리 묶음
+  // act: 그 자리에서 하는 일(앉아 쉬며 대화 seat, 차 마시기 pantry, 자판기 vend, TV tv, 화장실 toilet). grp: 가까이 앉은 자리 묶음
   // face: 'back'이면 선 사람이 벽(기계, TV)을 보고 선다. hide: 도착하면 문 안으로 들어가 보이지 않는다(화장실)
   // sex: 화장실 구분(왼쪽 문 남자, 오른쪽 문 여자, 부장 지시 2026-12-06). 한 화장실에 두 사람까지 들어간다
   // 0~10번은 예전 번호를 그대로 둔다(즐겨 가는 자리 번호)
@@ -170,7 +170,7 @@
   };
   for (const list of Object.values(PORTALS)) for (const q of list) { q.path = [...q.path, [q.x, q.y]].map(([x, y]) => ({ x: I(x), y: I(y) })); q.x = I(q.x); q.y = I(q.y) }
   // 벽 명판 글자 자리(가운데 x, 글자 위끝 y)
-  const PLAQUE = { office: ['스토리기획팀', 697, 52], meet: ['회의실', 837, 47], lounge: ['휴게 공간', 890, 56], boss: ['부장실', 1572, 112], secretary: ['비서실', 878, 62] };
+  const PLAQUE = { office: ['스토리기획팀', 697, 52], meet: ['회의실', 837, 47], lounge: ['탕비실', 890, 56], boss: ['부장실', 1572, 112], secretary: ['비서실', 878, 62] };
 
   // ── 바탕(바뀔 때만 다시 그려 둔다) ──
   const BG = new Map();
