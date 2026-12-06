@@ -1,6 +1,6 @@
 // 스토리기획팀 상황판 장면(맵 한 장 768×432). 작성: 시스템 구축 담당
 // 맵 여섯 개(층 구조는 부장이 준 미니맵, 2026-12-06 새 그림): 윗줄 공용 로비 - 사무실 - 회의실, 가운데 줄 비서실(로비 아래) - 탕비실(사무실 아래), 아랫줄 부장실(비서실 아래).
-// 맵 사이는 미니맵에 그려진 문마다 있는 포탈로 오간다(로비↔사무실, 사무실↔회의실, 로비↔비서실, 사무실↔탕비실, 비서실↔부장실).
+// 맵 사이는 문마다 있는 포탈로 오간다(로비↔사무실, 사무실↔회의실, 로비↔비서실, 사무실↔탕비실, 비서실↔부장실, 비서실↔탕비실).
 // 맵마다 바탕 그림 한 장(maps/<맵>.webp, 1536×864)을 깔고, 사람보다 앞에 오는 집기(책상, 의자 등받이, 탁자)는
 // 같은 그림에서 오려 낸 조각(maps/<맵>-fg.png, 위치는 maps/pieces.js)을 앞뒤 순서에 맞춰 덧그린다. 조각은 system/maps.py가 만든다.
 // 아래 자리와 길의 좌표는 원본 그림(1672×941) 기준으로 적고, 불러올 때 장면 단위로 바꾼다.
@@ -164,19 +164,22 @@
   for (const [m, list] of Object.entries(EXTRA)) EXTRA[m] = list.map(s => spot({ ...s, map: m }));
 
   // ── 포탈 ── to: 이어지는 맵, dir: 안내판 화살표(그 맵이 미니맵에서 어느 쪽인가)
-  // 새 미니맵(부장 제공, 2026-12-06)에 그려진 문만 잇는다: 로비-사무실, 사무실-회의실, 로비-비서실, 사무실-탕비실, 비서실-부장실
+  // 새 미니맵(부장 제공, 2026-12-06)의 문을 잇는다: 로비-사무실, 사무실-회의실, 로비-비서실, 사무실-탕비실, 비서실-부장실, 비서실-탕비실(부장 지시로 추가)
+  // 사무실의 공용 로비 포탈(왼쪽 위 서랍장 앞)과 비서실의 부장실 포탈(가운데 문 앞)은 부장이 자리를 정했다
+  // signBelow: 안내판을 포탈 아래에 단다(사무실 왼쪽 위는 미니맵에 가려서)
   const PORTALS = {
-    office: [{ to: 'lobby', dir: 'left', x: 105, y: 868, path: [[90, OFF_TOP], [90, 868]] }, { to: 'meet', dir: 'right', x: 1570, y: 868, path: [[1170, OFF_TOP], [1170, OFF_LOW], [1480, OFF_LOW], [1480, 868]] },
-      { to: 'lounge', dir: 'down', x: 1300, y: 690, path: [[1170, OFF_TOP], [1170, OFF_LOW], [1300, OFF_LOW], [1300, 690]] }],
+    office: [{ to: 'lobby', dir: 'left', x: 125, y: 410, signBelow: 1, path: [[125, OFF_TOP]] }, { to: 'meet', dir: 'right', x: 1570, y: 868, path: [[1170, OFF_TOP], [1170, OFF_LOW], [1480, OFF_LOW], [1480, 868]] },
+      { to: 'lounge', dir: 'down', x: 105, y: 868, path: [[90, OFF_TOP], [90, 868]] }],
     meet: [{ to: 'office', dir: 'left', x: 105, y: 868, path: [[ML, MT], [ML, 868]] }],
-    lounge: [{ to: 'office', dir: 'up', x: 105, y: 866, path: [[500, LT], [500, 770], [105, 770]] }],
+    lounge: [{ to: 'secretary', dir: 'left', x: 105, y: 866, path: [[500, LT], [500, 770], [105, 770]] }, { to: 'office', dir: 'up', x: 575, y: 445, path: [[575, LT]] }],
     boss: [{ to: 'secretary', dir: 'up', x: 105, y: 868, path: [[105, BB]] }],
-    secretary: [{ to: 'lobby', dir: 'up', x: 105, y: 868, path: [[105, SB]] }, { to: 'boss', dir: 'down', x: 820, y: 770, path: [[820, SB]] }],
+    secretary: [{ to: 'lobby', dir: 'up', x: 105, y: 868, path: [[105, SB]] }, { to: 'boss', dir: 'down', x: 888, y: 490, path: [[888, SB]] },
+      { to: 'lounge', dir: 'right', x: 1570, y: 868, path: [[1570, SB]] }],
     lobby: [{ to: 'secretary', dir: 'down', x: 105, y: 868, path: [[105, BB]] }, { to: 'office', dir: 'right', x: 1570, y: 868, path: [[1570, BB]] }],
   };
   for (const list of Object.values(PORTALS)) for (const q of list) { q.path = [...q.path, [q.x, q.y]].map(([x, y]) => ({ x: I(x), y: I(y) })); q.x = I(q.x); q.y = I(q.y) }
   // 벽 명판 글자 자리(가운데 x, 글자 위끝 y)
-  const PLAQUE = { office: ['스토리기획팀', 697, 52], meet: ['회의실', 837, 47], lounge: ['탕비실', 890, 56], boss: ['부장실', 1572, 112], secretary: ['비서실', 878, 62] };
+  const PLAQUE = { office: ['스토리기획팀', 697, 52], meet: ['회의실', 837, 47], lounge: ['탕비실', 890, 56], boss: ['부장실', 1572, 112], secretary: ['부장실', 878, 62] };  // 비서실 가운데 문 위 명판은 문 너머 방 이름(부장실)
 
   // ── 바탕(바뀔 때만 다시 그려 둔다) ──
   const BG = new Map();
@@ -239,7 +242,7 @@
     for (const q of PORTALS[map]) add(q.y, () => {
       const ph = t % 8;
       for (let k = 0; k < 10; k++) { const an = k / 10 * Math.PI * 2 + ph * .6; px(q.x + Math.cos(an) * 10, q.y - 18 + Math.sin(an) * 22, '#ffffff') }
-      portalSign(q.x, q.y - 66, MAPS[q.to].name, q.dir);
+      portalSign(q.x, q.signBelow ? q.y + 8 : q.y - 66, MAPS[q.to].name, q.dir);
     });
     const sit = (p, s) => {
       if (s.hide) return;
