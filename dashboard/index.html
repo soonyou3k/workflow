@@ -26,7 +26,7 @@ html,body{height:100%;word-break:keep-all;overflow-wrap:anywhere}body{overflow:h
 .hud{position:absolute;left:0;right:0;top:0;z-index:4;display:flex;align-items:center;gap:10px 22px;padding:8px 16px 18px;
   background:linear-gradient(#0c0f1df5 0,#0c0f1de6 62%,#0c0f1d00);pointer-events:none}.hud>*{pointer-events:auto}
 .team{display:flex;align-items:center;gap:10px}
-.emb{width:34px;height:34px;background:var(--gold);color:#2a1a00;display:grid;place-items:center;font:700 16px Galmuri14,Galmuri11,sans-serif;box-shadow:0 0 0 2px #000,inset -3px -3px 0 #c08a20}
+.emb{width:56px;height:34px;background:#fdf6e6 url(brand/mark.png) center/44px auto no-repeat;box-shadow:0 0 0 2px #000,inset -3px -3px 0 #d9ccb0}
 .team b{display:block;font:700 16px/1.2 Galmuri14,Galmuri11,sans-serif}
 .team span{color:var(--dim);font-size:12px}
 .quest{flex:1;display:flex;align-items:center;min-width:300px}
@@ -43,6 +43,7 @@ html,body{height:100%;word-break:keep-all;overflow-wrap:anywhere}body{overflow:h
 /* 장면 */
 .stage{position:absolute;left:50%;top:50%;width:min(100vw,calc(100vh*16/9));aspect-ratio:16/9;translate:-50% -50%;background:#000}
 .stage canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.stage.signs{z-index:4;background:none;pointer-events:none}  /* 포탈 안내판 층: 미니맵보다 앞 */
 .tag{position:absolute;transform:translate(-50%,-100%);pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:calc(2px*var(--u));transition:none}
 .plate{--b:calc(3px*var(--u)) calc(10px*var(--u));border:solid transparent;border-width:var(--b);background:no-repeat border-box 0 0/100% 100%;margin:0 calc(-2px*var(--u));padding:0;font-size:calc(7px*var(--u));line-height:1;display:flex;align-items:center;justify-content:center;gap:calc(2px*var(--u));height:calc(13px*var(--u));box-sizing:border-box;white-space:nowrap;color:#fff;text-shadow:0 1px 0 #000}
 .plate>*{position:relative;top:calc(var(--ty,.045)*1em);left:calc(var(--tx,0)*1em)}
@@ -228,11 +229,12 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
 <main class="wrap" id="app">
   <div class="stage" id="stage"><canvas id="cv" width="1536" height="864" aria-label="사무실 장면"></canvas><div id="ov"></div></div>
   <header class="hud">
-    <div class="team"><div class="emb">스</div><div><b>스토리기획팀</b><span id="proj">진행 중인 업무 없음</span></div></div>
+    <div class="team"><div class="emb" role="img" aria-label="워크플로 회사 마크"></div><div><b>스토리기획팀</b><span id="proj">진행 중인 업무 없음</span></div></div>
     <div class="quest" id="quest" aria-label="진행 단계"></div>
     <div class="clock"><b id="phase">-</b><span id="gen">자료 불러오는 중</span></div>
   </header>
   <div class="maptabs" id="maptabs" role="tablist" aria-label="장면 고르기"></div>
+  <div class="stage signs" aria-hidden="true"><canvas id="cv2" width="1536" height="864"></canvas></div>
   <nav class="dock" id="dock" aria-label="메뉴">
     <button data-w="party" aria-pressed="false"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1h2v2H3zM6 1h2v2H6zM2 4h4v4H2zM6 4h3v3H6zM1 8h6v1H1z"/></svg>팀원<b id="cnt"></b></button>
     <button data-w="questwin" aria-pressed="false"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1h6v8H2zM3 2v6h4V2zM4 3h2v1H4zM4 5h2v1H4z"/></svg>작업보드<b id="qn" hidden></b></button>
@@ -298,7 +300,7 @@ function noteHtml(p){const n=notes[p.id];
   const a=ago(n.updated),old=a&&a.h>=24;
   return`<p class="nh">마지막으로 고친 시각 ${esc(n.updated||'-')}${a?` · <b style="color:${old?'var(--red)':'var(--green)'}">${esc(a.text)}</b>`:''}<br>본인만 쓰고, 시스템 구축 담당이 확인합니다. 과장은 볼 수 없습니다.</p><div class="nb">${esc(String(n.text||'').replace(/^# .*\n?/,'').replace(/^마지막으로 고친 시각:.*\n?/m,'').trim())}</div>`}
 let D=null,sel=null,qtab='진행 중',ltab='업무 기록',people=[],view=null,autoView='office',tags=[];
-const cv=document.getElementById('cv'),c=cv.getContext('2d'),ov=document.getElementById('ov');
+const cv=document.getElementById('cv'),c=cv.getContext('2d'),ov=document.getElementById('ov'),c2=document.getElementById('cv2').getContext('2d');
 const LW=768,LH=432,K=cv.width/LW;  // 장면 단위(768×432)와 캔버스 배율
 // 장면이 화면 크기에 맞춰 커지면 이름표와 말풍선도 같은 비율로 키운다(--u = 장면 폭/768)
 const stageEl=document.getElementById('stage');let U=1;
@@ -483,9 +485,9 @@ function draw(){
   const list=people.filter(p=>where(p)===map).map(p=>{
     if(walking(p))return{id:p.id,map,x:p.pos.x,y:p.pos.y,dir:p.dir==='back'||p.dir==='front'?null:p.dir,back:p.dir==='back',bob:reduce?0:(t>>1)%2?-1:0};
     return{id:p.id,map,...p.spot,state:p.state,color:sc(p.state),papers:p.papers,item:ITEM[p.id],talk:talker===p.name&&t%6<3,blink:(t+p.id.length*7)%40<2}});
-  c.setTransform(K,0,0,K,0,0);c.imageSmoothingEnabled=false;
-  tags=Office.render(c,map,{phase:phaseOf(D.generated),stage:D.stage,stages:STAGES,meeting:D.meeting&&mName(),lines:(D.minutes||[]).length},list,reduce?0:t);
-  if(phaseOf(D.generated)==='밤'){c.fillStyle='rgba(20,24,60,.16)';c.fillRect(0,0,LW,LH)}
+  c.setTransform(K,0,0,K,0,0);c.imageSmoothingEnabled=false;c2.setTransform(K,0,0,K,0,0);
+  tags=Office.render(c,map,{phase:phaseOf(D.generated),stage:D.stage,stages:STAGES,meeting:D.meeting&&mName(),lines:(D.minutes||[]).length},list,reduce?0:t,c2);
+  if(phaseOf(D.generated)==='밤'){c.fillStyle=c2.fillStyle='rgba(20,24,60,.16)';c.fillRect(0,0,LW,LH);c2.globalCompositeOperation='source-atop';c2.fillRect(0,0,LW,LH);c2.globalCompositeOperation='source-over'}
 }
 function pairOf(a,b){const P=D.pairs||{};return P[a+'|'+b]??P[b+'|'+a]??null}
 

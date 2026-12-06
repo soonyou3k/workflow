@@ -226,7 +226,8 @@
   // ── 전체 장면 ──
   // st: { phase, stage, stages, meeting, lines }
   // people: [{ id, map, seat?: 'r1'…'lead', meet?: 0…7, present?: true, rest?: 0…10, x?, y?, step?, back?, dir?, talk?, blink?, state, color }]
-  function render(ctx, map, st = {}, people = [], t = 0) {
+  // sctx: 안내판 층(미니맵보다 앞에 놓인 캔버스). 주면 포탈 안내판을 장면 대신 이 층에 그린다
+  function render(ctx, map, st = {}, people = [], t = 0, sctx = null) {
     g = ctx; g.imageSmoothingEnabled = false;
     st = { stage: '대기', ...st };
     const items = [], tags = [];
@@ -241,7 +242,7 @@
     for (const q of PORTALS[map]) add(q.y, () => {
       const ph = t % 8;
       for (let k = 0; k < 10; k++) { const an = k / 10 * Math.PI * 2 + ph * .6; px(q.x + Math.cos(an) * 10, q.y - 18 + Math.sin(an) * 22, '#ffffff') }
-      portalSign(q.x, q.y - 66, MAPS[q.to].name, q.dir);
+      if (!sctx) portalSign(q.x, q.y - 66, MAPS[q.to].name, q.dir);
     });
     const sit = (p, s) => {
       if (s.hide) return;
@@ -267,6 +268,12 @@
       tags.push({ id: p.id, x: p.x, y: p.y - 52 });
     }
     items.sort((a, b) => a.y - b.y).forEach(i => i.f());
+    if (sctx) {
+      sctx.save(); sctx.setTransform(1, 0, 0, 1, 0, 0); sctx.clearRect(0, 0, sctx.canvas.width, sctx.canvas.height); sctx.restore();
+      g = sctx; g.imageSmoothingEnabled = false;
+      for (const q of PORTALS[map]) portalSign(q.x, q.y - 66, MAPS[q.to].name, q.dir);
+      g = ctx;
+    }
     for (const tg of tags) { tg.hy ??= tg.y; tg.map = map }
     return tags;
   }
