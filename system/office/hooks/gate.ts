@@ -24,7 +24,8 @@
 // 과장은 자기(한도윤) 노트만, 시스템 세션은 확인용으로 읽기만, 그 밖의 에이전트는 아무것도 못 한다.
 // 허가로도 열지 않는다. 상황판 저장 공간의 사본(notes/)은 장치만 쓰고, 과장은 자기 사본만 읽는다.
 //
-// 시스템 기록(부장 지시, 2026-12-06): 모두의 행동을 장치가 system/시스템기록/ 에 한 줄씩 남긴다.
+// 시스템 기록(부장 지시, 2026-12-06): 모두의 행동을 장치가 system/시스템기록/ 에 한 줄씩 남기고,
+// 묶어서 상황판 저장 공간 syslog/ 에 올린다(기록 폴더는 저장소에 올리지 않는다: 커밋 알림과 서로 부르는 문제).
 // 부장과 시스템 구축 담당(시스템 세션)만 읽는다. 누구도 도구로 쓰거나 고치거나 지울 수 없다. 허가로도 열지 않는다.
 // 우체통과 메모장 행동은 기록하지 않는다(isPrivate).
 
@@ -67,12 +68,19 @@ const touchesMemos = (p: unknown) => {
   return t === 'memos' || t.startsWith('memos/')
 }
 // 상황판 저장 공간의 기억 노트 사본(notes/<아이디>)
+const syslogPath = (p: unknown): boolean => {
+  if (typeof p !== 'string') return false
+  const t = p.replace(/^\/+|\/+$/g, '')
+  return t === '' || t === 'syslog' || t.startsWith('syslog/')
+}
 const notesPath = (p: unknown): string | null => {
   if (typeof p !== 'string') return null
   const t = p.replace(/^\/+|\/+$/g, '')
   return t === '' || t === 'notes' || t.startsWith('notes/') ? t : null
 }
 export const LOG_DIR = 'system/시스템기록'
+// 저장소 추적만 끊는 git rm --cached 는 파일을 건드리지 않으므로 검사 전에 뺀다
+const GIT_UNTRACK = /\bgit\s+rm\b(?=[^;&|\n]*--cached)[^;&|\n]*/g
 const LOG_WRITE_CMD = /(>|\btee\b|\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\brm\b|\bmv\b|\bcp\b|\btruncate\b|\bln\b)[^;&|\n]*시스템기록/
 
 // 부장 개인 공간(우체통, 메모장)을 건드리는 호출. 시스템 기록에 남기지 않는다
@@ -378,6 +386,10 @@ async function judgeOthers(
   }
 
   const system = ctx.role === 'system'
+  if (DB_TOOLS.test(tool) && dbPaths(input).some(syslogPath)) {
+    if (DB_MUTATE.test(tool)) return no('시스템 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
+    if (!(system && who.kind === 'lead')) return no('시스템 기록은 부장과 시스템 구축 담당만 봅니다.')
+  }
   if (DB_TOOLS.test(tool)) {
     for (const p of dbPaths(input)) {
       const t = notesPath(p)
@@ -398,7 +410,7 @@ async function judgeOthers(
         return no('다른 사람의 기억 노트는 볼 수 없습니다(명령줄 접근 차단). 자기 노트는 읽기·쓰기 도구로 다룹니다.')
       }
     }
-    if (LOG_WRITE_CMD.test(cmd)) return no('시스템 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다(명령줄 접근 차단).')
+    if (LOG_WRITE_CMD.test(cmd.replace(GIT_UNTRACK, ''))) return no('시스템 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다(명령줄 접근 차단).')
     if (!system && /시스템기록/.test(cmd)) return no('시스템 기록은 부장과 시스템 구축 담당만 봅니다(명령줄 접근 차단).')
     if (TRANSCRIPT_TEXT.test(cmd)) return no('에이전트 대화 기록은 볼 수 없습니다(명령줄 접근 차단).')
     if (individual && /\/work\//.test(cmd)) return no('각자 기획 단계에는 직원 작업 폴더를 볼 수 없습니다(명령줄 접근 차단).')

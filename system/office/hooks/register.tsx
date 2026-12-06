@@ -5,6 +5,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { View } from '../types'
 import { COLUMNS, findRoot, label, loadOffice, readJson, readText, type Member, type Office } from './data'
 import { isPrivate, judge, LOG_DIR, normalize, NOW_TOOL, rel, type Who } from './gate'
+import { BATCH, batches, parseRows } from './syslog'
 import { applyEdits, checkNote, HEADINGS, kstLong, kstNow, mergeLog, NOTE_DIR, noteFile, splitHistory, splitLog, stampNote, type FileEdit } from './memo'
 import { ROLE } from './role'
 import { lookOf, officePixelSvg, relColor, STATE_COLOR } from './pixel'
@@ -131,31 +132,80 @@ const whoLabel = (who: Who) =>
   who.kind === 'lead' ? (ROLE === 'system' ? '시스템 구축 담당' : '과장 한도윤') : who.kind === 'staff' ? `${who.rank} ${who.name}` : `에이전트 ${who.type}`
 
 let logChain: Promise<void> = Promise.resolve()
-const logText = new Map<string, string>()
+let unsent = 0
+const SESSION_KEY = ROLE === 'system' ? 'system' : 'lead'
+const SESSION_FILE = ROLE === 'system' ? '시스템세션' : '과장세션'
+const logFile = (r: string, day: string) => `${r}/${LOG_DIR}/${day.slice(0, 7)}/${day.slice(8)}-${SESSION_FILE}.md`
+
 function act($: EngineInterface, r: string, who: Who, tool: string, input: Record<string, unknown>, result: string) {
   if (isPrivate(tool, input)) return
   const ms = Date.now()
   const day = kstNow(ms).slice(0, 10)
   const time = new Date(ms + 9 * 3600 * 1000).toISOString().slice(11, 19)
-  const session = ROLE === 'system' ? '시스템세션' : '과장세션'
-  const path = `${r}/${LOG_DIR}/${day.slice(0, 7)}/${day.slice(8)}-${session}.md`
+  const path = logFile(r, day)
   const cell = (x: string) => x.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim()
   const line = `| ${time} | ${cell(whoLabel(who))} | ${cell(actName(tool))} | ${cell(actTarget(tool, input))} | ${cell(result.slice(0, 160))} |`
   logChain = logChain
     .then(async () => {
-      let text = logText.get(path) ?? (await readText($, path))
+      let text = await readText($, path)
       if (text === null) {
-        text = `# 시스템 기록: ${day} ${ROLE === 'system' ? '시스템 세션' : '과장 세션'}\n작성: 차단 장치(자동 기록)\n\n모두의 행동(도구 호출)을 장치가 한 줄씩 남긴다(부장 지시, 2026-12-06). 부장과 시스템 구축 담당만 보고, 누구도 고치거나 지울 수 없다. 우체통과 메모장 행동은 남기지 않는다. 시각은 한국 시각이다.\n\n| 시각 | 누가 | 한 일 | 대상 | 결과 |\n|---|---|---|---|---|\n`
+        text = `# 시스템 기록: ${day} ${ROLE === 'system' ? '시스템 세션' : '과장 세션'}\n작성: 차단 장치(자동 기록)\n\n모두의 행동(도구 호출)을 장치가 한 줄씩 남긴다(부장 지시, 2026-12-06). 부장과 시스템 구축 담당만 보고, 누구도 고치거나 지울 수 없다. 우체통과 메모장 행동은 남기지 않는다. 시각은 한국 시각이다. 이 파일은 저장소에 올리지 않고, 장치가 상황판 저장 공간(syslog/)에 묶어 올린다.\n\n| 시각 | 누가 | 한 일 | 대상 | 결과 |\n|---|---|---|---|---|\n`
       }
-      const next = `${text.endsWith('\n') ? text : `${text}\n`}${line}\n`
-      await $.fs.write(path, next)
-      logText.clear()
-      logText.set(path, next)
+      await $.fs.write(path, `${text.endsWith('\n') ? text : `${text}\n`}${line}\n`)
+      unsent++
     })
-    .catch(() => {
-      logText.delete(path)
-      $.ui.log('시스템 기록을 남기지 못했습니다.')
+    .catch(() => $.ui.log('시스템 기록을 남기지 못했습니다.'))
+  if (unsent + 1 >= BATCH) flushLog($, r)
+}
+
+// 이 세션의 기록 파일에서 아직 올리지 않은 줄을 상황판 저장 공간 syslog/ 에 올린다. 실패하면 다음에 다시 올린다
+function flushLog($: EngineInterface, r: string, all = false) {
+  logChain = logChain
+    .then(async () => {
+      const dash = await readJson<{ slug?: string }>($, `${r}/company/dashboard.json`, {})
+      if (!dash.slug) return
+      const today = kstNow().slice(0, 10)
+      const files: string[] = [logFile(r, today)]
+      if (all) {
+        // 세션을 시작할 때는 지난 날짜의 못 올린 기록도 찾는다
+        for (const month of [today.slice(0, 7), kstNow(Date.now() - 32 * 86400 * 1000).slice(0, 7)]) {
+          try {
+            for (const f of await $.fs.list(`${r}/${LOG_DIR}/${month}`)) {
+              const name = typeof f === 'string' ? f : String((f as { name?: unknown }).name ?? '')
+              const base = name.split('/').pop() ?? ''
+              const full = `${r}/${LOG_DIR}/${month}/${base}`
+              if (base.endsWith(`-${SESSION_FILE}.md`) && !files.includes(full)) files.push(full)
+            }
+          } catch {
+            // 폴더가 없으면 건너뛴다
+          }
+        }
+      }
+      for (const path of files) {
+        const text = await readText($, path)
+        if (text === null) continue
+        const m = /(\d{4}-\d{2})\/(\d{2})-[^/]+\.md$/.exec(path)
+        if (!m) continue
+        const day = `${m[1]}-${m[2]}`
+        const mark = path.replace(/\.md$/, '.보냄')
+        const sent = Number((await readText($, mark))?.trim() ?? 0) || 0
+        for (const b of batches(parseRows(text), sent, day, SESSION_KEY)) {
+          const getIn = { slug: dash.slug, path: b.path }
+          deviceCalls.add(callKey('mcp__claude-artifacts__db_get', getIn))
+          const got = String(((await $.tool.call({ tool: 'mcp__claude-artifacts__db_get', ...getIn } as never)) as { text?: unknown }).text ?? '')
+          const version = /"exists"\s*:\s*true/.test(got) ? Number(/"version"\s*:\s*(\d+)/.exec(got)?.[1] ?? 0) : 0
+          const op: Record<string, unknown> = { op: 'set', path: b.path, data: b.data }
+          if (version > 0) op.ifVersion = version
+          const writeIn = { slug: dash.slug, ops: [op] }
+          deviceCalls.add(callKey('mcp__claude-artifacts__db_write', writeIn))
+          const ran = (await $.tool.call({ tool: 'mcp__claude-artifacts__db_write', ...writeIn } as never)) as { deny?: string; isError?: boolean }
+          if (ran.deny || ran.isError) throw new Error('올리지 못함')
+          await $.fs.write(mark, `${b.end}\n`)
+        }
+      }
+      unsent = 0
     })
+    .catch(() => $.ui.log('시스템 기록을 상황판에 올리지 못했습니다. 다음에 다시 올립니다.'))
 }
 
 async function bump($: EngineInterface) {
@@ -347,6 +397,11 @@ export const register: Register = on => {
     } catch {
       $.ui.log('시각 도구를 등록하지 못했습니다.')
     }
+    try {
+      flushLog($, await getRoot($), true)
+    } catch {
+      $.ui.log('지난 시스템 기록을 올리지 못했습니다.')
+    }
     if (ROLE === 'lead') {
       try {
         await splitMonths($, await getRoot($))
@@ -358,6 +413,28 @@ export const register: Register = on => {
   })
 
   on('tool.run', { tool: NOW_TOOL }, async () => ({ result: `지금 시각: ${kstLong()}` }))
+
+  // 메인 턴이 끝날 때와 세션이 끝날 때 시스템 기록을 상황판 저장 공간에 올린다
+  on('turn.complete', async ($, e, next) => {
+    const ran = await next(e)
+    if (e.agentId === undefined) {
+      try {
+        flushLog($, await getRoot($))
+      } catch {
+        // 다음에 다시 올린다
+      }
+    }
+    return ran
+  })
+  on('session.end', async ($, e, next) => {
+    try {
+      flushLog($, await getRoot($))
+      await logChain // 세션 끝 단계에는 짧은 시간 한도가 있어 못 마치면 다음 세션이 이어 올린다
+    } catch {
+      // 다음 세션이 시작할 때 다시 올린다
+    }
+    return next(e)
+  })
 
   // 직원이 보고를 마칠 때 노트를 고치지 않았으면 과장에게 알린다
   on('agent.report', async ($, e, next) => {

@@ -349,6 +349,9 @@ test('시스템 기록: 시스템 구축 담당만 읽고, 누구도 고치지 �
     expect(await allowed(lead, 'Bash', { command: 'echo x >> system/시스템기록/2026-12/06-과장세션.md' }, c)).toBe(false)
   }
   expect(await allowed(lead, 'Bash', { command: 'cat system/시스템기록/2026-12/06-과장세션.md' }, sys())).toBe(true)
+  expect(await allowed(lead, 'Bash', { command: 'git rm -r -q --cached system/시스템기록' }, sys())).toBe(true)
+  expect(await allowed(lead, 'Bash', { command: 'git rm -r system/시스템기록' }, sys())).toBe(false)
+  expect(await allowed(lead, 'Bash', { command: 'git rm --cached x && rm system/시스템기록/a.md' }, sys())).toBe(false)
   expect(await allowed(lead, 'Bash', { command: 'cat system/시스템기록/2026-12/06-과장세션.md' }, lc())).toBe(false)
   expect(await allowed(lead, 'Bash', { command: 'git add -A && git commit -m "작업 단위"' }, lc())).toBe(true)
 })
@@ -359,4 +362,17 @@ test('시스템 기록: 우체통과 메모장 행동은 남기지 않는다', (
   expect(isPrivate('Read', { file_path: '/r/company/mailbox/a.md' })).toBe(true)
   expect(isPrivate(`${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: 'reports/x' }] })).toBe(false)
   expect(isPrivate('Read', { file_path: '/r/projects/p/work/서지민/01.md' })).toBe(false)
+})
+
+test('시스템 기록 저장 공간(syslog/): 시스템 구축 담당만 읽고, 누구도 쓰지 못한다', async () => {
+  expect(await allowed(lead, `${A}db_get`, { slug: SLUG, path: 'syslog/20261206-lead-00001' }, sys())).toBe(true)
+  expect(await allowed(lead, `${A}db_query`, { slug: SLUG, collection: 'syslog' }, sys())).toBe(true)
+  expect(await allowed(lead, `${A}db_get`, { slug: SLUG, path: 'syslog/20261206-lead-00001' }, lc())).toBe(false)
+  expect(await allowed(other, `${A}db_list`, { slug: SLUG, collection: 'syslog' }, sys())).toBe(false)
+  for (const c of [sys(), lc()]) {
+    const w = await judge(lead, `${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: 'syslog/x', data: {} }] }, c)
+    expect(w.allow).toBe(false)
+    expect(!w.allow && w.askable).toBeFalsy()
+  }
+  expect(await allowed(jimin, `${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: 'syslog/x', data: {} }] })).toBe(false)
 })
