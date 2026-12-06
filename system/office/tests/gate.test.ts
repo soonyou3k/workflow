@@ -376,3 +376,26 @@ test('시스템 기록 저장 공간(syslog/): 시스템 구축 담당만 읽고
   }
   expect(await allowed(jimin, `${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: 'syslog/x', data: {} }] })).toBe(false)
 })
+
+test('대화 기록: 시스템 구축 담당만 읽고, 누구도 고치지 못한다. 대화 도구는 과장과 직원만 쓴다', async () => {
+  const f = '/r/system/대화기록/2026-12/06.jsonl'
+  expect(await allowed(lead, 'Read', { file_path: f }, sys())).toBe(true)
+  expect(await allowed(lead, 'Read', { file_path: f }, lc())).toBe(false)
+  expect(await allowed(jimin, 'Read', { file_path: f })).toBe(false)
+  for (const c of [sys(), lc()]) {
+    const w = await judge(lead, 'Write', { file_path: f, content: 'x' }, c)
+    expect(w.allow).toBe(false)
+    expect(!w.allow && w.askable).toBeFalsy()
+    expect(await allowed(lead, 'Bash', { command: 'rm system/대화기록/2026-12/06.jsonl' }, c)).toBe(false)
+  }
+  expect(await allowed(lead, 'Bash', { command: 'cat system/대화기록/2026-12/06.jsonl' }, lc())).toBe(false)
+  expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/r/system' }, lc())).toBe(false)
+  expect(await allowed(lead, `${A}db_query`, { slug: SLUG, collection: 'talk' }, sys())).toBe(true)
+  expect(await allowed(lead, `${A}db_query`, { slug: SLUG, collection: 'talk' }, lc())).toBe(false)
+  expect(await allowed(lead, `${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: 'talk/x', data: {} }] }, sys())).toBe(false)
+  expect(await allowed(jimin, 'mcp__office__talk', { say: '안녕하세요' })).toBe(true)
+  expect(await allowed(jimin, 'mcp__office__feel', { about: '정태오', feel: '좋았다', why: 'x' })).toBe(true)
+  expect(await allowed(lead, 'mcp__office__talk', { say: '안녕하세요' }, lc())).toBe(true)
+  expect(await allowed(lead, 'mcp__office__talk', { say: '안녕하세요' }, sys())).toBe(false)
+  expect(await allowed(other, 'mcp__office__talk', { say: '안녕하세요' }, lc())).toBe(false)
+})

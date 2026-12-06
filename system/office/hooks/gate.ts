@@ -28,6 +28,11 @@
 // 묶어서 상황판 저장 공간 syslog/ 에 올린다(기록 폴더는 저장소에 올리지 않는다: 커밋 알림과 서로 부르는 문제).
 // 부장과 시스템 구축 담당(시스템 세션)만 읽는다. 누구도 도구로 쓰거나 고치거나 지울 수 없다. 허가로도 열지 않는다.
 // 우체통과 메모장 행동은 기록하지 않는다(isPrivate).
+//
+// 직원 대화(부장 지시, 2026-12-06): 과장과 직원은 말하기(talk), 느낌 남기기(feel) 도구를 쓴다.
+// 장치가 같은 방 사람에게만(귓속말은 고른 사람에게만) 전하고, 모든 말을 system/대화기록/ 에 남겨 저장 공간 talk/ 에 올린다.
+// 대화 기록은 부장과 시스템 구축 담당만 본다. 누구도 도구로 쓰거나 고치거나 지울 수 없다. 허가로도 열지 않는다.
+// 시스템 구축 담당은 팀 대화에 끼지 않는다.
 
 export type Who =
   | { kind: 'lead' }
@@ -38,6 +43,8 @@ export type Who =
 export type Verdict = { allow: true } | { allow: false; reason: string; askable?: true }
 
 export type Role = 'lead' | 'system'
+export const TALK_TOOL = 'mcp__office__talk'
+export const FEEL_TOOL = 'mcp__office__feel'
 
 export type Ctx = {
   role?: Role // 이 세션의 역할(설치 때 정함). 없으면 과장 세션
@@ -49,6 +56,7 @@ export type Ctx = {
 }
 
 import { NOTE_DIR, noteOwner } from './memo'
+import { TALK_DIR } from './talk'
 
 const DB_WRITE = 'mcp__claude-artifacts__db_write'
 export const NOW_TOOL = 'mcp__office__now'
@@ -73,6 +81,11 @@ const syslogPath = (p: unknown): boolean => {
   const t = p.replace(/^\/+|\/+$/g, '')
   return t === '' || t === 'syslog' || t.startsWith('syslog/')
 }
+const talkPath = (p: unknown): boolean => {
+  if (typeof p !== 'string') return false
+  const t = p.replace(/^\/+|\/+$/g, '')
+  return t === '' || t === 'talk' || t.startsWith('talk/')
+}
 const notesPath = (p: unknown): string | null => {
   if (typeof p !== 'string') return null
   const t = p.replace(/^\/+|\/+$/g, '')
@@ -81,7 +94,7 @@ const notesPath = (p: unknown): string | null => {
 export const LOG_DIR = 'system/시스템기록'
 // 저장소 추적만 끊는 git rm --cached 는 파일을 건드리지 않으므로 검사 전에 뺀다
 const GIT_UNTRACK = /\bgit\s+rm\b(?=[^;&|\n]*--cached)[^;&|\n]*/g
-const LOG_WRITE_CMD = /(>|\btee\b|\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\brm\b|\bmv\b|\bcp\b|\btruncate\b|\bln\b)[^;&|\n]*시스템기록/
+const LOG_WRITE_CMD = /(>|\btee\b|\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\brm\b|\bmv\b|\bcp\b|\btruncate\b|\bln\b)[^;&|\n]*(시스템기록|대화기록)/
 
 // 부장 개인 공간(우체통, 메모장)을 건드리는 호출. 시스템 기록에 남기지 않는다
 export function isPrivate(tool: string, input: Record<string, unknown>): boolean {
@@ -175,7 +188,7 @@ function patternEscapes(input: Record<string, unknown>): boolean {
   return pattern.startsWith('/') || pattern.split('/').includes('..') || pattern.startsWith('~')
 }
 
-const STAFF_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'SubagentHandback', 'ToolSearch', DB_WRITE, NOW_TOOL])
+const STAFF_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'SubagentHandback', 'ToolSearch', DB_WRITE, NOW_TOOL, TALK_TOOL, FEEL_TOOL])
 
 export async function judge(
   who: Who,
@@ -390,6 +403,13 @@ async function judgeOthers(
     if (DB_MUTATE.test(tool)) return no('시스템 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
     if (!(system && who.kind === 'lead')) return no('시스템 기록은 부장과 시스템 구축 담당만 봅니다.')
   }
+  if (DB_TOOLS.test(tool) && dbPaths(input).some(talkPath)) {
+    if (DB_MUTATE.test(tool)) return no('대화 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
+    if (!(system && who.kind === 'lead')) return no('대화 기록은 부장과 시스템 구축 담당만 봅니다.')
+  }
+  if ((tool === TALK_TOOL || tool === FEEL_TOOL) && (system || who.kind !== 'lead')) {
+    return no(system ? '시스템 구축 담당은 팀 대화에 끼지 않습니다.' : '팀 대화는 과장과 직원만 합니다.')
+  }
   if (DB_TOOLS.test(tool)) {
     for (const p of dbPaths(input)) {
       const t = notesPath(p)
@@ -412,6 +432,7 @@ async function judgeOthers(
     }
     if (LOG_WRITE_CMD.test(cmd.replace(GIT_UNTRACK, ''))) return no('시스템 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다(명령줄 접근 차단).')
     if (!system && /시스템기록/.test(cmd)) return no('시스템 기록은 부장과 시스템 구축 담당만 봅니다(명령줄 접근 차단).')
+    if (!system && /대화기록/.test(cmd)) return no('대화 기록은 부장과 시스템 구축 담당만 봅니다(명령줄 접근 차단).')
     if (TRANSCRIPT_TEXT.test(cmd)) return no('에이전트 대화 기록은 볼 수 없습니다(명령줄 접근 차단).')
     if (individual && /\/work\//.test(cmd)) return no('각자 기획 단계에는 직원 작업 폴더를 볼 수 없습니다(명령줄 접근 차단).')
     return OK
@@ -444,6 +465,14 @@ async function judgeOthers(
     if (op === 'write' || op === 'edit') return no('시스템 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
     if (!(system && who.kind === 'lead')) {
       return no(isUnder(r, LOG_DIR) ? '시스템 기록은 부장과 시스템 구축 담당만 봅니다.' : '시스템 기록이 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
+    }
+  }
+
+  // 대화 기록: 시스템 기록과 같다
+  if (isUnder(r, TALK_DIR) || (op === 'search' && covers(r, TALK_DIR))) {
+    if (op === 'write' || op === 'edit') return no('대화 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
+    if (!(system && who.kind === 'lead')) {
+      return no(isUnder(r, TALK_DIR) ? '대화 기록은 부장과 시스템 구축 담당만 봅니다.' : '대화 기록이 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
     }
   }
 

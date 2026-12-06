@@ -4,7 +4,11 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { View } from '../types'
 import { COLUMNS, findRoot, label, loadOffice, readJson, readText, type Member, type Office } from './data'
-import { isPrivate, judge, LOG_DIR, normalize, NOW_TOOL, rel, type Who } from './gate'
+import { FEEL_TOOL, isPrivate, judge, LOG_DIR, normalize, NOW_TOOL, rel, TALK_TOOL, type Who } from './gate'
+import {
+  convKey, deliveryText, FEELS, feelDelta, GAP_MS, hearers, label as plabel, longNotice, longText, pairKey, parseTalk, roomOf,
+  TALK_DIR, talkBatches, type Feel, type Person, type TalkLine,
+} from './talk'
 import { BATCH, batches, parseRows } from './syslog'
 import { applyEdits, checkNote, HEADINGS, kstLong, kstNow, mergeLog, NOTE_DIR, noteFile, splitHistory, splitLog, stampNote, type FileEdit } from './memo'
 import { ROLE } from './role'
@@ -104,7 +108,7 @@ const ACT: Record<string, string> = {
   Glob: '파일 찾기', Grep: '내용 찾기', Bash: '명령줄', Monitor: '명령줄 지켜보기', WebSearch: '웹 검색', WebFetch: '웹 페이지 읽기',
   Agent: '에이전트 부르기', Task: '에이전트 부르기', SendMessage: '메시지 보내기', SubagentHandback: '과장에게 보고',
   TodoWrite: '할 일 목록', ToolSearch: '도구 불러오기', Skill: '업무 매뉴얼 불러오기', AskUserQuestion: '부장님께 질문',
-  [NOW_TOOL]: '시각 확인',
+  [NOW_TOOL]: '시각 확인', [TALK_TOOL]: '말하기', [FEEL_TOOL]: '느낌 남기기',
 }
 const ART_ACT: Record<string, string> = {
   db_write: '상황판 저장 공간 쓰기', db_str_replace: '상황판 저장 공간 고치기', db_get: '상황판 저장 공간 읽기', db_list: '상황판 저장 공간 읽기',
@@ -126,10 +130,16 @@ function actTarget(tool: string, input: Record<string, unknown>): string {
   else if (tool === 'SendMessage') t = pick(input.to)
   else if (tool === 'Agent' || tool === 'Task') t = `${pick(input.subagent_type) ?? ''}${pick(input.name) ? ` · ${input.name}` : ''}${pick(input.description) ? ` · ${input.description}` : ''}`
   else if (tool === 'SubagentHandback' || tool === NOW_TOOL || tool === 'TodoWrite') t = ''
+  // 말의 내용은 시스템 기록에 남기지 않는다(대화 기록에만 있다)
+  else if (tool === TALK_TOOL) t = Array.isArray(input.to) && input.to.length ? `귓속말 → ${input.to.join(', ')}` : '같은 방 전체'
+  else if (tool === FEEL_TOOL) t = pick(input.about)
   return t === undefined ? targetLine(tool, input) : t.replace(/\s+/g, ' ').trim().slice(0, 160)
 }
+const DEVICE = '장치(대화 전달)'
 const whoLabel = (who: Who) =>
-  who.kind === 'lead' ? (ROLE === 'system' ? '시스템 구축 담당' : '과장 한도윤') : who.kind === 'staff' ? `${who.rank} ${who.name}` : `에이전트 ${who.type}`
+  who.kind === 'lead'
+    ? ROLE === 'system' ? '시스템 구축 담당' : '과장 한도윤'
+    : who.kind === 'staff' ? `${who.rank} ${who.name}` : who.type === DEVICE ? DEVICE : `에이전트 ${who.type}`
 
 let logChain: Promise<void> = Promise.resolve()
 let unsent = 0
@@ -372,6 +382,240 @@ async function splitMonths($: EngineInterface, r: string) {
   }
 }
 
+// ── 직원 대화(부장 지시, 2026-12-06) ──
+// 말은 장치가 바로 전한다(과장이 중간에서 전하지 않는다). 규칙은 talk.ts 에 있다.
+// - 쉬고 있는 직원 에이전트는 장치가 말을 보내 깨운다. 그렇게 깨운 차례의 마지막 답은 장치가 거두어 과장에게 가지 않는다.
+// - 일하는 중인 직원에게는 작업 단위(보고)를 마친 뒤 모아서 전한다. 급한 말(urgent)은 바로 전한다.
+// - 과장(메인)에게는 메인 대화에 붙인다. 일하는 중이면 그 차례가 끝날 때, 급한 말은 바로 붙인다.
+// - 모든 말은 system/대화기록/<달>/<날>.jsonl 에 남기고 저장 공간 talk/ 에 올린다(부장과 시스템 구축 담당만 봄).
+type Held = { lines: TalkLine[]; notes: string[] }
+const chatRuns = new Set<string>() // 장치가 대화로 깨운 에이전트(그 차례의 답은 거둔다)
+const held = new Map<string, Held>() // 일하는 중이라 미뤄 둔 말(사람 아이디별)
+const convs = new Map<string, { count: number; last: number }>()
+const talked = new Map<string, Set<string>>() // 이름 → 느낌을 남길 수 있는 상대(함께 대화한 뒤 아직 느낌을 안 남김)
+let mainBusy = false
+let talkChain: Promise<void> = Promise.resolve()
+const talkFile = (r: string, day: string) => `${r}/${TALK_DIR}/${day.slice(0, 7)}/${day.slice(8)}.jsonl`
+
+async function loadPeople($: EngineInterface, r: string): Promise<Person[]> {
+  const roster = await readJson<{ members: Member[] }>($, `${r}/company/roster.json`, { members: [] })
+  const cur = await readJson<{ meeting?: string | null }>($, `${r}/company/current.json`, {})
+  const out: Person[] = []
+  for (const m of roster.members) {
+    const st = await readJson<{ state?: string }>($, `${r}/company/status/${m.name}.json`, {})
+    const lead = !m.agent
+    out.push({ id: m.id, name: m.name, rank: m.rank, agent: m.agent ?? undefined, lead, room: roomOf(st.state, lead, !!cur.meeting) })
+  }
+  return out
+}
+
+// 그 직원의 가장 최근 에이전트(과장이 띄운 것이든 장치가 띄운 것이든)
+async function agentOf($: EngineInterface, type: string): Promise<{ id: string; busy: boolean } | null> {
+  const list = (await $.agent.list()).filter(a => a.type === type)
+  if (!list.length) return null
+  const a = list.reduce((x, y) => (y.startTime > x.startTime ? y : x))
+  return { id: a.id, busy: a.status === 'running' || a.status === 'pending' || a.status === 'waiting' }
+}
+
+function heldOf(id: string): Held {
+  let h = held.get(id)
+  if (!h) held.set(id, (h = { lines: [], notes: [] }))
+  return h
+}
+
+// 한 사람에게 말을 전한다
+async function deliver($: EngineInterface, r: string, to: Person, lines: TalkLine[], notes: string[], urgent: boolean) {
+  const people = await loadPeople($, r)
+  const me = people.find(p => p.id === to.id) ?? to
+  const roomPeople = people.filter(p => p.room === me.room)
+  if (me.lead) {
+    if (mainBusy && !urgent) {
+      const h = heldOf(me.id)
+      h.lines.push(...lines)
+      h.notes.push(...notes)
+      return
+    }
+    await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: deliveryText(lines, me, roomPeople, notes) }] } })
+    return
+  }
+  if (!me.agent) return
+  const a = await agentOf($, me.agent)
+  if (a && a.busy && !urgent) {
+    const h = heldOf(me.id)
+    h.lines.push(...lines)
+    h.notes.push(...notes)
+    return
+  }
+  const text = deliveryText(lines, me, roomPeople, notes)
+  if (!a) {
+    const ran = await $.agent.spawn({ prompt: text, subagentType: me.agent, description: `대화 · ${me.name}` })
+    if ('agentId' in ran && ran.agentId) chatRuns.add(ran.agentId)
+    return
+  }
+  if (!a.busy) chatRuns.add(a.id)
+  await $.session.send({ to: { agentId: a.id }, text })
+}
+
+// 미뤄 둔 말을 전한다(작업 단위를 마쳤을 때, 메인 차례가 끝났을 때)
+async function deliverHeld($: EngineInterface, r: string, id: string) {
+  const h = held.get(id)
+  if (!h || !h.lines.length) return
+  held.delete(id)
+  const people = await loadPeople($, r)
+  const p = people.find(x => x.id === id)
+  if (p) await deliver($, r, p, h.lines, h.notes, true)
+}
+
+// 대화 한 줄을 남기고 올린다
+function recordTalk($: EngineInterface, r: string, line: TalkLine) {
+  const day = kstNow().slice(0, 10)
+  const path = talkFile(r, day)
+  talkChain = talkChain
+    .then(async () => {
+      const text = (await readText($, path)) ?? ''
+      await $.fs.write(path, `${text}${JSON.stringify(line)}\n`)
+    })
+    .catch(() => $.ui.log('대화 기록을 남기지 못했습니다.'))
+  flushTalk($, r)
+}
+
+function flushTalk($: EngineInterface, r: string, all = false) {
+  talkChain = talkChain
+    .then(async () => {
+      const dash = await readJson<{ slug?: string }>($, `${r}/company/dashboard.json`, {})
+      if (!dash.slug) return
+      const today = kstNow().slice(0, 10)
+      const files = [talkFile(r, today)]
+      if (all) {
+        for (const month of [today.slice(0, 7), kstNow(Date.now() - 32 * 86400 * 1000).slice(0, 7)]) {
+          try {
+            for (const f of await $.fs.list(`${r}/${TALK_DIR}/${month}`)) {
+              const base = (typeof f === 'string' ? f : String((f as { name?: unknown }).name ?? '')).split('/').pop() ?? ''
+              const full = `${r}/${TALK_DIR}/${month}/${base}`
+              if (base.endsWith('.jsonl') && !files.includes(full)) files.push(full)
+            }
+          } catch {
+            // 폴더가 없으면 건너뛴다
+          }
+        }
+      }
+      for (const path of files) {
+        const text = await readText($, path)
+        if (text === null) continue
+        const m = /(\d{4}-\d{2})\/(\d{2})\.jsonl$/.exec(path)
+        if (!m) continue
+        const mark = path.replace(/\.jsonl$/, '.보냄')
+        const rows = parseTalk(text)
+        const sent = Number((await readText($, mark))?.trim() ?? 0) || 0
+        if (sent >= rows.length) continue
+        for (const b of talkBatches(rows, sent, `${m[1]}-${m[2]}`)) {
+          await dbSet($, dash.slug, b.path, b.data)
+          await $.fs.write(mark, `${b.end}\n`)
+        }
+      }
+    })
+    .catch(() => $.ui.log('대화 기록을 상황판에 올리지 못했습니다. 다음에 다시 올립니다.'))
+}
+
+// 장치가 저장 공간에 문서 하나를 통째로 쓴다(차단 검사를 건너뛰는 장치 호출)
+async function dbSet($: EngineInterface, slug: string, path: string, data: Record<string, unknown>) {
+  const getIn = { slug, path }
+  deviceCalls.add(callKey('mcp__claude-artifacts__db_get', getIn))
+  const got = String(((await $.tool.call({ tool: 'mcp__claude-artifacts__db_get', ...getIn } as never)) as { text?: unknown }).text ?? '')
+  const version = /"exists"\s*:\s*true/.test(got) ? Number(/"version"\s*:\s*(\d+)/.exec(got)?.[1] ?? 0) : 0
+  const op: Record<string, unknown> = { op: 'set', path, data }
+  if (version > 0) op.ifVersion = version
+  const writeIn = { slug, ops: [op] }
+  deviceCalls.add(callKey('mcp__claude-artifacts__db_write', writeIn))
+  const ran = (await $.tool.call({ tool: 'mcp__claude-artifacts__db_write', ...writeIn } as never)) as { deny?: string; isError?: boolean }
+  if (ran.deny || ran.isError) throw new Error('올리지 못함')
+}
+
+const nowTime = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(11, 19)
+const toList = (v: unknown): string[] =>
+  Array.isArray(v) ? v.map(String).filter(Boolean) : typeof v === 'string' && v.trim() ? v.split(/[,，]/).map(x => x.trim()).filter(Boolean) : []
+
+async function speakerOf($: EngineInterface, r: string, agentId: string | undefined): Promise<{ me: Person; people: Person[] } | string> {
+  if (ROLE !== 'lead') return '시스템 구축 담당은 팀 대화에 끼지 않습니다.'
+  const who = await whoOf($, agentId)
+  const people = await loadPeople($, r)
+  const me = who.kind === 'lead' ? people.find(p => p.lead) : who.kind === 'staff' ? people.find(p => p.id === who.id) : undefined
+  return me ? { me, people } : '팀 대화는 과장과 직원만 합니다.'
+}
+
+async function talkRun($: EngineInterface, agentId: string | undefined, input: Record<string, unknown>): Promise<string> {
+  const r = await getRoot($)
+  const sp = await speakerOf($, r, agentId)
+  if (typeof sp === 'string') return sp
+  const { me, people } = sp
+  const say = String(input.say ?? '').trim()
+  if (!say) return '할 말(say)을 적으십시오.'
+  const to = toList(input.to)
+  const whisper = to.length > 0
+  const urgent = input.urgent === true || input.urgent === 'true'
+  const h = hearers(me, people, to)
+  if ('error' in h) return h.error
+  const line: TalkLine = { t: nowTime(), kind: '말', room: me.room, from: plabel(me), to: h.list.map(plabel), whisper, urgent, text: say }
+  recordTalk($, r, line)
+  // 함께 대화한 사이로 적는다(느낌을 남길 수 있다)
+  for (const p of h.list) {
+    if (!talked.has(me.name)) talked.set(me.name, new Set())
+    if (!talked.has(p.name)) talked.set(p.name, new Set())
+    talked.get(me.name)!.add(p.name)
+    talked.get(p.name)!.add(me.name)
+  }
+  // 대화가 길어지면 그 자리에서 직급이 가장 높은 사람에게 알린다
+  const key = convKey(me, h.list, whisper)
+  const now = Date.now()
+  const c = convs.get(key)
+  const conv = c && now - c.last < GAP_MS ? { count: c.count + 1, last: now } : { count: 1, last: now }
+  convs.set(key, conv)
+  const boss = longNotice(conv.count, me, h.list)
+  for (const p of h.list) {
+    try {
+      await deliver($, r, p, [line], boss && boss.id === p.id ? [longText(conv.count)] : [], urgent)
+    } catch {
+      $.ui.log(`${p.name}에게 말을 전하지 못했습니다.`)
+    }
+  }
+  const heard = h.list.length ? h.list.map(plabel).join(', ') : '없음(같은 방에 아무도 없습니다)'
+  return [`${whisper ? '귓속말을' : '말을'} 전했습니다. 들은 사람: ${heard}`, ...(boss && boss.id === me.id ? [longText(conv.count)] : [])].join('\n')
+}
+
+async function feelRun($: EngineInterface, agentId: string | undefined, input: Record<string, unknown>): Promise<string> {
+  const r = await getRoot($)
+  const sp = await speakerOf($, r, agentId)
+  if (typeof sp === 'string') return sp
+  const { me, people } = sp
+  const name = String(input.about ?? '').trim().split(/\s+/).pop() ?? ''
+  const feel = String(input.feel ?? '').trim() as Feel
+  const why = String(input.why ?? '').trim()
+  const other = people.find(p => p.name === name)
+  if (!other) return `'${String(input.about ?? '')}'라는 사람이 없습니다. 이름으로 적으십시오.`
+  if (!FEELS.includes(feel)) return `느낌(feel)은 ${FEELS.join(', ')} 가운데 하나입니다.`
+  if (!why) return '이유(why)를 한 줄 적으십시오.'
+  if (!talked.get(me.name)?.has(other.name)) return `${plabel(other)}와(과) 대화한 뒤에만 느낌을 남길 수 있습니다(대화 한 번에 한 번).`
+  talked.get(me.name)!.delete(other.name)
+  const delta = feelDelta(feel)
+  const relPath = `${r}/company/relations.json`
+  const rel = await readJson<{ pairs?: Record<string, number>; updated?: string }>($, relPath, {})
+  const pairs = rel.pairs ?? {}
+  const k = pairKey(pairs, me.name, other.name)
+  const before = pairs[k] ?? 50
+  const after = Math.max(0, Math.min(100, before + delta))
+  const day = kstNow().slice(0, 10)
+  if (after !== before) {
+    pairs[k] = after
+    await $.fs.write(relPath, `${JSON.stringify({ ...rel, pairs, updated: day }, null, 2)}\n`)
+    const logPath = `${r}/company/stat-log.md`
+    const log = (await readText($, logPath)) ?? ''
+    const row = `| ${day} | ${me.name}·${other.name} | 친밀도 | ${before} → ${after} | 대화 뒤 느낌(${plabel(me)}: ${feel}, ${delta > 0 ? '+' : ''}${delta}, 임시 기준). 이유는 대화 기록에 있음 | 대화 기록(부장, 시스템 구축 담당만 봄) |`
+    await $.fs.write(logPath, `${log.endsWith('\n') ? log : `${log}\n`}${row}\n`)
+  }
+  recordTalk($, r, { t: nowTime(), kind: '느낌', room: me.room, from: plabel(me), to: [plabel(other)], whisper: false, urgent: false, text: why, about: plabel(other), feel, delta })
+  return `느낌을 남겼습니다. ${plabel(other)}와(과)의 친밀도 ${before} → ${after}.`
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const ran = await next(e)
@@ -397,8 +641,47 @@ export const register: Register = on => {
     } catch {
       $.ui.log('시각 도구를 등록하지 못했습니다.')
     }
+    // 대화 도구: 과장 세션에만(과장과 직원이 쓴다)
+    if (ROLE === 'lead') {
+      try {
+        await $.tool.register({
+          name: 'talk',
+          description:
+            '같은 방(회의실, 사무실, 휴게 공간)에 있는 사람들에게 말합니다. to에 이름을 적으면 그 사람들에게만 귓속말합니다(같은 방에 있어야 함). ' +
+            '장치가 바로 전하고 모든 말을 기록합니다(기록은 부장과 시스템 구축 담당만 봅니다). 일하는 중인 사람에게는 작업 단위를 마친 뒤 전해지며, 업무 관련이거나 급한 말이면 urgent를 true로 해 바로 전합니다. ' +
+            '대화는 업무보다 뒤이고, 직급에 맞게 눈치를 봅니다.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              say: { type: 'string', description: '할 말(원문 그대로 전해지고 기록됩니다)' },
+              to: { type: 'array', items: { type: 'string' }, description: '귓속말할 사람 이름(비우면 방 전체에 말함)' },
+              urgent: { type: 'boolean', description: '업무 관련이거나 급한 말이면 true' },
+            },
+            required: ['say'],
+          },
+          isDeferred: false,
+        })
+        await $.tool.register({
+          name: 'feel',
+          description: '함께 대화한 상대에 대한 느낌을 남깁니다(대화 한 번에 상대마다 한 번). 좋았다 +1, 보통 0, 불편했다 −1로 친밀도에 반영되고, 이유는 대화 기록에 남습니다.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              about: { type: 'string', description: '상대 이름' },
+              feel: { type: 'string', enum: [...FEELS] },
+              why: { type: 'string', description: '이유 한 줄' },
+            },
+            required: ['about', 'feel', 'why'],
+          },
+          isDeferred: false,
+        })
+      } catch {
+        $.ui.log('대화 도구를 등록하지 못했습니다.')
+      }
+    }
     try {
       flushLog($, await getRoot($), true)
+      if (ROLE === 'lead') flushTalk($, await getRoot($), true)
     } catch {
       $.ui.log('지난 시스템 기록을 올리지 못했습니다.')
     }
@@ -413,6 +696,12 @@ export const register: Register = on => {
   })
 
   on('tool.run', { tool: NOW_TOOL }, async () => ({ result: `지금 시각: ${kstLong()}` }))
+  on('tool.run', { tool: TALK_TOOL }, async ($, e) => ({ result: await talkRun($, e.agentId, e as unknown as Record<string, unknown>) })).catch(() => ({
+    result: '장치 고장으로 말을 전하지 못했습니다. 잠시 뒤 다시 말하십시오.',
+  }))
+  on('tool.run', { tool: FEEL_TOOL }, async ($, e) => ({ result: await feelRun($, e.agentId, e as unknown as Record<string, unknown>) })).catch(() => ({
+    result: '장치 고장으로 느낌을 남기지 못했습니다. 잠시 뒤 다시 남기십시오.',
+  }))
 
   // 메인 턴이 끝날 때와 세션이 끝날 때 시스템 기록을 상황판 저장 공간에 올린다
   on('turn.complete', async ($, e, next) => {
@@ -422,6 +711,17 @@ export const register: Register = on => {
         flushLog($, await getRoot($))
       } catch {
         // 다음에 다시 올린다
+      }
+      // 과장이 차례를 마쳤으면 미뤄 둔 말을 전한다
+      mainBusy = false
+      if (ROLE === 'lead') {
+        try {
+          const r = await getRoot($)
+          const lead = (await loadPeople($, r)).find(p => p.lead)
+          if (lead) await deliverHeld($, r, lead.id)
+        } catch {
+          $.ui.log('과장에게 미뤄 둔 말을 전하지 못했습니다.')
+        }
       }
     }
     return ran
@@ -438,6 +738,21 @@ export const register: Register = on => {
 
   // 직원이 보고를 마칠 때 노트를 고치지 않았으면 과장에게 알린다
   on('agent.report', async ($, e, next) => {
+    // 장치가 대화로 깨운 차례의 답은 거둔다(과장에게 가지 않는다). 말은 talk 도구로만 전해진다
+    const chat = chatRuns.delete(e.agentId)
+    // 작업 단위를 마친 직원에게 미뤄 둔 말을 전한다(보고가 과장에게 간 뒤)
+    if (ROLE === 'lead' && held.size) {
+      try {
+        const who = await whoOf($, e.agentId)
+        if (who.kind === 'staff' && held.has(who.id)) {
+          const r = await getRoot($)
+          talkChain = talkChain.then(() => deliverHeld($, r, who.id)).catch(() => $.ui.log(`${who.name}에게 미뤄 둔 말을 전하지 못했습니다.`))
+        }
+      } catch {
+        $.ui.log('미뤄 둔 말을 전하지 못했습니다.')
+      }
+    }
+    if (chat) return { consumed: '대화 차례(장치가 거둠)' }
     const ran = await next(e)
     try {
       const mind = minds.get(e.agentId)
@@ -471,6 +786,20 @@ export const register: Register = on => {
     const dk = callKey(e.tool, input)
     if (e.agentId === undefined && deviceCalls.delete(dk)) return next(e)
     const r = await getRoot($)
+    // 장치가 대화를 전하려고 직원 에이전트를 깨우거나 띄우는 호출. 검사하지 않고 기록만 남긴다
+    if (e.agentId === undefined && next.origin.plugin === 'office' && (e.tool === 'SendMessage' || e.tool === 'Agent')) {
+      const ran = await next(e)
+      act($, r, { kind: 'other', type: DEVICE }, e.tool, input, ('deny' in ran && ran.deny) || (ran as { isError?: boolean }).isError ? '실패' : '통과')
+      return ran
+    }
+    if (e.agentId === undefined) {
+      mainBusy = true
+      // 과장이 대화 중인 직원에게 일을 맡기면 그 차례의 보고는 과장에게 간다
+      if (e.tool === 'SendMessage' && chatRuns.size) {
+        const to = String(input.to ?? '')
+        for (const a of await $.agent.list()) if (chatRuns.has(a.id) && (a.id === to || a.name === to)) chatRuns.delete(a.id)
+      }
+    }
     const who = await whoOf($, e.agentId)
     const cur = await readJson<{ stage?: string }>($, `${r}/company/current.json`, {})
     const dash = await readJson<{ slug?: string }>($, `${r}/company/dashboard.json`, {})

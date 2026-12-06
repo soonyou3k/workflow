@@ -51,7 +51,7 @@ html,body{height:100%;word-break:keep-all;overflow-wrap:anywhere}body{overflow:h
 .bub.talk{background:var(--gold)}
 /* 회의 중 발언: 지금 말하는 직원의 말풍선은 조금 넓게, 세 줄까지(옆자리 이름표를 가리지 않는 폭). 발언을 준비하는 직원은 옅은 말풍선 */
 .tag .bub.talk{max-width:calc(112px*var(--u));white-space:normal;text-align:left}.bub.talk>i{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;white-space:normal;word-break:keep-all}
-.bub.prep{background:#dfe3ff;color:#3b4270}.tag:has(.bub.talk){z-index:3}
+.bub.prep{background:#dfe3ff;color:#3b4270}.bub.talk.wh{background:#e6e0f5;color:#4a3f6b;font-style:italic}.tag:has(.bub.talk){z-index:3}
 /* 보고 알림 */
 .notice{position:absolute;top:96px;left:50%;translate:-50% 0;z-index:8;display:flex;gap:8px;align-items:center;background:#fffbea;color:#26201a;border:2px solid #000;box-shadow:0 4px 0 #05060d;padding:7px 8px 7px 12px;font-size:13px;max-width:min(560px,calc(100% - 28px));animation:ring .5s ease-in-out 4}
 .notice[hidden]{display:none}.notice b{color:#8a5a00;white-space:nowrap}.notice span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -63,7 +63,7 @@ html,body{height:100%;word-break:keep-all;overflow-wrap:anywhere}body{overflow:h
 .ml{overflow:auto;border-right:2px solid #000}.mi{all:unset;box-sizing:border-box;display:grid;grid-template-columns:10px 1fr;gap:2px 6px;width:100%;padding:8px 10px;border-bottom:1px solid #2c3458;cursor:pointer}.mi:hover{background:#1d2342}.mi:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}.mi.on{background:#2a3157}
 .mi i{grid-row:span 2;width:8px;height:8px;margin-top:5px;background:transparent}.mi.new i{background:var(--gold)}.mi b{font-size:13px;font-weight:normal;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mi.new b{color:#fff;font-weight:bold}.mi small{font-size:11px;color:#6f78a3}
 .mr{overflow:auto;padding:12px 14px}.mr h3{margin:0 0 4px;font-size:15px;color:#fff}.mr .mh{font-size:11px;color:var(--dim);border-bottom:1px solid #2c3458;padding-bottom:8px;margin:0 0 8px}.mr .none{color:var(--dim);font-size:12px;margin-top:40px;text-align:center}
-#chat .sl{width:100%;border-collapse:collapse;font-size:11px}#chat .sl th{text-align:left;color:var(--dim);font-weight:400;border-bottom:1px solid #2c3458;padding:3px 4px}#chat .sl td{padding:2px 4px;border-bottom:1px solid #1c2240;vertical-align:top;word-break:break-all}#chat .sl td:first-child{white-space:nowrap;color:#6f78a3}#chat .sl tr.bad td{color:#ef9b8b}
+#chat .sl{width:100%;border-collapse:collapse;font-size:11px}#chat .sl th{text-align:left;color:var(--dim);font-weight:400;border-bottom:1px solid #2c3458;padding:3px 4px}#chat .sl td{padding:2px 4px;border-bottom:1px solid #1c2240;vertical-align:top;word-break:break-all}#chat .sl td:first-child{white-space:nowrap;color:#6f78a3}#chat .sl tr.bad td{color:#ef9b8b}#chat .sl tr.wh td{color:#c9bdf0;font-style:italic}
 .slc select{font:inherit;font-size:12px;background:#2a3157;color:var(--ink);border:2px solid #000;padding:1px 4px}.slc b{color:#fff}
 .note .nh{font-size:11px;color:var(--dim);border-bottom:1px solid #2c3458;padding-bottom:8px;margin:0 0 8px}.note .nb{white-space:pre-wrap;font-size:12px;line-height:1.6;max-height:340px;overflow:auto}
 .rp small{color:var(--dim);font-size:11px}.rb{white-space:pre-wrap;font-size:12px;margin-top:6px;line-height:1.6}.rf{color:#6f78a3;font-size:11px;margin:6px 0 0}
@@ -310,12 +310,59 @@ function spots(list){
   const meet=list.filter(inMeeting),boss=meet.find(q=>q.role==='과장');
   meet.filter(q=>q!==boss).forEach((q,i)=>out[q.id]={map:'meet',meet:(i+1)%Office.MEET.length});
   if(boss)out[boss.id]={map:'meet',meet:0};
-  for(const p of list){if(out[p.id])continue;
-    if(p.state!=='대기'){out[p.id]={map:'office',seat:Office.SEATS[p.seat]?p.seat:'s1'};continue}
-    let r=FAV[p.id];if(r==null||taken.has(r)){r=0;while(taken.has(r)&&r<n-1)r++}
-    taken.add(r);out[p.id]={map:'lounge',rest:r}}
+  const rest=[];
+  for(const p of list){if(out[p.id]){delete PLAN[p.id];continue}
+    if(p.state!=='대기'){out[p.id]={map:'office',seat:Office.SEATS[p.seat]?p.seat:'s1'};delete PLAN[p.id];continue}
+    rest.push(p)}
+  // 쉬는 사람: 지금 하고 있는 활동 자리를 지키고, 새로 온 사람은 앉을 자리를 고른다
+  for(const p of rest){const pl=PLAN[p.id];if(pl&&Office.REST[pl.rest]&&!taken.has(pl.rest)){taken.add(pl.rest);out[p.id]={map:'lounge',rest:pl.rest}}}
+  for(const p of rest){if(out[p.id])continue;const r=pickRest(p,taken,true,out);taken.add(r);
+    PLAN[p.id]={rest:r,until:Date.now()+rnd(...STAY[Office.REST[r].act||'seat'])*1000};out[p.id]={map:'lounge',rest:r}}
   return out;
 }
+// ── 휴게 공간 활동(임시 연출, 부장 지시 2026-12-06) ──
+// 쉬는 사람은 자리에 앉아 쉬기, 탕비실, TV, 자판기, 화장실을 번갈아 한다. 시간이 되면 다음 활동으로 걸어간다.
+// 앉을 자리는 (1) 쉬고 있는 동료 가운데 친밀도가 50보다 높은 사람 곁에 절반의 확률로 (2) 열에 일곱은 즐겨 가는 자리 (3) 아무 빈자리 순으로 고른다.
+// 실제로 말을 하고 있으면 자리를 뜨지 않는다. 대화 내용은 저장 공간 talk/ 의 실제 말만 보여 준다(지어낸 말은 넣지 않는다)
+const ACTS=[['seat',.38],['pantry',.22],['tv',.14],['vend',.14],['toilet',.12]];
+const STAY={seat:[45,90],pantry:[20,45],tv:[30,60],vend:[10,20],toilet:[15,30]};
+const PLAN={};
+const rnd=(a,b)=>a+Math.random()*(b-a);
+function pickAct(){let x=Math.random();for(const[a,w]of ACTS){if((x-=w)<0)return a}return 'seat'}
+function pickRest(p,taken,first,out){
+  const R=Office.REST,free=R.map((s,i)=>i).filter(i=>!taken.has(i));if(!free.length)return 0;
+  let act=first?'seat':pickAct(),pool=free.filter(i=>R[i].act===act);
+  if(!pool.length){act='seat';pool=free.filter(i=>R[i].act==='seat');if(!pool.length)pool=free}
+  if(act==='seat'){
+    const restAt=q=>out&&out[q.id]?out[q.id]:q.spot;
+    const mates=(D.members||[]).filter(q=>q.id!==p.id).map(q=>({q,s:restAt(people.find(x=>x.id===q.id)||q)})).filter(x=>x.s&&x.s.map==='lounge'&&R[x.s.rest]&&R[x.s.rest].act==='seat')
+      .map(x=>({...x,v:pairOf(p.name,x.q.name)??50})).filter(x=>x.v>50).sort((a,b)=>b.v-a.v);
+    if(mates.length&&Math.random()<.5){const g=R[mates[0].s.rest].grp,near=pool.filter(i=>R[i].grp===g);if(near.length)return near[Math.floor(Math.random()*near.length)]}
+  }
+  const f=FAV[p.id];if(f!=null&&pool.includes(f)&&Math.random()<.7)return f;
+  return pool[Math.floor(Math.random()*pool.length)];
+}
+// 활동 시간이 다 된 사람을 다음 활동으로 보낸다(질문 답변 중에는 아무도 움직이지 않는다)
+function rotate(){if(!D||D.hold)return;const now=Date.now(),R=Office.REST;
+  const taken=new Set(people.filter(p=>p.spot&&p.spot.map==='lounge').map(p=>p.spot.rest));
+  for(const p of people){if(!p.spot||p.spot.map!=='lounge'||walking(p))continue;
+    const pl=PLAN[p.id]||(PLAN[p.id]={rest:p.spot.rest,until:now+rnd(...STAY[R[p.spot.rest].act||'seat'])*1000});
+    if(sayNow(p)){pl.until=Math.max(pl.until,now+15000);continue}
+    if(now<pl.until)continue;
+    taken.delete(p.spot.rest);const r=pickRest(p,taken,false);taken.add(r);
+    const ns={map:'lounge',rest:r};PLAN[p.id]={rest:r,until:now+(rnd(...STAY[R[r].act||'seat'])+8)*1000};
+    if(r===p.spot.rest)continue;
+    if(reduce){p.spot=ns;const a=approach(ns);p.pos={...a[a.length-1]};p.path=[]}else{p.path=route(p.spot,ns);p.spot=ns}}
+  try{localStorage.setItem('office-spots',JSON.stringify(Object.fromEntries(people.map(p=>[p.id,p.spot]))))}catch(e){}
+}
+const ACT_ICON=s=>s.act==='tv'?'📺':s.act==='vend'?(s.what==='snack'?'🍫':'🥤'):s.act==='pantry'?(s.what==='snack'?'🍪':'☕'):s.act==='seat'?'☕':'';
+const ACT_GO={toilet:'화장실로',vend:'자판기로',tv:'TV 보러',pantry:'탕비실로',seat:'자리 옮기는 중'};
+// 실제 대화 말풍선(저장 공간 talk/ 의 새 말). 이름 → {parts, whisper, at}
+const SAY={};
+function sayParts(text,whisper){const out=[];let v=String(text||'').replace(/\s+/g,' ').trim();
+  for(const x of v.split(/(?<=[.?!~])\s+/)){let y=x;while(y.length>30){let i=y.lastIndexOf(' ',28);if(i<12)i=28;out.push(y.slice(0,i).trim()+' …');y=y.slice(i).trim()}if(y)out.push(y)}
+  return (out.length?out:['…']).map(x=>whisper?'(귓속말) '+x:x)}
+function sayNow(p){const s=SAY[p.name];if(!s)return null;const e=performance.now()-s.at;if(e>s.parts.length*3500+1500)return null;return s.parts[Math.min(s.parts.length-1,Math.floor(e/3500))]}
 const valid=s=>!!s&&(s.map==='office'?!!Office.SEATS[s.seat]:s.map==='meet'?!!Office.MEET[s.meet]:s.map==='lounge'&&!!Office.REST[s.rest]);
 const same=(a,b)=>!!a&&!!b&&a.map===b.map&&a.seat===b.seat&&a.meet===b.meet&&a.rest===b.rest;
 // 자리까지 걸어 들어가는 길(맵 안의 큰 길에서 시작)
@@ -358,6 +405,7 @@ function frame(ts){
   requestAnimationFrame(frame);
   if(ts-last<83)return;const dt=Math.min(.2,(ts-last)/1000);last=ts;t++;
   if(!D)return;
+  if(t%12===0)rotate();
   for(const p of people){if(!walking(p))continue;const w=p.path[0];
     if(w.jump||w.map!==p.pos.map){p.pos={...w};p.path.shift();continue}
     const dx=w.x-p.pos.x,dy=w.y-p.pos.y,d=Math.hypot(dx,dy),s=96*dt;
@@ -432,9 +480,9 @@ function place(){
     tag.style.left=g.x/LW*100+'%';tag.style.top=g.y/LH*100+'%';
     hit.style.left=(g.x-16)/LW*100+'%';hit.style.top=(g.hy-2)/LH*100+'%';hit.style.width=32/LW*100+'%';hit.style.height=(w?54:44)/LH*100+'%';
     const talking=!w&&p.spot.map==='meet'&&talker===p.name,prep=!w&&p.spot.map==='meet'&&!talking&&speakers().includes(p.name);
-    const hold=!w&&!!D.hold;
-    const txt=w?(p.spot.map==='meet'?'회의실로 이동':p.spot.map==='office'?'자리로 이동':'휴게 공간으로'):hold?(p.role==='과장'?'부장님 질문에 답하는 중':'잠시 대기'):talking?talkText():prep?'발언 준비 중…':p.spot.map==='meet'?'':p.state!=='대기'?cut(p.task,7):'';
-    b.hidden=!txt;if(b.firstChild.textContent!==txt)b.firstChild.textContent=txt;b.classList.toggle('talk',talking&&!hold);b.classList.toggle('prep',prep&&!hold);
+    const hold=!w&&!!D.hold,say=!w&&!talking?sayNow(p):null,rs=p.spot.map==='lounge'?Office.REST[p.spot.rest]:null;
+    const txt=w?(p.spot.map==='meet'?'회의실로 이동':p.spot.map==='office'?'자리로 이동':p.pos.map==='lounge'?ACT_GO[rs&&rs.act]||'휴게 공간으로':'휴게 공간으로'):hold?(p.role==='과장'?'부장님 질문에 답하는 중':'잠시 대기'):talking?talkText():say?say:prep?'발언 준비 중…':p.spot.map==='meet'?'':p.state!=='대기'?cut(p.task,7):rs?ACT_ICON(rs):'';
+    b.hidden=!txt;if(b.firstChild.textContent!==txt)b.firstChild.textContent=txt;b.classList.toggle('talk',(talking||!!say)&&!hold);b.classList.toggle('wh',!!say&&!!SAY[p.name].whisper&&!hold);b.classList.toggle('prep',prep&&!hold);
     tag.style.translate='0 0';plateBg(tag.querySelector('.plate'));placed.push(tag)}
   // 겹치는 이름표는 위(아래 붙는 이름표는 아래)로 비켜 놓는다
   const boxes=[];
@@ -495,8 +543,22 @@ let syslog=[],slDay=null,slUnsub=null,slWho='',slSes='',slWait=false;
 function slSub(){if(!db||!owner)return;const d=slDay;if(typeof slUnsub==='function'){try{slUnsub()}catch(e){}}slWait=true;
   slUnsub=db.collection('syslog').where('day','==',d).onSnapshot(q=>{if(d!==slDay)return;slWait=false;syslog=q.docs.filter(x=>x.exists).map(x=>x.data());if(ltab==='시스템 기록')logs()},()=>{slWait=false;if(ltab==='시스템 기록')logs()})}
 function slShift(n){const d=new Date(slDay+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);slDay=d.toISOString().slice(0,10);syslog=[];slSub();logs()}
+// 대화 기록(저장 공간 talk/: {day, from, to, start, lines:[{t, kind, room, from, to, whisper, urgent, text, about, feel, delta}]})
+// 과장과 직원이 나눈 모든 말을 장치가 원문 그대로 남긴 것. 부장만 본다(부장 지시, 2026-12-06)
+let talkDocs=[],tkDay=null,tkUnsub=null,tkRoom='',tkWho='',tkWait=false;
+function tkSub(){if(!db||!owner)return;const d=tkDay;if(typeof tkUnsub==='function'){try{tkUnsub()}catch(e){}}tkWait=true;
+  tkUnsub=db.collection('talk').where('day','==',d).onSnapshot(q=>{if(d!==tkDay)return;tkWait=false;talkDocs=q.docs.filter(x=>x.exists).map(x=>x.data());if(ltab==='대화 기록')logs()},()=>{tkWait=false;if(ltab==='대화 기록')logs()})}
+function tkShift(n){const d=new Date(tkDay+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);tkDay=d.toISOString().slice(0,10);talkDocs=[];tkSub();logs()}
+// 오늘 새로 올라오는 말을 말풍선으로 띄운다(처음 불러온 지난 말은 띄우지 않는다)
+let liveDay=null,liveUnsub=null,liveSeen=null;
+function liveTalk(){if(!db||!owner)return;const d=kstNow().text.slice(0,10);if(d===liveDay)return;liveDay=d;
+  if(typeof liveUnsub==='function'){try{liveUnsub()}catch(e){}}liveSeen=null;
+  liveUnsub=db.collection('talk').where('day','==',d).onSnapshot(q=>{const first=liveSeen===null;if(first)liveSeen={};
+    for(const x of q.docs){if(!x.exists)continue;const ls=x.data().lines||[],from=liveSeen[x.id]||0;liveSeen[x.id]=ls.length;if(first)continue;
+      for(const l of ls.slice(from))if(l.kind==='말')SAY[String(l.from).split(' ').pop()]={parts:sayParts(l.text,l.whisper),whisper:!!l.whisper,at:performance.now()}}},()=>{})}
+setInterval(liveTalk,60000);
 function logs(){
-  const tabs=owner&&db?['업무 기록','회의록','수치 변동','시스템 기록']:['업무 기록','회의록','수치 변동'];if(!tabs.includes(ltab))ltab=tabs[0];
+  const tabs=owner&&db?['업무 기록','회의록','수치 변동','대화 기록','시스템 기록']:['업무 기록','회의록','수치 변동'];if(!tabs.includes(ltab))ltab=tabs[0];
   const lt=document.getElementById('ltabs');lt.innerHTML=tabs.map(k=>`<button aria-pressed="${k===ltab}" data-k="${k}">${k}</button>`).join('');
   lt.querySelectorAll('button').forEach(b=>b.onclick=()=>{ltab=b.dataset.k;logs()});
   const col=name=>(people.find(p=>p.name===name)||{L:{shirt:'#9aa3c9'}}).L.shirt;
@@ -516,6 +578,20 @@ function logs(){
     <div class="mr">${a?`<h3>${esc(a.title)}</h3><p class="mh">${a.live?'진행 중':'폐회'} · 열림 ${esc(a.opened||'-')}${a.closed?` · 닫힘 ${esc(a.closed)}`:''}<br>폴더: projects/${esc(a.project)}/minutes/${esc(a.meeting)}/${a.request?`<br>관련 요청: ${esc(a.request)}`:''}</p>${a.lines.map(x=>`<div class="say" style="--c:${shade(col(x.name),1.5)}"><span class="who" style="--c:${shade(col(x.name),1.5)}">${esc(x.no)}. ${esc(x.rank)} ${esc(x.name)}</span>\n${esc(x.text)}</div>`).join('')||`<p class="empty">${wait?'회의록을 불러오는 중입니다.':'아직 발언이 없습니다.'}</p>`}`:''}</div></div>`
       :'<p class="empty">아직 보관된 회의록이 없습니다. 회의가 열리면 여기에 쌓입니다.</p>';
     ch.classList.add('box');ch.innerHTML=html;const ml=ch.querySelector('.ml');if(ml)ml.scrollTop=keep;const mr=ch.querySelector('.mr');if(mr&&keepR!=null&&meetKeep===curMeet)mr.scrollTop=keepR;meetKeep=curMeet;return}
+  else if(ltab==='대화 기록'){if(!tkDay){tkDay=kstNow().text.slice(0,10);tkSub()}
+    const rows=[];let i=0;for(const d of talkDocs.slice().sort((a,b)=>(a.start||0)-(b.start||0)))for(const l of d.lines||[])rows.push({...l,i:i++});
+    rows.sort((a,b)=>String(b.t).localeCompare(String(a.t))||b.i-a.i);
+    const whos=[...new Set(rows.flatMap(r=>[r.from,...(r.to||[])]))].sort();
+    const shown=rows.filter(r=>(!tkRoom||r.room===tkRoom)&&(!tkWho||r.from===tkWho||(r.to||[]).includes(tkWho)));
+    document.getElementById('logsub').textContent=`${tkDay} · ${shown.length}건 · 부장님만 봅니다`;
+    const opt=(v,cur,all)=>`<option value=""${cur?'':' selected'}>${all}</option>`+v.map(x=>`<option${x===cur?' selected':''}>${esc(x)}</option>`).join('');
+    const said=r=>r.kind==='느낌'?`<span style="color:#9aa3c9">[느낌 · ${esc(r.about)}에게 ${esc(r.feel)}, 친밀도 ${r.delta>0?'+':''}${esc(r.delta)}]</span> ${esc(r.text)}`:`${r.urgent?'<b style="color:#f2c45c">(급함)</b> ':''}${esc(r.text)}`;
+    html=`<div class="rk slc"><button data-d="-1" aria-label="전날">◀</button><b>${esc(tkDay)}</b><button data-d="1" aria-label="다음 날">▶</button><select aria-label="방">${opt(['회의실','사무실','휴게 공간'],tkRoom,'모든 방')}</select><select aria-label="사람">${opt(whos,tkWho,'모든 사람')}</select><span>최근 순</span></div>`
+      +(shown.length?`<table class="sl"><tr><th>시각</th><th>방</th><th>말한 사람</th><th>들은 사람</th><th>말</th></tr>${shown.slice(0,500).map(r=>`<tr${r.whisper?' class="wh"':''}><td>${esc(r.t)}</td><td>${esc(r.room)}</td><td>${esc(r.from)}</td><td>${r.kind==='느낌'?'-':r.whisper?'귓속말 → '+esc((r.to||[]).join(', ')):esc((r.to||[]).join(', ')||'(아무도 없음)')}</td><td>${said(r)}</td></tr>`).join('')}</table>${shown.length>500?'<p class="empty">최근 500건만 보입니다. 방이나 사람을 골라 좁혀 보십시오.</p>':''}`
+      :`<p class="empty">${tkWait?'불러오는 중입니다.':'이 날의 대화가 없습니다. 과장과 직원이 말을 하면 바로 올라옵니다.'}</p>`);
+    ch.innerHTML=html;
+    ch.querySelectorAll('.slc [data-d]').forEach(b=>b.onclick=()=>tkShift(+b.dataset.d));
+    const [sr,sw]=ch.querySelectorAll('.slc select');sr.onchange=()=>{tkRoom=sr.value;logs()};sw.onchange=()=>{tkWho=sw.value;logs()};return}
   else if(ltab==='시스템 기록'){if(!slDay){slDay=kstNow().text.slice(0,10);slSub()}
     const rows=[];for(const d of syslog)for(const l of d.lines||[])rows.push({...l,s:d.session});
     rows.sort((a,b)=>String(b.t).localeCompare(String(a.t))||String(a.s).localeCompare(String(b.s)));
@@ -703,6 +779,8 @@ async function initCaps(){
   try{cm=await claude.use('comments')}catch(e){cm=null}
   try{db=await claude.use('db')}catch(e){db=null}
   if(db){
+    // 과장과 직원이 나눈 실제 말(talk/)을 말풍선으로 띄운다. 부장만 본다
+    if(owner)liveTalk();
     if(owner)db.collection('mailbox').onSnapshot(q=>{mail=q.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.id.localeCompare(a.id));cmdbar()},()=>{});
     db.collection('requests').orderBy('time','desc').limit(30).onSnapshot(q=>{reqs=q.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()}));cmdbar();if(D)logs()},()=>{});
     // 실시간 상태: 과장이 저장 공간 status/에 직원 상태와 팀 상황을 쓰면 다시 올리지 않아도 바로 반영되고, 자리가 바뀐 직원은 걸어서 옮긴다

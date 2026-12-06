@@ -114,14 +114,23 @@
   const LT = 405;
   const sofa = x => ({ x, sit: [x - 2, 576], top: 452, cut: 556, z: 600, stop: 618, o: 'front', path: [[500, LT], [500, 740], [735, 740], [735, 618]] });
   const stool = x => ({ x, sit: [x - 1, 537], top: 415, cut: 519, z: 545, stop: 640, tag: 600, o: 'back', path: [[500, LT], [500, 680], [x, 680]] });
+  // act: 그 자리에서 하는 일(앉아 쉬며 대화 seat, 탕비실 pantry, 자판기 vend, TV tv, 화장실 toilet). grp: 가까이 앉은 자리 묶음
+  // face: 'back'이면 선 사람이 벽(기계, TV)을 보고 선다. hide: 도착하면 문 안으로 들어가 보이지 않는다(화장실)
+  // 0~10번은 예전 번호를 그대로 둔다(즐겨 가는 자리 번호)
+  const stand = (x, y, act, more = {}) => ({ stand: 1, x, y, act, face: 'back', path: [[x, LT]], ...more });
   const REST = [
-    sofa(784), sofa(892), sofa(998), stool(177), stool(280),
-    { stand: 1, cup: 1, x: 575, y: 412, path: [[575, LT]] },
-    { x: 645, sit: [706, 646], top: 544, cut: 636, z: 660, stop: 740, o: 'right', path: [[500, LT], [500, 740]] },
-    { x: 1140, sit: [1076, 646], top: 544, cut: 636, z: 660, stop: 740, o: 'left', path: [[1300, LT], [1300, 740]] },
-    { stand: 1, x: 1220, y: 410, path: [[1220, LT]] },
-    { stand: 1, cup: 1, x: 488, y: 414, path: [[500, LT]] },
-    stool(382),
+    { ...sofa(784), act: 'seat', grp: 'set' }, { ...sofa(892), act: 'seat', grp: 'set' }, { ...sofa(998), act: 'seat', grp: 'set' },
+    { ...stool(177), act: 'seat', grp: 'bar' }, { ...stool(280), act: 'seat', grp: 'bar' },
+    { stand: 1, cup: 1, x: 575, y: 412, path: [[575, LT]], act: 'pantry', grp: 'kitchen' },
+    { x: 645, sit: [706, 646], top: 544, cut: 636, z: 660, stop: 740, o: 'right', path: [[500, LT], [500, 740]], act: 'seat', grp: 'set' },
+    { x: 1140, sit: [1076, 646], top: 544, cut: 636, z: 660, stop: 740, o: 'left', path: [[1300, LT], [1300, 740]], act: 'seat', grp: 'set' },
+    stand(1220, 410, 'vend', { grp: 'vend' }),
+    { stand: 1, cup: 1, x: 488, y: 414, path: [[500, LT]], act: 'pantry', grp: 'kitchen' },
+    { ...stool(382), act: 'seat', grp: 'bar' },
+    stand(381, 402, 'pantry', { grp: 'kitchen', what: 'coffee' }), stand(283, 402, 'pantry', { grp: 'kitchen', what: 'snack' }),
+    stand(850, 405, 'tv', { grp: 'tv' }), stand(940, 405, 'tv', { grp: 'tv' }),
+    stand(1339, 405, 'vend', { grp: 'vend', what: 'snack' }),
+    stand(1497, 398, 'toilet', { hide: 1 }), stand(1600, 398, 'toilet', { hide: 1 }),
   ].map(s => spot({ ...s, map: 'lounge' }));
 
   // ── 포탈 ──
@@ -197,7 +206,8 @@
       portalSign(q.x, q.y - 66, MAPS[q.to].name, q.x < W / 2 ? 'left' : 'right');
     });
     const sit = (p, s) => {
-      if (s.stand) { add(s.z, () => { Chars.draw(g, p.id, s.x, s.y, look(p)); if (s.cup) cupAt(s.x + 8, s.y - 15) }); tags.push({ id: p.id, x: s.x, y: s.y - 52 }); return }
+      if (s.hide) return;
+      if (s.stand) { add(s.z, () => { Chars.draw(g, p.id, s.x, s.y, s.face === 'back' ? { back: true } : look(p)); if (s.cup) cupAt(s.x + 8, s.y - 15) }); tags.push({ id: p.id, x: s.x, y: s.y - 52 }); return }
       const o = s.o === 'back' ? { back: true } : s.o === 'front' ? look(p) : { dir: s.o };
       add(s.z, () => seated(p.id, s, o));
       const q = sitInfo(p.id, s.o), hx = q ? s.ax + q.m.hx[q.i] / 2 : s.x, hy = q ? s.ay + q.m.top[q.i] / 2 + 2 : s.top + 2;
