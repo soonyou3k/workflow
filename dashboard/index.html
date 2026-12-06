@@ -595,7 +595,7 @@ function party(){
     b.onclick=()=>select(p.id);el.insertBefore(b,document.getElementById('brk'));portrait(b.querySelector('canvas'),p)}
   brkUI();
 }
-// 직원 간의 대화 설정(부장 승인, 2026-12-06): 켜면 일하는 직원은 작업 단위를 마칠 때, 쉬는 직원은 장치가 정한 간격마다 탕비실에서 한 명을 불러
+// 직원 간의 대화 설정(부장 승인, 2026-12-06): 기획팀 세션이 켜져 있는 동안 장치가 정한 간격마다 탕비실에서 쉬는 직원 한 명을 불러
 // 같은 방 동료에게 말을 걸게 한다. 부장만 바꾼다(과장과 직원은 차단 장치로 쓸 수 없다). 없으면 처음 값: 켬, 1시간, 하루 10번
 const BRK_EVERY=[[30,'30분'],[60,'1시간'],[120,'2시간'],[180,'3시간'],[240,'4시간'],[360,'6시간'],[480,'8시간']];
 let brkMine=null;  // 방금 저장한 설정(저장 공간 갱신이 늦게 도착해도 되돌아가지 않게)
@@ -607,7 +607,7 @@ function brkUI(){
   el.innerHTML=`<b>직원 간의 대화</b><button type="button" class="sw" role="switch" data-on aria-checked="${b.on}" aria-label="켜기·끄기"><span>${b.on?'ON':'OFF'}</span></button>
     <label>간격 <select data-every>${BRK_EVERY.map(([v,t])=>`<option value="${v}"${v===b.everyMin?' selected':''}>${t}</option>`).join('')}</select></label>
     <label>하루 <input data-day type="number" min="0" max="48" value="${b.perDay}"> 번</label>
-    <small>켜 두면 직원이 동료에게 먼저 말을 꺼냅니다. 일하는 직원은 작업 단위를 마칠 때마다, 탕비실에서 쉬는 직원은 정한 간격마다 한 명씩입니다. 간격과 하루 횟수는 쉬는 직원에게만 해당합니다. 할 말이 없으면 말하지 않고, 회의 중이거나 부장님 [질문]에 답하느라 일이 멈춰 있을 때는 하지 않습니다.</small>`;
+    <small>기획팀 세션이 켜져 있는 동안, 정한 간격마다 탕비실에서 쉬는 직원 한 명이 같은 방 동료에게 말을 겁니다. 할 말이 없으면 말하지 않습니다. 회의 중이거나 부장님 [질문]에 답하느라 일이 멈춰 있을 때는 하지 않습니다.</small>`;
   const save=async o=>{const v={...brkNow(),...o,at:new Date(Date.now()+9*3600e3).toISOString().slice(0,19).replace('T',' ')};brkMine=v;brkUI();try{await db.doc('status/breaktalk').set(v)}catch(e){brkMine=null;brkUI();toast('설정을 저장하지 못했습니다.')}};
   el.querySelector('[data-on]').onclick=()=>save({on:!b.on});
   el.querySelector('[data-every]').onchange=e=>save({everyMin:+e.target.value});
