@@ -1,5 +1,5 @@
 # 면접 지원자의 앉은 그림(부장이 준 세 장, 2026-12-06)을 상황판용으로 잘라 맞춘다.
-# 작성: 시스템 구축 담당
+# 작성: 시스템구축팀 과장
 # 원본: dashboard/sprites/src/applicants-sit-{1,2,3}.webp (한 장에 여덟 명, 세 줄: 왼쪽을 봄, 앞, 오른쪽을 봄. 지원자 번호는 서 있는 그림과 같은 순서)
 # 결과: dashboard/sprites/applicants-sit-front.png (가로로 스물네 칸, 장면 단위의 두 배 크기)
 #       dashboard/sprites/applicants-sit.js (칸 크기, 기준점, 지원자별 머리 위치. 형식은 sit.js와 같다)

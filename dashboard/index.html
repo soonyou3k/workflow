@@ -303,7 +303,7 @@ function ago(t){const m=/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(String(t
 function noteHtml(p){const n=notes[p.id];
   if(!n)return'<p class="empty">아직 기억 노트가 없습니다. 다음 업무부터 일을 시작할 때 쓰고, 작업을 마칠 때마다 고칩니다.</p>';
   const a=ago(n.updated),old=a&&a.h>=24;
-  return`<p class="nh">마지막으로 고친 시각 ${esc(n.updated||'-')}${a?` · <b style="color:${old?'var(--red)':'var(--green)'}">${esc(a.text)}</b>`:''}<br>본인만 쓰고, 시스템 구축 담당이 확인합니다. 과장은 볼 수 없습니다.</p><div class="nb">${esc(String(n.text||'').replace(/^# .*\n?/,'').replace(/^마지막으로 고친 시각:.*\n?/m,'').trim())}</div>`}
+  return`<p class="nh">마지막으로 고친 시각 ${esc(n.updated||'-')}${a?` · <b style="color:${old?'var(--red)':'var(--green)'}">${esc(a.text)}</b>`:''}<br>본인만 쓰고, 시스템구축팀 과장이 확인합니다. 과장은 볼 수 없습니다.</p><div class="nb">${esc(String(n.text||'').replace(/^# .*\n?/,'').replace(/^마지막으로 고친 시각:.*\n?/m,'').trim())}</div>`}
 let D=null,sel=null,qtab='진행 중',ltab='업무 기록',people=[],view=null,autoView='office',tags=[];
 const cv=document.getElementById('cv'),c=cv.getContext('2d'),ov=document.getElementById('ov'),c2=document.getElementById('cv2').getContext('2d');
 const LW=768,LH=432,K=cv.width/LW;  // 장면 단위(768×432)와 캔버스 배율

@@ -1,5 +1,5 @@
 # 상황판 맵 그림 여섯 장을 바탕 그림과 앞쪽 조각으로 나눈다.
-# 작성: 시스템 구축 담당
+# 작성: 시스템구축팀 과장
 # 원본: dashboard/maps/src/{office,meet,lounge,boss,secretary,lobby}.webp (부장 제공, 사람 없는 그림)
 # 미니맵: dashboard/maps/src/minimap.webp(부장 제공) → dashboard/maps/minimap.webp(빈 테두리를 잘라 줄인 것)
 # 포탈: 그림에 없는 문 포탈(층 구조의 문마다 포탈, 부장 지시 2026-12-06)은 부장실 그림의 포탈 빛을 떼어 바탕 그림에 더한다(ADD_PORTALS)

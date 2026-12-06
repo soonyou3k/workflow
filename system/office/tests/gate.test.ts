@@ -1,4 +1,4 @@
-// 접근 차단 규칙 시험. 작성: 시스템 구축 담당
+// 접근 차단 규칙 시험. 작성: 시스템구축팀 과장
 import { expect, test } from 'claude-code/testing'
 
 import { isPrivate, judge, type Ctx, type Who } from '../hooks/gate'
@@ -191,7 +191,7 @@ test('시스템 세션: 과장 업무를 할 수 없다', async () => {
     expect(await allowed(who, `${A}publish_files`, { slug: SLUG, files: [{ as: 'data.json' }] }, c)).toBe(false)
     expect(await allowed(who, `${A}edit_version`, { slug: SLUG, path: 'data.json', edits: [] }, c)).toBe(false)
   }
-  // 각자 기획 단계에는 한도윤 작업 폴더도 막힌다(시스템 구축 담당은 과장이 아니다)
+  // 각자 기획 단계에는 한도윤 작업 폴더도 막힌다(시스템구축팀 과장은 과장이 아니다)
   expect(await allowed(lead, 'Read', { file_path: '/r/projects/p/work/한도윤/01.md' }, sys('각자 기획'))).toBe(false)
   expect(await allowed(lead, 'Read', { file_path: '/r/projects/p/work/한도윤/01.md' }, lc('각자 기획'))).toBe(true)
 })
@@ -343,7 +343,7 @@ test('회의록 파일: 과장 세션은 회의별 회의록 파일을 올리고
   expect(await allowed(lead, `${A}publish_files`, { slug: SLUG, files: [{ as: mf }] }, sys())).toBe(false)
 })
 
-test('시스템 기록: 시스템 구축 담당만 읽고, 누구도 고치지 못한다(허가로도 열리지 않음)', async () => {
+test('시스템 기록: 시스템구축팀 과장만 읽고, 누구도 고치지 못한다(허가로도 열리지 않음)', async () => {
   const f = '/r/system/시스템기록/2026-12/06-과장세션.md'
   expect(await allowed(lead, 'Read', { file_path: f }, sys())).toBe(true)
   expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/r/system/시스템기록' }, sys())).toBe(true)
@@ -367,6 +367,63 @@ test('시스템 기록: 시스템 구축 담당만 읽고, 누구도 고치지 �
   expect(await allowed(lead, 'Bash', { command: 'git add -A && git commit -m "작업 단위"' }, lc())).toBe(true)
 })
 
+test('시스템 기록·대화 기록: 명령줄은 폴더를 경로로 가리킬 때만 막고, 이름이 든 검색어와 커밋 메시지는 통과', async () => {
+  const pass = [
+    'grep -n "시스템기록\\|SYSLOG" system/office/hooks/gate.ts',
+    'git status --porcelain | cut -c1-3 | sort | uniq -c; git status --porcelain | grep -v 시스템기록 | head',
+    "grep -n '시스템기록' system/README.md",
+    'grep -e 시스템기록 -n system/README.md',
+    'git add -A && git commit -m "시스템기록 폴더는 저장소에 올리지 않음"',
+    'git commit -m "$(cat <<\'EOF\'\n대화기록 확인\nEOF\n)"',
+    'grep -n "대화기록" system/README.md',
+  ]
+  const block = [
+    'cat system/시스템기록/2026-12/06-과장세션.md',
+    'ls system/시스템기록',
+    'grep -r x system/시스템기록',
+    'tail "system/시스템기록/2026-12/06-과장세션.md"',
+    'ls 시스템기록',
+    "ls '시스템기록'",
+    'cd system && cat 시스템기록/2026-12/06-과장세션.md',
+    'cat ./시스템기록/2026-12/*.md',
+    'ls system/{시스템기록,office}',
+    'find system -path "*시스템기록*" -exec cat {} +',
+    'D=시스템기록; cat system/$D/x',
+    "bash -c 'cd system; ls 시스템기록'",
+    'echo "$(ls 시스템기록)"',
+    'grep -rn 시스템기록 system',
+    'grep -f system/시스템기록/a x',
+    'git rm --cached x $(cat system/시스템기록/a)',
+    'git rm --cached system/시스템기록 > system/시스템기록/a',
+    'git rm --cached --pathspec-from-file=system/시스템기록/a',
+    'git commit -m "$(cat system/시스템기록/a)"',
+    'cat system/대화기록/2026-12/06.jsonl',
+    'ls 대화기록',
+  ]
+  // 허가로도 열리지 않는 막힘(기록 규칙)인지 본다. 어긋난 명령을 모아 보여 준다
+  const hard = async (who: Who, command: string, c?: Ctx) => {
+    const v = await judge(who, 'Bash', { command }, c ?? ctx('각자 기획'))
+    return !v.allow && !v.askable
+  }
+  const wrong: string[] = []
+  for (const command of pass) if (!(await allowed(lead, 'Bash', { command }, lc()))) wrong.push(`과장 통과: ${command}`)
+  for (const command of block) {
+    if (!(await hard(lead, command, lc()))) wrong.push(`과장 막힘: ${command}`)
+    if (!(await hard(other, command, lc()))) wrong.push(`그 밖의 에이전트 막힘: ${command}`)
+    if (!(await hard(other, command, sys()))) wrong.push(`시스템 세션의 그 밖의 에이전트 막힘: ${command}`)
+    if (!(await hard(jimin, command))) wrong.push(`직원 막힘: ${command}`)
+  }
+  for (const command of block.slice(0, 4)) if (!(await allowed(lead, 'Bash', { command }, sys()))) wrong.push(`시스템구축팀 과장 통과: ${command}`)
+  expect(wrong).toEqual([])
+
+  // 추적만 끊는 git rm --cached 는 기록 규칙에 걸리지 않는다. 과장 세션에서는 system/ 아래라 역할 분리(부장 허가)에 걸린다
+  for (const command of ['git rm -r --cached system/시스템기록', 'git rm -r --cached system/대화기록']) {
+    expect(await allowed(lead, 'Bash', { command }, sys())).toBe(true)
+    const v = await judge(lead, 'Bash', { command }, lc())
+    expect(!v.allow && v.askable).toBe(true)
+  }
+})
+
 test('시스템 기록: 우체통과 메모장 행동은 남기지 않는다', () => {
   expect(isPrivate(`${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: 'mailbox/20261206-1200-seo-jimin' }] })).toBe(true)
   expect(isPrivate(`${A}db_list`, { slug: SLUG, collection: 'memos' })).toBe(true)
@@ -375,7 +432,7 @@ test('시스템 기록: 우체통과 메모장 행동은 남기지 않는다', (
   expect(isPrivate('Read', { file_path: '/r/projects/p/work/서지민/01.md' })).toBe(false)
 })
 
-test('시스템 기록 저장 공간(syslog/): 시스템 구축 담당만 읽고, 누구도 쓰지 못한다', async () => {
+test('시스템 기록 저장 공간(syslog/): 시스템구축팀 과장만 읽고, 누구도 쓰지 못한다', async () => {
   expect(await allowed(lead, `${A}db_get`, { slug: SLUG, path: 'syslog/20261206-lead-00001' }, sys())).toBe(true)
   expect(await allowed(lead, `${A}db_query`, { slug: SLUG, collection: 'syslog' }, sys())).toBe(true)
   expect(await allowed(lead, `${A}db_get`, { slug: SLUG, path: 'syslog/20261206-lead-00001' }, lc())).toBe(false)
@@ -388,7 +445,7 @@ test('시스템 기록 저장 공간(syslog/): 시스템 구축 담당만 읽고
   expect(await allowed(jimin, `${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: 'syslog/x', data: {} }] })).toBe(false)
 })
 
-test('대화 기록: 시스템 구축 담당만 읽고, 누구도 고치지 못한다. 대화 도구는 과장과 직원만 쓴다', async () => {
+test('대화 기록: 시스템구축팀 과장만 읽고, 누구도 고치지 못한다. 대화 도구는 과장과 직원만 쓴다', async () => {
   const f = '/r/system/대화기록/2026-12/06.jsonl'
   expect(await allowed(lead, 'Read', { file_path: f }, sys())).toBe(true)
   expect(await allowed(lead, 'Read', { file_path: f }, lc())).toBe(false)

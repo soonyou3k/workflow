@@ -1,4 +1,4 @@
-// 시스템 기록 올리기 시험. 작성: 시스템 구축 담당
+// 시스템 기록 올리기 시험. 작성: 시스템구축팀 과장
 import { expect, test } from 'claude-code/testing'
 
 import { batches, DOC_MAX, parseRows } from '../hooks/syslog'

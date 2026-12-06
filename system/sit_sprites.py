@@ -1,5 +1,5 @@
 # 직원의 앉은 그림 네 장(앞, 뒤, 왼쪽을 봄, 오른쪽을 봄)을 상황판용으로 잘라 맞춘다.
-# 작성: 시스템 구축 담당
+# 작성: 시스템구축팀 과장
 # 원본: dashboard/sprites/src/sit-{front,back,left,right}.webp (부장 제공, 한 장에 여덟 명, 아래 IDS 순서)
 # 결과: dashboard/sprites/sit-{front,back,left,right}.png (가로로 여덟 칸, 장면 단위의 두 배 크기)
 #       dashboard/sprites/sit.js (칸 크기, 기준점, 직원별 머리 위치)

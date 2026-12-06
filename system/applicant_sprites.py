@@ -1,5 +1,5 @@
 # 면접 지원자 그림(부장이 준 세 장, 2026-12-06)을 사람별 80×112 칸으로 잘라 상황판용 그림을 만든다.
-# 작성: 시스템 구축 담당
+# 작성: 시스템구축팀 과장
 # 원본: dashboard/sprites/src/applicants-{1,2,3}.webp (한 장에 여덟 명, 네 줄: 앞, 뒤, 왼쪽, 오른쪽, 투명 바탕. 흰 바탕 그림은 테두리가 깨끗이 안 떨어져 바꿈)
 # 결과: dashboard/sprites/applicants-{front,back,left,right}.png (가로로 스물네 칸, 1번 그림 왼쪽부터 지원자 번호 1~24)
 # 실행: python3 system/applicant_sprites.py

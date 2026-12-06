@@ -1,4 +1,4 @@
-// 직원 대화 규칙 시험. 작성: 시스템 구축 담당
+// 직원 대화 규칙 시험. 작성: 시스템구축팀 과장
 import { expect, test } from 'claude-code/testing'
 
 import { BREAK_DEFAULT, breakPick, breakSettings, breakText, convKey, deliveryText, feelDelta, hearers, LONG_AT, LONG_EVERY, longNotice, pairKey, parseTalk, roomOf, talkBatches, TALK_DOC_MAX, type BreakState, type Person, type TalkLine } from '../hooks/talk'

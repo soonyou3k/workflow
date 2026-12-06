@@ -1,4 +1,4 @@
-// 상황판이 읽는 자료. 작성: 시스템 구축 담당
+// 상황판이 읽는 자료. 작성: 시스템구축팀 과장
 import type { EngineInterface } from 'claude-code'
 
 export type Member = {

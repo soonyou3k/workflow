@@ -1,4 +1,4 @@
-// 접근 차단 규칙. 작성: 시스템 구축 담당
+// 접근 차단 규칙. 작성: 시스템구축팀 과장
 //
 // 직원 에이전트(office:<id>)는 자기 영역만 읽고 쓴다.
 // 메인 세션(과장)과 그 밖의 에이전트는 우체통을 읽을 수 없고,
@@ -8,7 +8,7 @@
 // 과장과 그 밖의 에이전트는 직원 에이전트의 대화 기록(저장소 밖)도 읽을 수 없다.
 //
 // 세션 역할(부장 지시, 2026-12-06): 과장 세션(lead)과 시스템 세션(system)을 기능으로 나눈다.
-// 시스템팀 시스템 구축 담당은 스토리기획팀 과장 한도윤과 다른 사람이다.
+// 시스템구축팀 과장은 스토리기획팀 과장 한도윤과 다른 사람이다.
 // - 시스템 세션은 과장 업무를 할 수 없다: 직원 에이전트 띄우기, 회사 기록(company/)과 업무 폴더(projects/) 쓰기,
 //   과장 전용 직원 연락처(company/agents.json) 읽기, 각자 기획 단계의 작업 폴더(한도윤 포함) 읽기,
 //   상황판 버튼 요청 받기와 답하기, 저장 공간의 요청·상태·회의록 쓰기, 상황판 자료(data.json) 올리기.
@@ -26,13 +26,13 @@
 //
 // 시스템 기록(부장 지시, 2026-12-06): 모두의 행동을 장치가 system/시스템기록/ 에 한 줄씩 남기고,
 // 묶어서 상황판 저장 공간 syslog/ 에 올린다(기록 폴더는 저장소에 올리지 않는다: 커밋 알림과 서로 부르는 문제).
-// 부장과 시스템 구축 담당(시스템 세션)만 읽는다. 누구도 도구로 쓰거나 고치거나 지울 수 없다. 허가로도 열지 않는다.
+// 부장과 시스템구축팀 과장(시스템 세션)만 읽는다. 누구도 도구로 쓰거나 고치거나 지울 수 없다. 허가로도 열지 않는다.
 // 우체통과 메모장 행동은 기록하지 않는다(isPrivate).
 //
 // 직원 대화(부장 지시, 2026-12-06): 과장과 직원은 말하기(talk), 느낌 남기기(feel) 도구를 쓴다.
 // 장치가 같은 방 사람에게만(귓속말은 고른 사람에게만) 전하고, 모든 말을 system/대화기록/ 에 남겨 저장 공간 talk/ 에 올린다.
-// 대화 기록은 부장과 시스템 구축 담당만 본다. 누구도 도구로 쓰거나 고치거나 지울 수 없다. 허가로도 열지 않는다.
-// 시스템 구축 담당은 팀 대화에 끼지 않는다.
+// 대화 기록은 부장과 시스템구축팀 과장만 본다. 누구도 도구로 쓰거나 고치거나 지울 수 없다. 허가로도 열지 않는다.
+// 시스템구축팀 과장은 팀 대화에 끼지 않는다.
 
 export type Who =
   | { kind: 'lead' }
@@ -94,9 +94,154 @@ const notesPath = (p: unknown): string | null => {
   return t === '' || t === 'notes' || t.startsWith('notes/') ? t : null
 }
 export const LOG_DIR = 'system/시스템기록'
-// 저장소 추적만 끊는 git rm --cached 는 파일을 건드리지 않으므로 검사 전에 뺀다
-const GIT_UNTRACK = /\bgit\s+rm\b(?=[^;&|\n]*--cached)[^;&|\n]*/g
+// 저장소 추적만 끊는 git rm --cached 는 파일을 건드리지 않으므로 검사 전에 뺀다.
+// 리디렉션과 명령 치환(< > $ ` 괄호)에서 멈춰, 그 뒤에 붙인 읽기·쓰기는 그대로 검사한다.
+// 파일에서 경로를 읽는 --pathspec-from-file 은 빼지 않는다
+const GIT_UNTRACK = /\bgit\s+rm\b(?=[^;&|\n<>$`()]*--cached)(?![^;&|\n<>$`()]*--pathspec-from-file)[^;&|\n<>$`()]*/g
 const LOG_WRITE_CMD = /(>|\btee\b|\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\brm\b|\bmv\b|\bcp\b|\btruncate\b|\bln\b)[^;&|\n]*(시스템기록|대화기록)/
+
+// ── 명령줄에서 기록 폴더(시스템기록, 대화기록)를 가리키는지 보기 ──
+// 폴더 이름이 경로로 쓰인 곳만 접근으로 본다. 이름이 든 검색어와 커밋 메시지는 통과시킨다.
+// - 이름에 / 가 붙어 있으면(system/시스템기록, 시스템기록/2026-12) 늘 경로로 본다.
+// - 이름이 홀로 선 낱말(ls 시스템기록)도 경로로 본다. 다만 폴더를 훑지 않는 grep 의 검색어 자리와
+//   git commit 의 메시지 자리는 뺀다.
+// - 앞뒤에 다른 글자가 붙은 이름(시스템기록\|SYSLOG, 시스템기록을)은 경로가 아니다.
+// 셸과 똑같이 풀지 않는 어림 검사다. 이름을 쓰지 않고 폴더를 훑는 명령은 여전히 막지 못한다.
+
+// 명령줄을 명령별 낱말로 나눈다. 따옴표와 \ 를 풀고, ; & | 괄호 줄바꿈에서 명령을, 빈칸 < > 에서 낱말을 끊는다.
+// 따옴표 안은 한 낱말로 둔다(큰따옴표 안의 $( ) 도 나누지 않는다)
+function shellWords(cmd: string): string[][] {
+  const out: string[][] = [[]]
+  let w = ''
+  let has = false
+  let q = ''
+  const cut = () => {
+    if (has) out[out.length - 1]!.push(w)
+    w = ''
+    has = false
+  }
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i]!
+    if (q === "'") {
+      if (c === "'") q = ''
+      else w += c
+    } else if (q === '"') {
+      if (c === '"') q = ''
+      else if (c === '\\' && /["\\$`]/.test(cmd[i + 1] ?? '')) w += cmd[++i]
+      else w += c
+    } else if (c === "'" || c === '"') {
+      q = c
+      has = true
+    } else if (c === '\\') {
+      const d = cmd[++i] ?? ''
+      if (d !== '\n') {
+        w += d
+        has = true
+      }
+    } else if (/[;&|()\n]/.test(c)) {
+      cut()
+      out.push([])
+    } else if (/[\s<>]/.test(c)) cut()
+    else {
+      w += c
+      has = true
+    }
+  }
+  cut()
+  return out.filter(ws => ws.length > 0)
+}
+
+// 낱말 안에서 이름이 경계(낱말 끝, 빈칸, 따옴표, / = , 괄호, 와일드카드 등) 사이에 선 곳.
+// 한쪽에 / 가 붙으면 path, 아니면 bare
+function nameHits(word: string, name: string): { path: boolean; bare: boolean } {
+  let path = false
+  let bare = false
+  for (let i = word.indexOf(name); i >= 0; i = word.indexOf(name, i + 1)) {
+    const b = word[i - 1] ?? ''
+    const a = word[i + name.length] ?? ''
+    if (!(b === '' || /[\s'"`=:,{(;&|<>/*?\]]/.test(b))) continue
+    if (!(a === '' || /[\s'"`:,})(;&|<>/*?[]/.test(a))) continue
+    if (b === '/' || a === '/') path = true
+    else bare = true
+  }
+  return { path, bare }
+}
+
+// grep 의 검색어 자리(낱말 번호). 폴더를 훑는 grep(-r, -R, -d recurse)은 검색어도 경로처럼 보므로 비운다
+function grepPatterns(ws: string[], k: number): number[] {
+  const pats: number[] = []
+  const pos: number[] = []
+  let explicit = false // -e, -f 가 있으면 첫 낱말도 파일이다
+  for (let i = k + 1; i < ws.length; i++) {
+    const x = ws[i]!
+    if (x === '--') {
+      for (let j = i + 1; j < ws.length; j++) pos.push(j)
+      break
+    }
+    if (/^--((dereference-)?recursive|directories=recurse)$/.test(x)) return []
+    if (x === '--regexp' || x === '--file') {
+      explicit = true
+      if (x === '--regexp') pats.push(i + 1)
+      i++
+      continue
+    }
+    if (/^--(regexp|file)=/.test(x)) {
+      explicit = true
+      if (x.startsWith('--regexp=')) pats.push(i)
+      continue
+    }
+    if (x.startsWith('--')) continue
+    if (/^-./.test(x)) {
+      // 짧은 선택 묶음(-rn, -A3, -e 검색어, -f 파일)
+      for (let j = 1; j < x.length; j++) {
+        const f = x[j]!
+        if (f === 'r' || f === 'R') return []
+        if (!'ABCDdefm'.includes(f)) continue
+        const attached = j + 1 < x.length
+        const v = attached ? x.slice(j + 1) : (ws[i + 1] ?? '')
+        if (f === 'd' && v === 'recurse') return []
+        if (f === 'e' || f === 'f') explicit = true
+        if (f === 'e') pats.push(attached ? i : i + 1)
+        if (!attached) i++
+        break
+      }
+      continue
+    }
+    pos.push(i)
+  }
+  if (!explicit && pos.length > 0) pats.push(pos[0]!)
+  return pats
+}
+
+// git commit 의 메시지 자리(-m, --message)
+function commitMessages(ws: string[], k: number): number[] {
+  let i = k + 1
+  while (i < ws.length && ws[i]!.startsWith('-')) i += /^-[Cc]$/.test(ws[i]!) ? 2 : 1
+  if (ws[i] !== 'commit') return []
+  const out: number[] = []
+  for (i++; i < ws.length; i++) {
+    const x = ws[i]!
+    if (x === '--message' || /^-[a-zA-Z]*m$/.test(x)) out.push(++i)
+    else if (/^(-m|--message=)/.test(x)) out.push(i)
+  }
+  return out
+}
+
+// 명령줄이 이름이 name 인 기록 폴더를 경로로 가리키는가
+function namesDir(cmd: string, name: string): boolean {
+  if (!cmd.includes(name)) return false
+  for (const ws of shellWords(cmd)) {
+    let k = 0
+    while (k < ws.length && /^[A-Za-z_]\w*=/.test(ws[k]!)) k++ // 앞에 붙은 변수 지정
+    const head = (ws[k] ?? '').split('/').pop() ?? ''
+    const text = new Set(/^[ef]?grep$/.test(head) ? grepPatterns(ws, k) : head === 'git' ? commitMessages(ws, k) : [])
+    for (let i = 0; i < ws.length; i++) {
+      const h = nameHits(ws[i]!, name)
+      if (h.path || (h.bare && !text.has(i))) return true
+    }
+  }
+  return false
+}
 
 // 부장 개인 공간(우체통, 메모장)을 건드리는 호출. 시스템 기록에 남기지 않는다
 export function isPrivate(tool: string, input: Record<string, unknown>): boolean {
@@ -290,24 +435,24 @@ function judgeRole(tool: string, input: Record<string, unknown>, ctx: Ctx): Verd
     const raw = targetOf(tool, input)
     const r = raw === undefined ? null : rel(normalize(raw, ctx.cwd), ctx.root)
     if (r !== null && (isUnder(r, 'system') || (isUnder(r, 'dashboard') && !isData(r.slice('dashboard/'.length))))) {
-      return ask('시스템 파일과 상황판 코드는 시스템팀 시스템 구축 담당이 고칩니다.')
+      return ask('시스템 파일과 상황판 코드는 시스템구축팀 과장이 고칩니다.')
     }
   }
   if ((tool === 'Bash' || tool === 'Monitor') && SYSTEM_WRITE_CMD.test(String(input.command ?? ''))) {
-    return ask('시스템 파일과 상황판 코드는 시스템팀 시스템 구축 담당이 고칩니다(명령줄 접근 차단).')
+    return ask('시스템 파일과 상황판 코드는 시스템구축팀 과장이 고칩니다(명령줄 접근 차단).')
   }
   if (onDashboard) {
     if (tool === `${ART}publish_version` || tool === `${ART}declare_capabilities`) {
-      return ask('상황판 페이지 코드와 기능 선언은 시스템팀 시스템 구축 담당이 올립니다.')
+      return ask('상황판 페이지 코드와 기능 선언은 시스템구축팀 과장이 올립니다.')
     }
     if (tool === `${ART}edit_version` && !isData(input.path)) {
-      return ask('상황판 페이지 코드는 시스템팀 시스템 구축 담당이 올립니다.')
+      return ask('상황판 페이지 코드는 시스템구축팀 과장이 올립니다.')
     }
     if (tool === `${ART}publish_files`) {
       const files = Array.isArray(input.files) ? (input.files as { as?: unknown }[]) : []
       const removes = Array.isArray(input.remove) && input.remove.length > 0
       if (removes || input.mode === 'replace' || files.some(f => !isData(f?.as))) {
-        return ask('과장 세션은 상황판 자료(data.json, 회의록 파일)만 올립니다. 화면 코드는 시스템팀 시스템 구축 담당이 올립니다.')
+        return ask('과장 세션은 상황판 자료(data.json, 회의록 파일)만 올립니다. 화면 코드는 시스템구축팀 과장이 올립니다.')
       }
     }
   }
@@ -406,14 +551,14 @@ async function judgeOthers(
   const system = ctx.role === 'system'
   if (DB_TOOLS.test(tool) && dbPaths(input).some(syslogPath)) {
     if (DB_MUTATE.test(tool)) return no('시스템 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
-    if (!(system && who.kind === 'lead')) return no('시스템 기록은 부장과 시스템 구축 담당만 봅니다.')
+    if (!(system && who.kind === 'lead')) return no('시스템 기록은 부장과 시스템구축팀 과장만 봅니다.')
   }
   if (DB_TOOLS.test(tool) && dbPaths(input).some(talkPath)) {
     if (DB_MUTATE.test(tool)) return no('대화 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
-    if (!(system && who.kind === 'lead')) return no('대화 기록은 부장과 시스템 구축 담당만 봅니다.')
+    if (!(system && who.kind === 'lead')) return no('대화 기록은 부장과 시스템구축팀 과장만 봅니다.')
   }
   if ((tool === TALK_TOOL || tool === FEEL_TOOL) && (system || who.kind !== 'lead')) {
-    return no(system ? '시스템 구축 담당은 팀 대화에 끼지 않습니다.' : '팀 대화는 과장과 직원만 합니다.')
+    return no(system ? '시스템구축팀 과장은 팀 대화에 끼지 않습니다.' : '팀 대화는 과장과 직원만 합니다.')
   }
   if (DB_TOOLS.test(tool)) {
     for (const p of dbPaths(input)) {
@@ -421,7 +566,7 @@ async function judgeOthers(
       if (t === null) continue
       if (DB_MUTATE.test(tool)) return no('기억 노트 사본은 장치만 씁니다.')
       if (who.kind === 'other') return no('기억 노트는 볼 수 없습니다.')
-      if (who.kind === 'lead' && !system && t !== `notes/${LEAD_ID}`) return no('과장은 자기 기억 노트만 볼 수 있습니다. 노트 확인은 시스템 구축 담당이 합니다.')
+      if (who.kind === 'lead' && !system && t !== `notes/${LEAD_ID}`) return no('과장은 자기 기억 노트만 볼 수 있습니다. 노트 확인은 시스템구축팀 과장이 합니다.')
     }
   }
 
@@ -435,9 +580,13 @@ async function judgeOthers(
         return no('다른 사람의 기억 노트는 볼 수 없습니다(명령줄 접근 차단). 자기 노트는 읽기·쓰기 도구로 다룹니다.')
       }
     }
-    if (LOG_WRITE_CMD.test(cmd.replace(GIT_UNTRACK, ''))) return no('시스템 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다(명령줄 접근 차단).')
-    if (!system && /시스템기록/.test(cmd)) return no('시스템 기록은 부장과 시스템 구축 담당만 봅니다(명령줄 접근 차단).')
-    if (!system && /대화기록/.test(cmd)) return no('대화 기록은 부장과 시스템 구축 담당만 봅니다(명령줄 접근 차단).')
+    // 추적만 끊는 git rm --cached 를 뺀 뒤, 쓰기 모양과 폴더를 경로로 가리키는 읽기를 본다
+    const plain = cmd.replace(GIT_UNTRACK, '')
+    if (LOG_WRITE_CMD.test(plain)) return no('시스템 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다(명령줄 접근 차단).')
+    // 읽기는 파일 도구와 같이 시스템 세션의 메인(시스템구축팀 과장)만
+    const reader = system && who.kind === 'lead'
+    if (!reader && namesDir(plain, '시스템기록')) return no('시스템 기록은 부장과 시스템구축팀 과장만 봅니다(명령줄 접근 차단).')
+    if (!reader && namesDir(plain, '대화기록')) return no('대화 기록은 부장과 시스템구축팀 과장만 봅니다(명령줄 접근 차단).')
     if (TRANSCRIPT_TEXT.test(cmd)) return no('에이전트 대화 기록은 볼 수 없습니다(명령줄 접근 차단).')
     if (individual && /\/work\//.test(cmd)) return no('각자 기획 단계에는 직원 작업 폴더를 볼 수 없습니다(명령줄 접근 차단).')
     return OK
@@ -465,11 +614,11 @@ async function judgeOthers(
     return OK
   }
 
-  // 시스템 기록: 쓰기는 누구도 못 하고, 읽기와 찾기는 시스템 세션의 메인(시스템 구축 담당)만
+  // 시스템 기록: 쓰기는 누구도 못 하고, 읽기와 찾기는 시스템 세션의 메인(시스템구축팀 과장)만
   if (isUnder(r, LOG_DIR) || (op === 'search' && covers(r, LOG_DIR))) {
     if (op === 'write' || op === 'edit') return no('시스템 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
     if (!(system && who.kind === 'lead')) {
-      return no(isUnder(r, LOG_DIR) ? '시스템 기록은 부장과 시스템 구축 담당만 봅니다.' : '시스템 기록이 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
+      return no(isUnder(r, LOG_DIR) ? '시스템 기록은 부장과 시스템구축팀 과장만 봅니다.' : '시스템 기록이 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
     }
   }
 
@@ -477,7 +626,7 @@ async function judgeOthers(
   if (isUnder(r, TALK_DIR) || (op === 'search' && covers(r, TALK_DIR))) {
     if (op === 'write' || op === 'edit') return no('대화 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
     if (!(system && who.kind === 'lead')) {
-      return no(isUnder(r, TALK_DIR) ? '대화 기록은 부장과 시스템 구축 담당만 봅니다.' : '대화 기록이 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
+      return no(isUnder(r, TALK_DIR) ? '대화 기록은 부장과 시스템구축팀 과장만 봅니다.' : '대화 기록이 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
     }
   }
 
@@ -486,9 +635,9 @@ async function judgeOthers(
   if (owner !== null || (op === 'search' && covers(r, NOTE_DIR))) {
     if (who.kind === 'other') return no('기억 노트는 볼 수 없습니다.')
     if (system) {
-      if (op === 'write' || op === 'edit') return no('시스템 구축 담당은 기억 노트를 확인만 하고 고치지 않습니다.')
+      if (op === 'write' || op === 'edit') return no('시스템구축팀 과장은 기억 노트를 확인만 하고 고치지 않습니다.')
     } else if (owner !== LEAD_NAME) {
-      return no(owner === null ? '다른 사람의 기억 노트가 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.' : '과장은 자기 기억 노트만 볼 수 있습니다. 노트 확인은 시스템 구축 담당이 합니다.')
+      return no(owner === null ? '다른 사람의 기억 노트가 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.' : '과장은 자기 기억 노트만 볼 수 있습니다. 노트 확인은 시스템구축팀 과장이 합니다.')
     }
   }
 

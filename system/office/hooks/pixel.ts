@@ -1,4 +1,4 @@
-// 픽셀아트 사무실. 작성: 시스템 구축 담당
+// 픽셀아트 사무실. 작성: 시스템구축팀 과장
 import { label, pairValue, STAGES, type Member, type Office } from './data'
 
 export const W = 960

@@ -1,5 +1,5 @@
 # 직원 캐릭터 그림 네 장(뒤, 앞, 왼쪽, 오른쪽)을 직원별 80×112 칸으로 잘라 상황판용 그림을 만든다.
-# 작성: 시스템 구축 담당
+# 작성: 시스템구축팀 과장
 # 원본: dashboard/sprites/src/{back,front,left,right}.webp (한 장에 여덟 명, 아래 IDS 순서)
 # 결과: dashboard/sprites/{back,front,left,right}.png (가로로 여덟 칸)
 # 실행: python3 system/sprites.py

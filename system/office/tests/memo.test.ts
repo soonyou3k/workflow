@@ -1,4 +1,4 @@
-// 기억 노트 형식과 달별 나누기 시험. 작성: 시스템 구축 담당
+// 기억 노트 형식과 달별 나누기 시험. 작성: 시스템구축팀 과장
 import { expect, test } from 'claude-code/testing'
 
 import { applyEdits, checkNote, HEADINGS, kstNow, mergeLog, splitHistory, splitLog, stampNote } from '../hooks/memo'

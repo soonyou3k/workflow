@@ -1,4 +1,4 @@
-// 상황판 시험. 작성: 시스템 구축 담당
+// 상황판 시험. 작성: 시스템구축팀 과장
 import { expect, test } from 'claude-code/testing'
 
 const ROOT = '/home/user/workflow'

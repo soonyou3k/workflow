@@ -1,4 +1,4 @@
-// 스토리기획팀 상황판과 접근 차단 장치. 작성: 시스템 구축 담당
+// 스토리기획팀 상황판과 접근 차단 장치. 작성: 시스템구축팀 과장
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
@@ -85,7 +85,7 @@ async function logPermit($: EngineInterface, r: string, line: string) {
 
 // 부장에게 허가 창을 띄운다. [이번 한 번 허가]를 누를 때만 참이다. 닫거나 답이 없으면 거짓
 async function permit($: EngineInterface, r: string, who: Who, tool: string, input: Record<string, unknown>, reason: string): Promise<boolean> {
-  const session = ROLE === 'system' ? '시스템 세션(시스템팀 시스템 구축 담당)' : '과장 세션(스토리기획팀 과장 한도윤)'
+  const session = ROLE === 'system' ? '시스템 세션(시스템구축팀 과장)' : '과장 세션(스토리기획팀 과장 한도윤)'
   const by = who.kind === 'lead' ? '메인' : who.kind === 'other' ? `에이전트 ${who.type}` : '직원'
   const target = targetLine(tool, input)
   const question = `[허가 요청] ${session} · ${by}\n${reason}\n도구: ${tool}\n대상: ${target}\n채팅에서 보고드린 수정이 맞으면 허가해 주십시오. 허가하시겠습니까?`
@@ -103,7 +103,7 @@ async function permit($: EngineInterface, r: string, who: Who, tool: string, inp
 }
 
 // ── 시스템 기록(부장 지시, 2026-12-06): 모두의 행동을 도구 호출마다 한 줄씩 남긴다 ──
-// system/시스템기록/YYYY-MM/DD-<세션>.md. 장치만 쓰고, 부장과 시스템 구축 담당만 본다. 우체통과 메모장 행동은 남기지 않는다.
+// system/시스템기록/YYYY-MM/DD-<세션>.md. 장치만 쓰고, 부장과 시스템구축팀 과장만 본다. 우체통과 메모장 행동은 남기지 않는다.
 const ACT: Record<string, string> = {
   Read: '읽기', Write: '파일 쓰기', Edit: '파일 고치기', MultiEdit: '파일 고치기', NotebookEdit: '노트북 고치기', NotebookRead: '노트북 읽기',
   Glob: '파일 찾기', Grep: '내용 찾기', Bash: '명령줄', Monitor: '명령줄 지켜보기', WebSearch: '웹 검색', WebFetch: '웹 페이지 읽기',
@@ -139,7 +139,7 @@ function actTarget(tool: string, input: Record<string, unknown>): string {
 const DEVICE = '장치(대화 전달)'
 const whoLabel = (who: Who) =>
   who.kind === 'lead'
-    ? ROLE === 'system' ? '시스템 구축 담당' : '과장 한도윤'
+    ? ROLE === 'system' ? '시스템구축팀 과장' : '과장 한도윤'
     : who.kind === 'staff' ? `${who.rank} ${who.name}` : who.type === DEVICE ? DEVICE : `에이전트 ${who.type}`
 
 let logChain: Promise<void> = Promise.resolve()
@@ -160,7 +160,7 @@ function act($: EngineInterface, r: string, who: Who, tool: string, input: Recor
     .then(async () => {
       let text = await readText($, path)
       if (text === null) {
-        text = `# 시스템 기록: ${day} ${ROLE === 'system' ? '시스템 세션' : '과장 세션'}\n작성: 차단 장치(자동 기록)\n\n모두의 행동(도구 호출)을 장치가 한 줄씩 남긴다(부장 지시, 2026-12-06). 부장과 시스템 구축 담당만 보고, 누구도 고치거나 지울 수 없다. 우체통과 메모장 행동은 남기지 않는다. 시각은 한국 시각이다. 이 파일은 저장소에 올리지 않고, 장치가 상황판 저장 공간(syslog/)에 묶어 올린다.\n\n| 시각 | 누가 | 한 일 | 대상 | 결과 |\n|---|---|---|---|---|\n`
+        text = `# 시스템 기록: ${day} ${ROLE === 'system' ? '시스템 세션' : '과장 세션'}\n작성: 차단 장치(자동 기록)\n\n모두의 행동(도구 호출)을 장치가 한 줄씩 남긴다(부장 지시, 2026-12-06). 부장과 시스템구축팀 과장만 보고, 누구도 고치거나 지울 수 없다. 우체통과 메모장 행동은 남기지 않는다. 시각은 한국 시각이다. 이 파일은 저장소에 올리지 않고, 장치가 상황판 저장 공간(syslog/)에 묶어 올린다.\n\n| 시각 | 누가 | 한 일 | 대상 | 결과 |\n|---|---|---|---|---|\n`
       }
       await $.fs.write(path, `${text.endsWith('\n') ? text : `${text}\n`}${line}\n`)
       unsent++
@@ -389,7 +389,7 @@ async function splitMonths($: EngineInterface, r: string) {
 // - 일하는 중인 직원에게는 작업 단위(보고)를 마친 뒤 모아서 전한다. 급한 말(urgent)은 바로 전한다.
 // - 과장(메인)에게는 메인 대화에 붙인다. 일하는 중이면 그 차례가 끝날 때, 급한 말은 바로 붙인다.
 //   과장이 일하는 중이면 장치가 말을 건 직원에게 과장 대신 '잠시만요.'라고 답한다(차례마다 한 사람에 한 번, 부장 지시 2026-12-06).
-// - 모든 말은 system/대화기록/<달>/<날>.jsonl 에 남기고 저장 공간 talk/ 에 올린다(부장과 시스템 구축 담당만 봄).
+// - 모든 말은 system/대화기록/<달>/<날>.jsonl 에 남기고 저장 공간 talk/ 에 올린다(부장과 시스템구축팀 과장만 봄).
 type Held = { lines: TalkLine[]; notes: string[] }
 const chatRuns = new Set<string>() // 장치가 대화로 부른 에이전트(그 차례의 답은 거둔다)
 const held = new Map<string, Held>() // 일하는 중이라 미뤄 둔 말(사람 아이디별)
@@ -554,7 +554,7 @@ const toList = (v: unknown): string[] =>
   Array.isArray(v) ? v.map(String).filter(Boolean) : typeof v === 'string' && v.trim() ? v.split(/[,，]/).map(x => x.trim()).filter(Boolean) : []
 
 async function speakerOf($: EngineInterface, r: string, agentId: string | undefined): Promise<{ me: Person; people: Person[] } | string> {
-  if (ROLE !== 'lead') return '시스템 구축 담당은 팀 대화에 끼지 않습니다.'
+  if (ROLE !== 'lead') return '시스템구축팀 과장은 팀 대화에 끼지 않습니다.'
   const who = await whoOf($, agentId)
   const people = await loadPeople($, r)
   const me = who.kind === 'lead' ? people.find(p => p.lead) : who.kind === 'staff' ? people.find(p => p.id === who.id) : undefined
@@ -637,7 +637,7 @@ async function feelRun($: EngineInterface, agentId: string | undefined, input: R
     await $.fs.write(relPath, `${JSON.stringify({ ...rel, pairs, updated: day }, null, 2)}\n`)
     const logPath = `${r}/company/stat-log.md`
     const log = (await readText($, logPath)) ?? ''
-    const row = `| ${day} | ${me.name}·${other.name} | 친밀도 | ${before} → ${after} | 대화 뒤 느낌(${plabel(me)}: ${feel}, ${delta > 0 ? '+' : ''}${delta}, 임시 기준). 이유는 대화 기록에 있음 | 대화 기록(부장, 시스템 구축 담당만 봄) |`
+    const row = `| ${day} | ${me.name}·${other.name} | 친밀도 | ${before} → ${after} | 대화 뒤 느낌(${plabel(me)}: ${feel}, ${delta > 0 ? '+' : ''}${delta}, 임시 기준). 이유는 대화 기록에 있음 | 대화 기록(부장, 시스템구축팀 과장만 봄) |`
     await $.fs.write(logPath, `${log.endsWith('\n') ? log : `${log}\n`}${row}\n`)
   }
   recordTalk($, r, { t: nowTime(), kind: '느낌', room: me.room, from: plabel(me), to: [plabel(other)], whisper: false, urgent: false, text: why, about: plabel(other), feel, delta })
@@ -720,7 +720,7 @@ export const register: Register = on => {
       }
     }
     // 보는 화면, 버튼, 우체통은 HTML 상황판으로 옮겼다. 이 패널은 /상황판 으로만 열리는 보기 전용 화면이다.
-    // 지금 시각을 알려 주는 도구(직원, 과장, 시스템 구축 담당 모두 쓴다)
+    // 지금 시각을 알려 주는 도구(직원, 과장, 시스템구축팀 과장 모두 쓴다)
     try {
       await $.tool.register({
         name: 'now',
@@ -738,7 +738,7 @@ export const register: Register = on => {
           name: 'talk',
           description:
             '같은 방(회의실, 사무실, 탕비실)에 있는 사람들에게 말합니다. to에 이름을 적으면 그 사람들에게만 귓속말합니다(같은 방에 있어야 함). ' +
-            '장치가 바로 전하고 모든 말을 기록합니다(기록은 부장과 시스템 구축 담당만 봅니다). 일하는 중인 사람에게는 작업 단위를 마친 뒤 전해지며, 업무 관련이거나 급한 말이면 urgent를 true로 해 바로 전합니다. ' +
+            '장치가 바로 전하고 모든 말을 기록합니다(기록은 부장과 시스템구축팀 과장만 봅니다). 일하는 중인 사람에게는 작업 단위를 마친 뒤 전해지며, 업무 관련이거나 급한 말이면 urgent를 true로 해 바로 전합니다. ' +
             '대화는 업무보다 뒤이고, 직급에 맞게 눈치를 봅니다.',
           inputSchema: {
             type: 'object',
