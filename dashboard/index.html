@@ -68,10 +68,14 @@ html,body{height:100%;word-break:keep-all;overflow-wrap:anywhere}body{overflow:h
 .ml{overflow:auto;border-right:2px solid #000}.mi{all:unset;box-sizing:border-box;display:grid;grid-template-columns:10px 1fr;gap:2px 6px;width:100%;padding:8px 10px;border-bottom:1px solid #2c3458;cursor:pointer}.mi:hover{background:#1d2342}.mi:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}.mi.on{background:#2a3157}
 .mi i{grid-row:span 2;width:8px;height:8px;margin-top:5px;background:transparent}.mi.new i{background:var(--gold)}.mi b{font-size:13px;font-weight:normal;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mi.new b{color:#fff;font-weight:bold}.mi small{font-size:11px;color:#6f78a3}
 .mr{overflow:auto;padding:12px 14px}.mr h3{margin:0 0 4px;font-size:15px;color:#fff}.mr .mh{font-size:11px;color:var(--dim);border-bottom:1px solid #2c3458;padding-bottom:8px;margin:0 0 8px}.mr .none{color:var(--dim);font-size:12px;margin-top:40px;text-align:center}
-#chat .sl{width:100%;border-collapse:collapse;font-size:11px}#chat .sl th{text-align:left;color:var(--dim);font-weight:400;border-bottom:1px solid #2c3458;padding:3px 4px}#chat .sl td{padding:2px 4px;border-bottom:1px solid #1c2240;vertical-align:top;word-break:break-all}#chat .sl td:first-child{white-space:nowrap;color:#6f78a3}#chat .sl tr.bad td{color:#ef9b8b}#chat .sl tr.wh td{color:#c9bdf0;font-style:italic}
+#chat .sl{width:100%;border-collapse:collapse;font-size:11px}#chat .sl th{text-align:left;color:var(--dim);font-weight:400;border-bottom:1px solid #2c3458;padding:3px 4px}#chat .sl td{padding:2px 4px;border-bottom:1px solid #1c2240;vertical-align:top;word-break:break-all}#chat .sl td:first-child{white-space:nowrap;color:#6f78a3}#chat .sl tr.bad td{color:#ef9b8b}#chat .sl tr.wh td{color:#c9bdf0;font-style:italic}#chat .sl td.tx{white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;line-height:1.6}#chat .sl td.nw{white-space:nowrap}
 .slc select{font:inherit;font-size:12px;background:#2a3157;color:var(--ink);border:2px solid #000;padding:1px 4px}.slc b{color:#fff}
 .note .nh{font-size:11px;color:var(--dim);border-bottom:1px solid #2c3458;padding-bottom:8px;margin:0 0 8px}.note .nb{white-space:pre-wrap;font-size:12px;line-height:1.6;max-height:340px;overflow:auto}
 .rp small{color:var(--dim);font-size:11px}.rb{white-space:pre-wrap;font-size:12px;margin-top:6px;line-height:1.6}.rf{color:#6f78a3;font-size:11px;margin:6px 0 0}
+/* 보고 피드백(부장 지시, 2026-12-06): 보고 본문 아래 부장님 피드백 칸 */
+.fb{margin-top:14px;border-top:1px solid #2c3458;padding-top:10px}.fb h4{margin:0 0 6px;font-size:13px;color:#f2c45c}.fb .fbn{color:var(--dim);font-size:12px;margin:0 0 8px}
+.fbi{background:#141a33;border-left:3px solid #f2c45c;padding:5px 9px;margin:0 0 6px}.fbi small{color:var(--dim);font-size:11px}.fbi p{margin:2px 0 0;white-space:pre-wrap;font-size:12px;line-height:1.6}
+.fb label{display:block;font-size:12px;color:var(--dim);margin:10px 0 4px}.fb textarea{width:100%;min-height:72px;resize:vertical;background:#0a0d1c;color:var(--ink);border:2px solid #000;font:13px/1.6 Galmuri11,sans-serif;padding:6px 8px;box-sizing:border-box}.fb .row{display:flex;justify-content:flex-end;margin-top:6px}.fb #fbgo{background:#8a6a1f}
 @media(prefers-reduced-motion:reduce){.notice,.dock button.ring{animation:none}}
 .hit{position:absolute;background:none;border:0;padding:0;cursor:pointer}
 .tag[hidden],.hit[hidden]{display:none}
@@ -639,6 +643,12 @@ let talkDocs=[],tkDay=null,tkUnsub=null,tkRoom='',tkWho='',tkWait=false;
 function tkSub(){if(!db||!owner)return;const d=tkDay;if(typeof tkUnsub==='function'){try{tkUnsub()}catch(e){}}tkWait=true;
   tkUnsub=db.collection('talk').where('day','==',d).onSnapshot(q=>{if(d!==tkDay)return;tkWait=false;talkDocs=q.docs.filter(x=>x.exists).map(x=>x.data());if(ltab==='대화 기록')logs()},()=>{tkWait=false;if(ltab==='대화 기록')logs()})}
 function tkShift(n){const d=new Date(tkDay+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);tkDay=d.toISOString().slice(0,10);talkDocs=[];tkSub();logs()}
+// 팀 연락 기록(저장 공간 contact/: {day, role(lead·system), from, to, start, lines:[{t, from, session_id, title, to, text}]})
+// 두 팀 과장이 다른 세션에 보낸 글을 장치가 원문 그대로 남긴 것. 부장만 본다(부장 지시, 2026-12-06). 날짜 하나씩 불러온다
+let contactDocs=[],ctDay=null,ctUnsub=null,ctWait=false;
+function ctSub(){if(!db||!owner)return;const d=ctDay;if(typeof ctUnsub==='function'){try{ctUnsub()}catch(e){}}ctWait=true;
+  ctUnsub=db.collection('contact').where('day','==',d).onSnapshot(q=>{if(d!==ctDay)return;ctWait=false;contactDocs=q.docs.filter(x=>x.exists).map(x=>x.data());if(ltab==='팀 연락 기록')logs()},()=>{ctWait=false;if(ltab==='팀 연락 기록')logs()})}
+function ctShift(n){const d=new Date(ctDay+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);ctDay=d.toISOString().slice(0,10);contactDocs=[];ctSub();logs()}
 // 오늘 새로 올라오는 말을 말풍선으로 띄운다(처음 불러온 지난 말은 띄우지 않는다)
 let liveDay=null,liveUnsub=null,liveSeen=null;
 function liveTalk(){if(!db||!owner)return;const d=kstNow().text.slice(0,10);if(d===liveDay)return;liveDay=d;
@@ -653,7 +663,7 @@ function popNum(name,d){const p=people.find(x=>x.name===name);if(!p)return;const
   n.setAttribute('aria-label',`${p.name} 친밀도 ${d>0?'+'+d:d<0?'−'+(-d):'±0'}`);tag.appendChild(n);setTimeout(()=>n.remove(),2000)}
 setInterval(liveTalk,60000);
 function logs(){
-  const tabs=owner&&db?['업무 기록','회의록','스텟 기록','대화 기록','시스템 기록']:['업무 기록','회의록','스텟 기록'];if(!tabs.includes(ltab))ltab=tabs[0];
+  const tabs=owner&&db?['업무 기록','회의록','스텟 기록','대화 기록','팀 연락 기록','시스템 기록']:['업무 기록','회의록','스텟 기록'];if(!tabs.includes(ltab))ltab=tabs[0];
   const lt=document.getElementById('ltabs');lt.innerHTML=tabs.map(k=>`<button aria-pressed="${k===ltab}" data-k="${k}">${k}</button>`).join('');
   lt.querySelectorAll('button').forEach(b=>b.onclick=()=>{ltab=b.dataset.k;logs()});
   const col=name=>(people.find(p=>p.name===name)||{L:{shirt:'#9aa3c9'}}).L.shirt;
@@ -688,6 +698,17 @@ function logs(){
     ch.innerHTML=html;
     ch.querySelectorAll('.slc [data-d]').forEach(b=>b.onclick=()=>tkShift(+b.dataset.d));
     const [sr,sw]=ch.querySelectorAll('.slc select');sr.onchange=()=>{tkRoom=sr.value;logs()};sw.onchange=()=>{tkWho=sw.value;logs()};return}
+  else if(ltab==='팀 연락 기록'){if(!ctDay){ctDay=kstNow().text.slice(0,10);ctSub()}
+    // 두 세션이 따로 올린 문서를 한데 모아 최근 순으로. 같은 분이면 나중에 남긴 줄이 위
+    const rows=[];for(const d of contactDocs)(d.lines||[]).forEach((l,k)=>rows.push({...l,n:(+d.start||1)+k}));
+    rows.sort((a,b)=>String(b.t).localeCompare(String(a.t))||b.n-a.n);
+    document.getElementById('logsub').textContent=`${ctDay} · ${rows.length}건 · 부장님만 봅니다`;
+    const whom=r=>`<span title="받는 세션: ${esc(r.session_id||'-')}${r.title?' · '+esc(r.title):''}">${esc(r.to||r.title||r.session_id||'-')}</span>`;
+    html=`<div class="rk slc"><button data-d="-1" aria-label="전날">◀</button><b>${esc(ctDay)}</b><button data-d="1" aria-label="다음 날">▶</button><span>최근 순 · 두 팀 과장이 주고받은 글 원문</span></div>`
+      +(rows.length?`<table class="sl"><tr><th>시각</th><th>보낸 사람</th><th>받는 사람</th><th>글</th></tr>${rows.slice(0,300).map(r=>`<tr><td>${esc(String(r.t||'').slice(11)||r.t)}</td><td class="nw">${esc(r.from)}</td><td class="nw">${whom(r)}</td><td class="tx">${esc(r.text)}</td></tr>`).join('')}</table>${rows.length>300?'<p class="empty">최근 300건만 보입니다. 날짜를 옮겨 보십시오.</p>':''}`
+      :`<p class="empty">${ctWait?'불러오는 중입니다.':'이 날 두 팀이 주고받은 글이 없습니다. 과장이 다른 팀 과장에게 글을 보내면 바로 올라옵니다.'}</p>`);
+    ch.innerHTML=html;
+    ch.querySelectorAll('.slc [data-d]').forEach(b=>b.onclick=()=>ctShift(+b.dataset.d));return}
   else if(ltab==='시스템 기록'){if(!slDay){slDay=kstNow().text.slice(0,10);slSub()}
     const rows=[];for(const d of syslog)for(const l of d.lines||[])rows.push({...l,s:d.session});
     rows.sort((a,b)=>String(b.t).localeCompare(String(a.t))||String(a.s).localeCompare(String(b.s)));
@@ -756,7 +777,7 @@ function select(id){sel=sel===id?null:id;if(sel)ctab='업무 대화';const p=peo
 const WORK=['업무 지시','질문','내부회의 요구','중간 보고 요구'],HRG=['채용 공고','면접'],HRT=['업무평가','정규직 전환','승진','포상','연봉협상','징계','감봉','해고'];
 // 버튼 이름 → 요청 종류(과장이 받는 이름). 버튼 이름과 종류가 다른 것만 적는다
 const KIND={'내부회의 요구':'내부회의','중간 보고 요구':'중간 보고'};
-const KID={'업무 지시':'order','질문':'question','내부회의':'meeting','중간 보고':'report','보고':'report','중단·종결':'close','채용 공고':'posting','면접':'interview','업무평가':'evaluation','정규직 전환':'conversion','승진':'promotion','포상':'award','연봉협상':'salary','징계':'discipline','감봉':'paycut','해고':'dismissal'};
+const KID={'업무 지시':'order','질문':'question','내부회의':'meeting','중간 보고':'report','보고':'report','중단·종결':'close','채용 공고':'posting','면접':'interview','업무평가':'evaluation','정규직 전환':'conversion','승진':'promotion','포상':'award','연봉협상':'salary','징계':'discipline','감봉':'paycut','해고':'dismissal','보고 피드백':'feedback'};
 let db=null,cm=null,owner=true,mail=[],reqs=[],seen=new Set();
 const pending=r=>!r.status||['전달됨','대기','처리 중'].includes(r.status);
 try{seen=new Set(JSON.parse(localStorage.getItem('office-mail-seen')||'[]'))}catch(e){}
@@ -842,15 +863,18 @@ async function toClaude(text){
     const anchor=await cm.anchorFor(document.getElementById('stage'));await cm.sendToClaude({anchor,text});return'sent'}
   catch(e){return e&&e.code||'error'}
 }
+// o.report: 보고 피드백의 대상 보고({id, title}). 요청 번호를 돌려준다
 async function sendRequest(kind,t,memo,o={}){
-  const now=kstNow(),id=`${now.id}-${KID[kind]||'etc'}`,w=o.work;
+  const now=kstNow(),id=`${now.id}-${KID[kind]||'etc'}`,w=o.work,rp=o.report;
   const wref=w?(w.ref==='project'?`업무 ${w.title}`:`요청 번호 ${w.ref}`):'';
-  const text=`[상황판 요청] ${kind}${o.mode?`(${o.mode})`:''}${t?` (대상: ${t.rank} ${t.name})`:''}${w?`\n대상 업무: ${w.title} (${wref})`:''}${memo?`\n${kind==='업무 지시'?'지시 내용':kind==='질문'?'질문 내용':kind==='중단·종결'?'사유':'메모'}: ${memo}`:''}\n요청 번호: ${id}`;
+  const text=`[상황판 요청] ${kind}${o.mode?`(${o.mode})`:''}${t?` (대상: ${t.rank} ${t.name})`:''}${w?`\n대상 업무: ${w.title} (${wref})`:''}${rp?`\n대상 보고: ${rp.title||'보고'} (보고 번호 ${rp.id})`:''}${memo?`\n${kind==='업무 지시'?'지시 내용':kind==='질문'?'질문 내용':kind==='중단·종결'?'사유':kind==='보고 피드백'?'피드백 내용':'메모'}: ${memo}`:''}\n요청 번호: ${id}`;
   const r=await toClaude(text);
-  if(db){try{await db.doc('requests/'+id).set({kind,mode:o.mode||null,work:w?{ref:w.ref,title:w.title}:null,target:t?`${t.rank} ${t.name}`:null,memo:memo||'',time:now.text,status:r==='sent'?'전달됨':'대기',via:r==='sent'?'댓글':'저장'})}catch(e){}}
+  let saved=false;
+  if(db){try{await db.doc('requests/'+id).set({kind,mode:o.mode||null,work:w?{ref:w.ref,title:w.title}:null,report:rp?{id:rp.id,title:rp.title||'보고'}:null,target:t?`${t.rank} ${t.name}`:null,memo:memo||'',time:now.text,status:r==='sent'?'전달됨':'대기',via:r==='sent'?'댓글':'저장'});saved=true}catch(e){}}
   if(r==='sent')toast(`[${kind}] 요청을 과장에게 보냈습니다. 처리 결과는 댓글 답글로 남습니다.`);
-  else if(r==='consent_required')toast('댓글 보내기를 허용하지 않아 요청을 보내지 못했습니다. 다시 누르고 허용해 주십시오.'+(db?' 요청은 저장해 두었습니다.':''));
-  else toast(db?`과장 세션이 지금 연결되어 있지 않아 요청을 저장해 두었습니다(${r}). 과장이 근무를 시작할 때 처리합니다.`:`요청을 보내지 못했습니다(${r}).`);
+  else if(r==='consent_required')toast('댓글 보내기를 허용하지 않아 요청을 보내지 못했습니다. 다시 누르고 허용해 주십시오.'+(saved?' 요청은 저장해 두었습니다.':''));
+  else toast(saved?`과장 세션이 지금 연결되어 있지 않아 요청을 저장해 두었습니다(${r}). 과장이 근무를 시작할 때 처리합니다.`:`요청을 보내지 못했습니다(${r}).`);
+  return{id,time:now.text,sent:r==='sent',saved};
 }
 function openMailbox(){
   const dlg=document.getElementById('dlg');
@@ -928,10 +952,40 @@ function reportsUI(){
   if(!reports.length){el.innerHTML='<p class="empty">아직 들어온 보고가 없습니다. 과장이 보고를 올리면 여기에 쌓이고 화면 위에 알림이 뜹니다.</p>';return}
   const list=repTab==='new'?reports.filter(r=>!r.read||r.id===curRep):reports,r=reports.find(x=>x.id===curRep);
   const keep=document.querySelector('#replist .ml')?.scrollTop||0;
+  // 다시 그려도(새 보고가 들어와도) 쓰던 피드백, 커서 자리, 읽던 위치를 잃지 않게 남겨 둔다
+  const oldMr=document.querySelector('#replist .mr'),keepR=oldMr&&oldMr.dataset.id===curRep?oldMr.scrollTop:null;
+  const ta=document.getElementById('fbt'),typing=ta&&document.activeElement===ta?{s:ta.selectionStart,e:ta.selectionEnd}:null;
+  const fbs=r&&Array.isArray(r.feedback)?r.feedback.slice().sort((a,b)=>String(a.at).localeCompare(String(b.at))):[];
+  const fbBox=r?`<section class="fb" aria-label="부장님 피드백"><h4>부장님 피드백</h4>${fbs.length?fbs.map(f=>`<div class="fbi"><small>${esc(f.at||'')}${f.request?` · 요청 번호 ${esc(f.request)}`:''}</small><p>${esc(f.text||'')}</p></div>`).join(''):'<p class="fbn">아직 보낸 피드백이 없습니다.</p>'}
+    <label for="fbt">이 보고에 피드백 보내기</label><textarea id="fbt" maxlength="1500" placeholder="과장 한도윤에게 보낼 피드백을 적어 주십시오. 과장이 받는 즉시 처리하고, 직원을 지목하면 그 직원에게 원문 그대로 전합니다."></textarea>
+    <div class="row"><button class="kb" id="fbgo"${fbBusy?' disabled':''}>${fbBusy?'보내는 중…':'피드백 보내기'}</button></div></section>`:'';
   el.innerHTML=`<div class="rk"><button data-t="all" aria-pressed="${repTab==='all'}">전체 ${reports.length}</button><button data-t="new" aria-pressed="${repTab==='new'}">안 읽음 ${n}</button><span>보고는 지우지 않고 보관합니다</span></div>
   <div class="mb"><div class="ml" role="listbox" aria-label="받은 보고">${list.length?list.map(x=>`<button class="mi${x.read?'':' new'}${x.id===curRep?' on':''}" data-id="${esc(x.id)}" role="option" aria-selected="${x.id===curRep}"><i aria-hidden="true"></i><b>${esc(x.title||'보고')}</b><small>${esc(x.author||'')} · ${esc(String(x.at||'').slice(5,16))}${x.read?'':' · 안 읽음'}</small></button>`).join(''):'<p class="empty">안 읽은 보고가 없습니다.</p>'}</div>
-  <div class="mr">${r?`<h3>${esc(r.title||'보고')}</h3><p class="mh">보낸 사람: ${esc(r.author||'-')}<br>받은 시각: ${esc(r.at||'-')}${r.read?`<br>읽은 시각: ${esc(r.read)}`:''}${r.request?`<br>관련 요청: ${esc(r.request)}`:''}</p><div class="rb">${esc(r.body||'')}</div>${(r.files||[]).length?`<p class="rf">관련 파일: ${[].concat(r.files).map(esc).join(', ')}</p>`:''}`:'<p class="none">왼쪽 목록에서 보고를 고르면 여기에서 읽습니다.</p>'}</div></div>`;
+  <div class="mr" data-id="${esc(curRep||'')}">${r?`<h3>${esc(r.title||'보고')}</h3><p class="mh">보낸 사람: ${esc(r.author||'-')}<br>받은 시각: ${esc(r.at||'-')}${r.read?`<br>읽은 시각: ${esc(r.read)}`:''}${r.request?`<br>관련 요청: ${esc(r.request)}`:''}</p><div class="rb">${esc(r.body||'')}</div>${(r.files||[]).length?`<p class="rf">관련 파일: ${[].concat(r.files).map(esc).join(', ')}</p>`:''}${fbBox}`:'<p class="none">왼쪽 목록에서 보고를 고르면 여기에서 읽습니다.</p>'}</div></div>`;
   el.querySelector('.ml').scrollTop=keep;
+  const t2=document.getElementById('fbt');
+  if(t2&&r){t2.value=fbDraft[r.id]||'';t2.oninput=()=>{fbDraft[r.id]=t2.value};
+    if(typing){t2.focus();try{t2.setSelectionRange(typing.s,typing.e)}catch(e){}}
+    document.getElementById('fbgo').onclick=()=>sendFeedback(r.id)}
+  const mr=el.querySelector('.mr');if(mr&&keepR!=null)mr.scrollTop=keepR;
+}
+// ── 보고 피드백(부장 지시, 2026-12-06): 보고를 읽는 자리에서 부장이 피드백을 보낸다 ──
+// [보고 피드백] 요청으로 과장 세션에 보내고(requests/ 에도 남김), 그 보고 문서 reports/<번호> 의 feedback 목록 끝에 {at, text, request}를 더한다.
+// 쓰던 글은 보고마다 fbDraft 에 두어 보고함이 다시 그려져도 지워지지 않는다. 보낸 뒤에만 비운다
+const fbDraft={};let fbBusy=false;
+async function sendFeedback(id){
+  const r=reports.find(x=>x.id===id);if(!r||fbBusy)return;
+  const text=String(fbDraft[id]||'').trim();if(!text){toast('피드백 내용을 적어 주십시오.');document.getElementById('fbt')?.focus();return}
+  fbBusy=true;reportsUI();
+  try{
+    const q=await sendRequest('보고 피드백',null,text,{report:{id,title:r.title||'보고'}});
+    if(q.sent||q.saved){
+      // 이미 있는 피드백은 지우지 않고 끝에 더한다(가장 최근에 받은 보고 문서를 바탕으로)
+      const cur=reports.find(x=>x.id===id)||r,item={at:q.time,text,request:q.id},list=[...(Array.isArray(cur.feedback)?cur.feedback:[]),item];
+      cur.feedback=list;delete fbDraft[id];
+      if(db){try{await db.doc('reports/'+id).update({feedback:list})}catch(e){toast('피드백은 과장에게 보냈으나 보고 문서에 남기지 못했습니다.')}}
+    }
+  }finally{fbBusy=false;reportsUI()}
 }
 function showRep(id){curRep=id;readOne(id);reportsUI();const m=document.querySelector('#replist .mr');if(m)m.scrollTop=0}
 document.getElementById('replist').addEventListener('click',e=>{const t=e.target.closest('.rk button');if(t){repTab=t.dataset.t;reportsUI();return}

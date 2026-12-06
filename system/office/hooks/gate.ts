@@ -33,6 +33,10 @@
 // 장치가 같은 방 사람에게만(귓속말은 고른 사람에게만) 전하고, 모든 말을 system/대화기록/ 에 남겨 저장 공간 talk/ 에 올린다.
 // 대화 기록은 부장과 시스템구축팀 과장만 본다. 누구도 도구로 쓰거나 고치거나 지울 수 없다. 허가로도 열지 않는다.
 // 시스템구축팀 과장은 팀 대화에 끼지 않는다.
+//
+// 팀 연락 기록(부장 지시, 2026-12-06): 두 팀 과장이 다른 세션에 글을 보내는 도구로 주고받은 글을
+// 장치가 system/연락기록/ 에 남겨 저장 공간 contact/ 에 올린다(contact.ts). 대화 기록과 같이
+// 부장과 시스템구축팀 과장만 보고, 누구도 도구로 쓰거나 고치거나 지울 수 없다. 허가로도 열지 않는다.
 
 export type Who =
   | { kind: 'lead' }
@@ -58,6 +62,7 @@ export type Ctx = {
 
 import { NOTE_DIR, noteOwner } from './memo'
 import { TALK_DIR } from './talk'
+import { CONTACT_DIR } from './contact'
 import { SYS_DIR, SYS_NOTE_DIR, sysStaffOf } from './systeam'
 
 const DB_WRITE = 'mcp__claude-artifacts__db_write'
@@ -90,6 +95,12 @@ const talkPath = (p: unknown): boolean => {
   const t = p.replace(/^\/+|\/+$/g, '')
   return t === '' || t === 'talk' || t.startsWith('talk/')
 }
+// 팀 연락 기록(contact/)
+const contactPath = (p: unknown): boolean => {
+  if (typeof p !== 'string') return false
+  const t = p.replace(/^\/+|\/+$/g, '')
+  return t === '' || t === 'contact' || t.startsWith('contact/')
+}
 const notesPath = (p: unknown): string | null => {
   if (typeof p !== 'string') return null
   const t = p.replace(/^\/+|\/+$/g, '')
@@ -100,7 +111,10 @@ export const LOG_DIR = 'system/시스템기록'
 // 리디렉션과 명령 치환(< > $ ` 괄호)에서 멈춰, 그 뒤에 붙인 읽기·쓰기는 그대로 검사한다.
 // 파일에서 경로를 읽는 --pathspec-from-file 은 빼지 않는다
 const GIT_UNTRACK = /\bgit\s+rm\b(?=[^;&|\n<>$`()]*--cached)(?![^;&|\n<>$`()]*--pathspec-from-file)[^;&|\n<>$`()]*/g
-const LOG_WRITE_CMD = /(>|\btee\b|\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\brm\b|\bmv\b|\bcp\b|\btruncate\b|\bln\b)[^;&|\n]*(시스템기록|대화기록)/
+// 기록 폴더(시스템기록, 대화기록, 연락기록)에 쓰는 명령. 연락기록은 앞에 다른 글자가 붙은 이름(기획팀연락기록.md)을 빼고 본다.
+const LOG_WRITE_CMD = /(\btee\b|\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\brm\b|\bmv\b|\bcp\b|\btruncate\b|\bln\b)[^;&|\n]*(시스템기록|대화기록|(?<![가-힣\w])연락기록)/
+// > 와 >> 는 바로 뒤(빈칸과 따옴표만 사이에 둠)에 오는 경로만 본다. 따옴표 안의 비교 표시(awk 'n>40{exit}')를 쓰기로 보지 않기 위해서다
+const LOG_REDIRECT = />{1,2}\|?[\s'"]*(?:[^\s'";&|<>]*\/)?(시스템기록|대화기록|연락기록)(\/|[\s'"]|$)/
 
 // ── 명령줄에서 기록 폴더(시스템기록, 대화기록)를 가리키는지 보기 ──
 // 폴더 이름이 경로로 쓰인 곳만 접근으로 본다. 이름이 든 검색어와 커밋 메시지는 통과시킨다.
@@ -363,7 +377,11 @@ const AGENTS_FILE = 'company/agents.json'
 // 과장 세션이 저장 공간에 쓰는 과장 업무 자리
 const LEAD_DB = /^\/*(requests|status|minutes)(\/|$)/
 // 명령줄에서 시스템 파일과 상황판 코드에 쓰는 모양(sed -i, 리디렉션, tee, mv, cp, rm 등). data.json 은 과장 몫이라 뺀다
-const SYSTEM_WRITE_CMD = /(\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\btee\b|>|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bln\b)[^;&|\n]*?(?<![\w.-])(\.\/)?(system|dashboard)\/(?!data\.json\b)/
+const SYSTEM_WRITE_CMD = /(\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\btee\b|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bln\b)[^;&|\n]*?(?<![\w.-])(\.\/)?(system|dashboard)\/(?!data\.json\b)/
+// > 와 >> 는 바로 뒤(빈칸과 따옴표만 사이에 둠)에 오는 경로만 본다(앞에 폴더가 붙은 경로 포함).
+// 따옴표 안의 비교 표시(awk '... n>40{exit}' system/README.md)는 쓰기가 아니다(2026-12-06 과장 세션 허가 창 오작동)
+const SYSTEM_REDIRECT = />{1,2}\|?[\s'"]*(?:[^\s'";&|<>]*\/)?(?<![\w.-])(system|dashboard)\/(?!data\.json\b)/
+const writesSystem = (cmd: string) => SYSTEM_WRITE_CMD.test(cmd) || SYSTEM_REDIRECT.test(cmd)
 
 // 과장 세션이 올리는 상황판 자료: data.json 과 회의별 회의록 파일(minutes/<번호>.json, system/snapshot.py 가 만든다)
 const isData = (as: unknown) => as === 'data.json' || (typeof as === 'string' && /^minutes\/[0-9a-f]{12}\.json$/.test(as))
@@ -446,7 +464,7 @@ function judgeRole(tool: string, input: Record<string, unknown>, ctx: Ctx): Verd
       return ask('시스템 파일과 상황판 코드는 시스템구축팀 과장이 고칩니다.')
     }
   }
-  if ((tool === 'Bash' || tool === 'Monitor') && SYSTEM_WRITE_CMD.test(String(input.command ?? ''))) {
+  if ((tool === 'Bash' || tool === 'Monitor') && writesSystem(String(input.command ?? ''))) {
     return ask('시스템 파일과 상황판 코드는 시스템구축팀 과장이 고칩니다(명령줄 접근 차단).')
   }
   if (onDashboard) {
@@ -620,6 +638,10 @@ async function judgeOthers(
     if (DB_MUTATE.test(tool)) return no('대화 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
     if (!(system && who.kind === 'lead')) return no('대화 기록은 부장과 시스템구축팀 과장만 봅니다.')
   }
+  if (DB_TOOLS.test(tool) && dbPaths(input).some(contactPath)) {
+    if (DB_MUTATE.test(tool)) return no('팀 연락 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
+    if (!(system && who.kind === 'lead')) return no('팀 연락 기록은 부장과 시스템구축팀 과장만 봅니다.')
+  }
   if ((tool === TALK_TOOL || tool === FEEL_TOOL) && (system || who.kind !== 'lead')) {
     return no(system ? '시스템구축팀 과장은 팀 대화에 끼지 않습니다.' : '팀 대화는 과장과 직원만 합니다.')
   }
@@ -645,11 +667,12 @@ async function judgeOthers(
     }
     // 추적만 끊는 git rm --cached 를 뺀 뒤, 쓰기 모양과 폴더를 경로로 가리키는 읽기를 본다
     const plain = cmd.replace(GIT_UNTRACK, '')
-    if (LOG_WRITE_CMD.test(plain)) return no('시스템 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다(명령줄 접근 차단).')
+    if (LOG_WRITE_CMD.test(plain) || LOG_REDIRECT.test(plain)) return no('시스템 기록, 대화 기록, 팀 연락 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다(명령줄 접근 차단).')
     // 읽기는 파일 도구와 같이 시스템 세션의 메인(시스템구축팀 과장)만
     const reader = system && who.kind === 'lead'
     if (!reader && namesDir(plain, '시스템기록')) return no('시스템 기록은 부장과 시스템구축팀 과장만 봅니다(명령줄 접근 차단).')
     if (!reader && namesDir(plain, '대화기록')) return no('대화 기록은 부장과 시스템구축팀 과장만 봅니다(명령줄 접근 차단).')
+    if (!reader && namesDir(plain, '연락기록')) return no('팀 연락 기록은 부장과 시스템구축팀 과장만 봅니다(명령줄 접근 차단).')
     if (TRANSCRIPT_TEXT.test(cmd)) return no('에이전트 대화 기록은 볼 수 없습니다(명령줄 접근 차단).')
     if (individual && /\/work\//.test(cmd)) return no('각자 기획 단계에는 직원 작업 폴더를 볼 수 없습니다(명령줄 접근 차단).')
     return OK
@@ -690,6 +713,14 @@ async function judgeOthers(
     if (op === 'write' || op === 'edit') return no('대화 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
     if (!(system && who.kind === 'lead')) {
       return no(isUnder(r, TALK_DIR) ? '대화 기록은 부장과 시스템구축팀 과장만 봅니다.' : '대화 기록이 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
+    }
+  }
+
+  // 팀 연락 기록: 시스템 기록과 같다
+  if (isUnder(r, CONTACT_DIR) || (op === 'search' && covers(r, CONTACT_DIR))) {
+    if (op === 'write' || op === 'edit') return no('팀 연락 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
+    if (!(system && who.kind === 'lead')) {
+      return no(isUnder(r, CONTACT_DIR) ? '팀 연락 기록은 부장과 시스템구축팀 과장만 봅니다.' : '팀 연락 기록이 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
     }
   }
 

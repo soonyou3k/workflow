@@ -11,6 +11,7 @@ import {
   type BreakSettings, type BreakState, type Feel, type Person, type TalkLine,
 } from './talk'
 import { BATCH, batches, parseRows } from './syslog'
+import { CONTACT_DIR, contactBatches, parseContact, receiver, SEND_TOOL, SENDER, SESSION_TOOL, sendInput, titleOf, type ContactLine } from './contact'
 import { applyEdits, checkNote, HEADINGS, kstLong, kstNow, mergeLog, NOTE_DIR, noteFile, splitHistory, splitLog, stampNote, type FileEdit } from './memo'
 import { SYS_NOTE_DIR, sysStaffOf } from './systeam'
 import { ROLE } from './role'
@@ -116,6 +117,7 @@ const ACT: Record<string, string> = {
   Agent: '에이전트 부르기', Task: '에이전트 부르기', SendMessage: '메시지 보내기', SubagentHandback: '과장에게 보고',
   TodoWrite: '할 일 목록', ToolSearch: '도구 불러오기', Skill: '업무 매뉴얼 불러오기', AskUserQuestion: '부장님께 질문',
   [NOW_TOOL]: '시각 확인', [TALK_TOOL]: '말하기', [FEEL_TOOL]: '느낌 남기기',
+  [SEND_TOOL]: '다른 세션에 글 보내기', [SESSION_TOOL]: '다른 세션 정보 보기',
 }
 const ART_ACT: Record<string, string> = {
   db_write: '상황판 저장 공간 쓰기', db_str_replace: '상황판 저장 공간 고치기', db_get: '상황판 저장 공간 읽기', db_list: '상황판 저장 공간 읽기',
@@ -140,6 +142,8 @@ function actTarget(tool: string, input: Record<string, unknown>): string {
   // 말의 내용은 시스템 기록에 남기지 않는다(대화 기록에만 있다)
   else if (tool === TALK_TOOL) t = Array.isArray(input.to) && input.to.length ? `귓속말 → ${input.to.join(', ')}` : '같은 방 전체'
   else if (tool === FEEL_TOOL) t = pick(input.about)
+  // 다른 세션에 보낸 글의 내용은 시스템 기록에 남기지 않는다(팀 연락 기록에만 있다)
+  else if (tool === SEND_TOOL || tool === SESSION_TOOL) t = sendInput(input)?.sessionId ?? ''
   return t === undefined ? targetLine(tool, input) : t.replace(/\s+/g, ' ').trim().slice(0, 160)
 }
 const DEVICE = '장치(대화 전달)'
@@ -565,6 +569,89 @@ async function dbData($: EngineInterface, slug: string, path: string): Promise<R
   }
 }
 
+// ── 팀 연락 기록(부장 지시, 2026-12-06) ──
+// 다른 세션에 글을 보내는 도구가 성공하면 장치가 보낸 글을 원문 그대로 한 줄 남기고 저장 공간 contact/ 에 올린다. 규칙은 contact.ts 에 있다.
+// 실패하거나 막힌 호출은 남기지 않는다. 받는 쪽은 따로 남기지 않는다(그쪽 세션이 보낼 때 남긴다).
+let contactChain: Promise<void> = Promise.resolve()
+const sessionTitles = new Map<string, string>() // 세션 번호 → 세션 제목(알아낸 것만)
+const contactFile = (r: string, day: string) => `${r}/${CONTACT_DIR}/${day.slice(0, 7)}/${day.slice(8)}.jsonl`
+
+// 받는 세션 제목을 세션 정보 도구로 알아낸다(차단 검사를 건너뛰는 장치 호출). 못 알아내면 빈 값
+async function sessionTitle($: EngineInterface, key: string, id: string): Promise<string> {
+  const known = sessionTitles.get(id)
+  if (known) return known
+  const getIn = { [key === 'sessionId' ? 'sessionId' : 'session_id']: id }
+  const dk = callKey(SESSION_TOOL, getIn)
+  deviceCalls.add(dk)
+  try {
+    const got = (await $.tool.call({ tool: SESSION_TOOL, ...getIn } as never)) as { deny?: string; isError?: boolean; text?: unknown }
+    if (got.deny || got.isError) return ''
+    const title = titleOf(String(got.text ?? ''))
+    if (title) sessionTitles.set(id, title)
+    return title
+  } catch {
+    return ''
+  } finally {
+    deviceCalls.delete(dk)
+  }
+}
+
+function recordContact($: EngineInterface, r: string, who: Who, input: Record<string, unknown>, ms: number) {
+  const s = sendInput(input)
+  if (!s) return
+  const t = kstNow(ms)
+  const from = SENDER[SESSION_KEY] + (who.kind === 'lead' ? '' : ` (${whoLabel(who)})`)
+  contactChain = contactChain
+    .then(async () => {
+      const title = await sessionTitle($, s.key, s.sessionId)
+      const line: ContactLine = { t, from, session_id: s.sessionId, title, to: receiver(title, s.sessionId), text: s.text }
+      const path = contactFile(r, t.slice(0, 10))
+      const text = (await readText($, path)) ?? ''
+      await $.fs.write(path, `${text}${JSON.stringify(line)}\n`)
+    })
+    .catch(() => $.ui.log('팀 연락 기록을 남기지 못했습니다.'))
+  flushContact($, r)
+}
+
+// 기록 파일에서 아직 올리지 않은 줄을 상황판 저장 공간 contact/ 에 올린다. 실패하면 다음에 다시 올린다
+function flushContact($: EngineInterface, r: string, all = false) {
+  contactChain = contactChain
+    .then(async () => {
+      const dash = await readJson<{ slug?: string }>($, `${r}/company/dashboard.json`, {})
+      if (!dash.slug) return
+      const today = kstNow().slice(0, 10)
+      const files = [contactFile(r, today)]
+      if (all) {
+        for (const month of [today.slice(0, 7), kstNow(Date.now() - 32 * 86400 * 1000).slice(0, 7)]) {
+          try {
+            for (const f of await $.fs.list(`${r}/${CONTACT_DIR}/${month}`)) {
+              const base = (typeof f === 'string' ? f : String((f as { name?: unknown }).name ?? '')).split('/').pop() ?? ''
+              const full = `${r}/${CONTACT_DIR}/${month}/${base}`
+              if (base.endsWith('.jsonl') && !files.includes(full)) files.push(full)
+            }
+          } catch {
+            // 폴더가 없으면 건너뛴다
+          }
+        }
+      }
+      for (const path of files) {
+        const text = await readText($, path)
+        if (text === null) continue
+        const m = /(\d{4}-\d{2})\/(\d{2})\.jsonl$/.exec(path)
+        if (!m) continue
+        const mark = path.replace(/\.jsonl$/, '.보냄')
+        const rows = parseContact(text)
+        const sent = Number((await readText($, mark))?.trim() ?? 0) || 0
+        if (sent >= rows.length) continue
+        for (const b of contactBatches(rows, sent, `${m[1]}-${m[2]}`, SESSION_KEY)) {
+          await dbSet($, dash.slug, b.path, b.data)
+          await $.fs.write(mark, `${b.end}\n`)
+        }
+      }
+    })
+    .catch(() => $.ui.log('팀 연락 기록을 상황판에 올리지 못했습니다. 다음에 다시 올립니다.'))
+}
+
 const nowTime = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(11, 19)
 const toList = (v: unknown): string[] =>
   Array.isArray(v) ? v.map(String).filter(Boolean) : typeof v === 'string' && v.trim() ? v.split(/[,，]/).map(x => x.trim()).filter(Boolean) : []
@@ -857,6 +944,7 @@ export const register: Register = on => {
     try {
       flushLog($, await getRoot($), true)
       if (ROLE === 'lead') flushTalk($, await getRoot($), true)
+      flushContact($, await getRoot($), true)
     } catch {
       $.ui.log('지난 시스템 기록을 올리지 못했습니다.')
     }
@@ -1074,6 +1162,8 @@ export const register: Register = on => {
       const ran = await next(e)
       const failed = ('deny' in ran && ran.deny) || (ran as { isError?: boolean }).isError
       act($, r, who, e.tool, input, failed ? '실패' : permitted ? '부장 허가 후 통과' : '통과')
+      // 다른 세션에 글을 보냈으면 팀 연락 기록에 남긴다(성공한 것만)
+      if (e.tool === SEND_TOOL && !failed) recordContact($, r, who, input, Date.now())
       if (WRITES.has(e.tool)) await bump($)
       if (n && !('deny' in ran && ran.deny) && !(ran as { isError?: boolean }).isError) {
         const p = relOf(r, cwd, input)

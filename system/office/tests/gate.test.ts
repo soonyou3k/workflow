@@ -468,6 +468,108 @@ test('대화 기록: 시스템구축팀 과장만 읽고, 누구도 고치지 �
   expect(await allowed(other, 'mcp__office__talk', { say: '안녕하세요' }, lc())).toBe(false)
 })
 
+test('팀 연락 기록: 시스템구축팀 과장만 읽고, 누구도 고치지 못한다(허가로도 열지 않음)', async () => {
+  const f = '/r/system/연락기록/2026-12/06.jsonl'
+  const hard = async (who: Who, tool: string, input: Record<string, unknown>, c: Ctx) => {
+    const v = await judge(who, tool, input, c)
+    return !v.allow && !v.askable
+  }
+  // 파일
+  expect(await allowed(lead, 'Read', { file_path: f }, sys())).toBe(true)
+  expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/r/system/연락기록' }, sys())).toBe(true)
+  for (const [who, c] of [[lead, lc()], [other, sys()], [other, lc()], [jimin, ctx('각자 기획')]] as [Who, Ctx][]) {
+    expect(await hard(who, 'Read', { file_path: f }, c)).toBe(true)
+  }
+  expect(await hard(lead, 'Grep', { pattern: 'x', path: '/r/system' }, lc())).toBe(true)
+  for (const c of [sys(), lc()]) {
+    expect(await hard(lead, 'Write', { file_path: f, content: 'x' }, c)).toBe(true)
+    expect(await hard(lead, 'Edit', { file_path: f, old_string: 'a', new_string: 'b' }, c)).toBe(true)
+    expect(await hard(lead, 'Bash', { command: 'rm system/연락기록/2026-12/06.jsonl' }, c)).toBe(true)
+    expect(await hard(lead, 'Bash', { command: 'echo x >> system/연락기록/2026-12/06.jsonl' }, c)).toBe(true)
+  }
+  // 명령줄 읽기: 시스템구축팀 과장만. 손으로 적는 연락 기록 문서(기획팀연락기록.md)는 이 기록이 아니다
+  // .jsonl 파일은 에이전트 대화 기록 검사에 걸려 명령줄로 읽지 못한다(전부터 그렇다). 시스템구축팀 과장은 읽기 도구로 읽는다
+  expect(await allowed(lead, 'Bash', { command: 'ls system/연락기록/2026-12' }, sys())).toBe(true)
+  expect(await hard(lead, 'Bash', { command: 'cat system/연락기록/2026-12/06.jsonl' }, lc())).toBe(true)
+  expect(await hard(lead, 'Bash', { command: 'ls 연락기록' }, lc())).toBe(true)
+  expect(await hard(other, 'Bash', { command: 'tail system/연락기록/2026-12/06.jsonl' }, sys())).toBe(true)
+  expect(await allowed(lead, 'Bash', { command: 'cat system/기획팀연락기록.md' }, lc())).toBe(true)
+  expect(await allowed(lead, 'Bash', { command: 'grep -n "연락기록" system/README.md' }, lc())).toBe(true)
+  expect(await allowed(lead, 'Read', { file_path: '/r/system/기획팀연락기록.md' }, lc())).toBe(true)
+  // 저장 공간 contact/
+  expect(await allowed(lead, `${A}db_get`, { slug: SLUG, path: 'contact/20261206-system-00001' }, sys())).toBe(true)
+  expect(await allowed(lead, `${A}db_query`, { slug: SLUG, collection: 'contact' }, sys())).toBe(true)
+  expect(await hard(lead, `${A}db_query`, { slug: SLUG, collection: 'contact' }, lc())).toBe(true)
+  expect(await hard(other, `${A}db_get`, { slug: SLUG, path: 'contact/20261206-lead-00001' }, sys())).toBe(true)
+  expect(await hard(lead, `${A}db_list`, { slug: SLUG, collection: '' }, lc())).toBe(true)
+  for (const c of [sys(), lc()]) {
+    expect(await hard(lead, `${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: 'contact/20261206-lead-00001', data: {} }] }, c)).toBe(true)
+    expect(await hard(lead, `${A}db_write`, { slug: SLUG, ops: [{ op: 'delete', path: 'contact/20261206-system-00001' }] }, c)).toBe(true)
+    expect(await hard(lead, `${A}db_str_replace`, { slug: SLUG, path: 'contact/20261206-system-00001', field: 'lines' }, c)).toBe(true)
+  }
+  expect(await hard(jimin, `${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: 'contact/x', data: {} }] }, ctx('각자 기획'))).toBe(true)
+  // 보내기 도구 자체는 두 세션의 과장이 쓴다. 직원과 시스템구축팀 사원은 못 쓴다
+  const send = { session_id: 's', message: 'x' }
+  expect(await allowed(lead, 'mcp__claude-code-remote__send_message', send, sys())).toBe(true)
+  expect(await allowed(lead, 'mcp__claude-code-remote__send_message', send, lc())).toBe(true)
+  expect(await allowed(jimin, 'mcp__claude-code-remote__send_message', send)).toBe(false)
+  expect(await allowed({ kind: 'sys', name: '임서준', rank: '사원', id: 'im-seojun' }, 'mcp__claude-code-remote__send_message', send, sys())).toBe(false)
+})
+
+test('명령줄 쓰기 검사: > 와 >> 는 바로 뒤에 오는 경로만 본다(따옴표 안의 비교 표시는 쓰기가 아니다)', async () => {
+  // 과장 세션: system/·dashboard/ 쓰기는 역할 분리(부장 허가 창)
+  const askable = async (command: string) => {
+    const v = await judge(lead, 'Bash', { command }, lc())
+    return !v.allow && !!v.askable
+  }
+  const wrong: string[] = []
+  for (const command of [
+    "awk '/^## 5/{f=1} f{print; n++} n>40{exit}' system/README.md",
+    "awk 'NR>3' dashboard/index.html | head",
+    'grep x system/a | head -n 3 > /tmp/x',
+    'cat system/README.md >/tmp/readme.txt',
+    'ls system 2>/dev/null',
+    'echo > dashboard/data.json',
+    'python3 system/snapshot.py > dashboard/data.json',
+    'cat system/a | sort >> /tmp/b',
+  ]) if (!(await allowed(lead, 'Bash', { command }, lc()))) wrong.push(`통과해야 함: ${command}`)
+  for (const command of [
+    'echo hi > system/a',
+    'echo hi >> "system/a"',
+    'cat x >./dashboard/a.js',
+    "echo hi > 'dashboard/office.js'",
+    'echo hi >/home/user/workflow/system/a',
+    'echo hi 2> system/err.txt',
+    'echo hi >| system/a',
+    'sed -i s/a/b/ system/README.md',
+    'cp /tmp/x dashboard/index.html',
+  ]) if (!(await askable(command))) wrong.push(`허가 창이 떠야 함: ${command}`)
+  // 기록 폴더 쪽도 같은 짝: 읽기·비교 표시는 기록 규칙에 걸리지 않고, 기록 폴더로 보내는 쓰기는 누구도 못 한다(허가로도)
+  const hard = async (command: string, c: Ctx) => {
+    const v = await judge(lead, 'Bash', { command }, c)
+    return !v.allow && !v.askable
+  }
+  for (const command of [
+    "awk 'n>40{exit}' system/시스템기록/2026-12/06-과장세션.md",
+    "awk 'n>40{exit}' system/대화기록/2026-12/06.보냄",
+    "awk 'n>40{exit}' system/연락기록/2026-12/06.보냄",
+    'grep x system/시스템기록/2026-12/06-과장세션.md | head -n 3 > /tmp/x',
+  ]) if (!(await allowed(lead, 'Bash', { command }, sys()))) wrong.push(`시스템구축팀 과장 통과해야 함: ${command}`)
+  for (const command of [
+    'echo hi > system/시스템기록/a.md',
+    'echo hi >> "system/대화기록/2026-12/06.jsonl"',
+    'cat x >./system/연락기록/2026-12/06.jsonl',
+    'echo hi > 연락기록/a',
+  ]) {
+    if (!(await hard(command, sys()))) wrong.push(`시스템 세션에서 막혀야 함: ${command}`)
+    if (!(await hard(command, lc()))) wrong.push(`과장 세션에서 막혀야 함: ${command}`)
+  }
+  // 손으로 적는 연락 기록 문서로 보내는 쓰기는 기록 규칙이 아니라 역할 분리(과장 세션은 허가 창)
+  if (!(await allowed(lead, 'Bash', { command: 'echo hi >> system/기획팀연락기록.md' }, sys()))) wrong.push('시스템 세션 통과해야 함: 기획팀연락기록.md 쓰기')
+  if (!(await askable('echo hi >> system/기획팀연락기록.md'))) wrong.push('과장 세션 허가 창: 기획팀연락기록.md 쓰기')
+  expect(wrong).toEqual([])
+})
+
 test('시스템구축팀 사원: 시스템 세션에서만, system/·상황판 코드만 고치고 커밋·게시는 못 한다', async () => {
   const seojun: Who = { kind: 'sys', name: '임서준', rank: '사원', id: 'im-seojun' }
   const S = sys()
