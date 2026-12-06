@@ -4,11 +4,12 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { View } from '../types'
 import { COLUMNS, findRoot, label, loadOffice, readJson, readText, type Member, type Office } from './data'
-import { FEEL_TOOL, isPrivate, judge, LOG_DIR, normalize, NOW_TOOL, rel, TALK_TOOL, type Who } from './gate'
+import { FEEL_TOOL, GO_TOOL, isPrivate, judge, LOG_DIR, normalize, NOW_TOOL, rel, TALK_TOOL, type Who } from './gate'
 import {
   convKey, deliveryText, FEELS, feelDelta, GAP_MS, hearers,
   label as plabel, longNotice, longText, pairKey, parseTalk, roomOf, TALK_DIR, talkBatches,
-  type Feel, type Person, type TalkLine,
+  BOSS, BOSS_TALK, bossHearers, goStatus, isBoss,
+  type BossSay, type Feel, type Person, type StatusFile, type TalkLine,
 } from './talk'
 import { BATCH, batches, parseRows } from './syslog'
 import { CONTACT_DIR, contactBatches, parseContact, receiver, SEND_TOOL, SENDER, SESSION_TOOL, sendInput, titleOf, type ContactLine } from './contact'
@@ -118,7 +119,7 @@ const ACT: Record<string, string> = {
   Glob: '파일 찾기', Grep: '내용 찾기', Bash: '명령줄', Monitor: '명령줄 지켜보기', WebSearch: '웹 검색', WebFetch: '웹 페이지 읽기',
   Agent: '에이전트 부르기', Task: '에이전트 부르기', SendMessage: '메시지 보내기', SubagentHandback: '과장에게 보고',
   TodoWrite: '할 일 목록', ToolSearch: '도구 불러오기', Skill: '업무 매뉴얼 불러오기', AskUserQuestion: '부장님께 질문',
-  [NOW_TOOL]: '시각 확인', [TALK_TOOL]: '말하기', [FEEL_TOOL]: '느낌 남기기', [CHAT_TOOL]: '채팅 보내기', [CHAT_READ_TOOL]: '채팅 보기',
+  [NOW_TOOL]: '시각 확인', [TALK_TOOL]: '말하기', [FEEL_TOOL]: '느낌 남기기', [GO_TOOL]: '부장실 오가기', [CHAT_TOOL]: '채팅 보내기', [CHAT_READ_TOOL]: '채팅 보기',
   [SEND_TOOL]: '다른 세션에 글 보내기', [SESSION_TOOL]: '다른 세션 정보 보기',
 }
 const ART_ACT: Record<string, string> = {
@@ -434,6 +435,7 @@ async function loadPeople($: EngineInterface, r: string): Promise<Person[]> {
     const lead = !m.agent
     out.push({ id: m.id, name: m.name, rank: m.rank, agent: m.agent ?? undefined, lead, room: roomOf(st.state, lead, !!cur.meeting) })
   }
+  out.push(BOSS) // 부장님은 늘 부장실에 계신다(상황판에서 말씀하신다. 장치가 전할 곳은 없고 대화 기록과 상황판으로 들으신다)
   return out
 }
 
@@ -456,6 +458,9 @@ async function deliver($: EngineInterface, r: string, to: Person, lines: TalkLin
   const people = await loadPeople($, r)
   const me = people.find(p => p.id === to.id) ?? to
   const roomPeople = people.filter(p => p.room === me.room)
+  if (isBoss(me)) return
+  // 부장실에 있는 사람에게는 일하는 중이어도 바로 전한다(부장님을 뵙는 중이다)
+  if (me.room === '부장실') urgent = true
   if (me.lead) {
     if (mainBusy && !urgent) {
       const h = heldOf(me.id)
@@ -685,6 +690,7 @@ async function talkRun($: EngineInterface, agentId: string | undefined, input: R
   recordTalk($, r, line)
   // 함께 대화한 사이로 적는다(느낌을 남길 수 있다)
   for (const p of h.list) {
+    if (isBoss(p)) continue // 부장님과는 친밀도를 두지 않는다
     if (!talked.has(me.name)) talked.set(me.name, new Set())
     if (!talked.has(p.name)) talked.set(p.name, new Set())
     talked.get(me.name)!.add(p.name)
@@ -710,7 +716,7 @@ async function talkRun($: EngineInterface, agentId: string | undefined, input: R
   // 과장에게 건 말: 과장에게 한 귓속말, 과장 혼자 들은 말, 과장을 부른 말
   const lead = h.list.find(p => p.lead)
   const toLead = !!lead && (whisper || h.list.length === 1 || say.includes('과장') || say.includes(lead.name))
-  if (lead && toLead && !me.lead && mainBusy && !urgent && !waitSaid.has(me.id)) {
+  if (lead && toLead && lead.room !== '부장실' && !me.lead && mainBusy && !urgent && !waitSaid.has(me.id)) {
     waitSaid.add(me.id)
     recordTalk($, r, { t: nowTime(), kind: '말', room: lead.room, from: plabel(lead), to: [plabel(me)], whisper, urgent: false, text: '잠시만요.', auto: true })
     out.push(`${plabel(lead)}: "잠시만요." (과장이 일하는 중이라 작업을 마친 뒤 이 말을 듣습니다. 업무 관련이거나 급한 말이면 urgent를 true로 해 다시 말할 수 있습니다.)`)
@@ -728,6 +734,7 @@ async function feelRun($: EngineInterface, agentId: string | undefined, input: R
   const why = String(input.why ?? '').trim()
   const other = people.find(p => p.name === name)
   if (!other) return `'${String(input.about ?? '')}'라는 사람이 없습니다. 이름으로 적으십시오.`
+  if (isBoss(other)) return '부장님에 대한 느낌은 남기지 않습니다(친밀도는 과장과 직원 사이에만 둡니다).'
   if (!FEELS.includes(feel)) return `느낌(feel)은 ${FEELS.join(', ')} 가운데 하나입니다.`
   if (!why) return '이유(why)를 한 줄 적으십시오.'
   if (!talked.get(me.name)?.has(other.name)) return `${withGwa(plabel(other))} 대화한 뒤에만 느낌을 남길 수 있습니다(대화를 한 번 할 때마다 한 번만).`
@@ -750,6 +757,78 @@ async function feelRun($: EngineInterface, agentId: string | undefined, input: R
   }
   recordTalk($, r, { t: nowTime(), kind: '느낌', room: me.room, from: plabel(me), to: [plabel(other)], whisper: false, urgent: false, text: why, about: plabel(other), feel, delta })
   return `느낌을 남겼습니다. ${withGwa(plabel(other))}의 친밀도 ${before} → ${after}.`
+}
+
+// ── 부장님 말씀과 부장실 호출(부장 지시, 2026-12-06). 규칙은 talk.ts 에 있다 ──
+// 상황판 부장실 화면에서 부장님이 하신 말씀은 저장 공간 bosstalk/ 에 state '대기'로 남는다.
+// 기획팀 세션의 장치가 채팅과 같은 간격으로 살펴, 그때 부장실에 있는 사람(귓속말은 고른 사람)에게 바로 전하고 대화 기록에 남긴 뒤
+// state를 '전함'(들은 사람 heard)이나 '못 전함'(이유 why)으로 고친다. 세션이 꺼져 있던 동안의 말씀은 켜진 뒤에 전한다.
+let bossBusy = false
+async function pollBoss($: EngineInterface) {
+  if (ROLE !== 'lead' || bossBusy) return
+  bossBusy = true
+  try {
+    const r = await getRoot($)
+    const slug = await slugOf($, r)
+    if (!slug) return
+    const got = docsOf(await dbCall($, 'db_query', { slug, collection: BOSS_TALK, where: [{ field: 'state', op: '==', value: '대기' }], limit: 50 }))
+    const list = got.filter(d => typeof d.data.at === 'number' && typeof d.data.text === 'string').sort((a, b) => Number(a.data.at) - Number(b.data.at))
+    for (const d of list) {
+      const say = d.data as unknown as BossSay
+      const path = d.id.includes('/') ? d.id : `${BOSS_TALK}/${d.id}`
+      const to = Array.isArray(say.to) ? say.to.map(String).filter(Boolean) : []
+      const people = await loadPeople($, r)
+      const h = bossHearers(people, to)
+      const done = kstNow()
+      if ('error' in h) {
+        await dbCall($, 'db_write', { slug, ops: [{ op: 'set', path, data: { ...d.data, state: '못 전함', why: h.error, done }, ...(d.version ? { ifVersion: d.version } : {}) }] })
+        continue
+      }
+      const whisper = to.length > 0
+      const t = typeof say.t === 'string' && /^\d{2}:\d{2}/.test(say.t) ? say.t : new Date(say.at + 9 * 3600e3).toISOString().slice(11, 19)
+      const line: TalkLine = { t, kind: '말', room: '부장실', from: plabel(BOSS), to: h.list.map(plabel), whisper, urgent: true, text: String(say.text).slice(0, 2000) }
+      // 먼저 '전함'으로 고친다(두 번 전하지 않게). 고치지 못하면 전하지 않고 다음에 다시 살핀다
+      await dbCall($, 'db_write', { slug, ops: [{ op: 'set', path, data: { ...d.data, state: '전함', heard: line.to, done }, ...(d.version ? { ifVersion: d.version } : {}) }] })
+      recordTalk($, r, line)
+      for (const p of h.list) {
+        try {
+          await deliver($, r, p, [line], [], true)
+        } catch {
+          $.ui.log(`${p.name}에게 부장님 말씀을 전하지 못했습니다.`)
+        }
+      }
+    }
+  } catch {
+    // 다음 차례에 다시 살핀다
+  } finally {
+    bossBusy = false
+  }
+}
+
+// 부장실로 가기와 돌아가기: 상태 파일과 저장 공간 status/<아이디>를 함께 고친다(화면에서 바로 걸어간다)
+async function goRun($: EngineInterface, agentId: string | undefined, input: Record<string, unknown>): Promise<string> {
+  const r = await getRoot($)
+  const sp = await speakerOf($, r, agentId)
+  if (typeof sp === 'string') return sp
+  const { me } = sp
+  const where = String(input.where ?? '').trim()
+  const path = `${r}/company/status/${me.name}.json`
+  const cur = await readJson<StatusFile>($, path, { state: '대기' } as StatusFile)
+  const now = kstNow()
+  const res = goStatus(cur, where, now)
+  if ('error' in res) return res.error
+  await $.fs.write(path, `${JSON.stringify({ name: me.name, ...res.next }, null, 2)}\n`)
+  try {
+    const slug = await slugOf($, r)
+    if (slug) await dbSet($, slug, `status/${me.id}`, { state: res.next.state, task: res.next.task ?? '', updated: now, at: `${now}:${new Date(Date.now() + 9 * 3600e3).toISOString().slice(17, 19)}` })
+  } catch {
+    $.ui.log(`${me.name}의 자리를 상황판에 바로 옮기지 못했습니다. 다음 게시 때 옮겨집니다.`)
+  }
+  const people = await loadPeople($, r)
+  const here = people.find(p => p.id === me.id)
+  const others = here ? people.filter(p => p.room === here.room && p.id !== me.id).map(plabel) : []
+  return `${res.text} 지금 ${here?.room ?? '?'}에 있습니다. 같은 방: ${others.length ? others.join(', ') : '없음'}.` +
+    (where === '부장실' ? ' 부장님 말씀은 장치가 바로 전합니다. 말씀드릴 것은 talk 도구로 합니다. 부장님이 가도 된다고 하시면 go 도구(where: 돌아가기)로 돌아갑니다.' : '')
 }
 
 // ── 회사 채팅(부장 지시, 2026-12-06). 규칙과 저장 공간 형식은 chat.ts 에 있다 ──
@@ -1211,8 +1290,10 @@ export const register: Register = on => {
     try {
       $.clock.every(CHAT_POLL_MS, () => {
         void pollChat($)
+        void pollBoss($)
       })
       void pollChat($)
+      void pollBoss($)
     } catch {
       $.ui.log('채팅을 살피는 시계를 켜지 못했습니다.')
     }
@@ -1231,7 +1312,7 @@ export const register: Register = on => {
         await $.tool.register({
           name: 'talk',
           description:
-            '같은 방(회의실, 사무실, 탕비실)에 있는 사람들에게 말합니다. to에 이름을 적으면 그 사람들에게만 귓속말합니다(같은 방에 있어야 함). ' +
+            '같은 방(회의실, 사무실, 탕비실, 부장실, 비서실)에 있는 사람들에게 말합니다. to에 이름을 적으면 그 사람들에게만 귓속말합니다(같은 방에 있어야 함). 부장실에서는 부장님도 들으시고, 부장님께만 드릴 말씀은 to에 \'부장님\'을 적습니다. ' +
             '장치가 바로 전하고 모든 말을 기록합니다(기록은 부장과 시스템구축팀 과장만 봅니다). 일하는 중인 사람에게는 작업 단위를 마친 뒤 전해지며, 업무 관련이거나 급한 말이면 urgent를 true로 해 바로 전합니다. ' +
             '대화는 업무보다 뒤이고, 직급에 맞게 눈치를 봅니다.',
           inputSchema: {
@@ -1242,6 +1323,21 @@ export const register: Register = on => {
               urgent: { type: 'boolean', description: '업무 관련이거나 급한 말이면 true' },
             },
             required: ['say'],
+          },
+          isDeferred: false,
+        })
+        await $.tool.register({
+          name: 'go',
+          description:
+            '부장님이 부르시면 부장실로 갑니다(where: 부장실). 부장님이 가도 된다고 하시면 돌아갑니다(where: 돌아가기). ' +
+            '채팅이든 말하기든, 과장이나 동료가 전한 말이든 부장님이 부르신다는 말을 들으면 갑니다. 일하는 중이면 하던 작업 단위까지 저장한 뒤 갑니다. ' +
+            '장치가 상태 파일과 상황판 자리를 함께 옮기고, 돌아가면 가기 전 상태로 되돌립니다. 부장실에서는 부장님과 같은 방이라 talk 도구로 말씀드리고, 부장님 말씀은 바로 전해집니다.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              where: { type: 'string', enum: ['부장실', '돌아가기'] },
+            },
+            required: ['where'],
           },
           isDeferred: false,
         })
@@ -1283,6 +1379,9 @@ export const register: Register = on => {
   on('tool.run', { tool: NOW_TOOL }, async () => ({ result: `지금 시각: ${kstLong()}` }))
   on('tool.run', { tool: TALK_TOOL }, async ($, e) => ({ result: await talkRun($, e.agentId, e as unknown as Record<string, unknown>) })).catch(() => ({
     result: '장치 고장으로 말을 전하지 못했습니다. 잠시 뒤 다시 말하십시오.',
+  }))
+  on('tool.run', { tool: GO_TOOL }, async ($, e) => ({ result: await goRun($, e.agentId, e as unknown as Record<string, unknown>) })).catch(() => ({
+    result: '장치 고장으로 자리를 옮기지 못했습니다. 잠시 뒤 다시 하십시오.',
   }))
   on('tool.run', { tool: FEEL_TOOL }, async ($, e) => ({ result: await feelRun($, e.agentId, e as unknown as Record<string, unknown>) })).catch(() => ({
     result: '장치 고장으로 느낌을 남기지 못했습니다. 잠시 뒤 다시 남기십시오.',

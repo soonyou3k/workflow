@@ -39,7 +39,7 @@ export function hearers(speaker: Person, people: Person[], to?: string[]): { lis
   if (!to || to.length === 0) return { list: room }
   const list: Person[] = []
   for (const raw of to) {
-    const n = raw.trim().split(/\s+/).pop() ?? ''
+    const n = personName(raw)
     if (n === speaker.name) return { error: '자기 자신에게는 귓속말을 할 수 없습니다.' }
     const p = people.find(q => q.name === n)
     if (!p) return { error: `'${raw}'라는 사람이 없습니다. 이름으로 적으십시오.` }
@@ -128,4 +128,55 @@ export function talkBatches(rows: TalkLine[], sent: number, day: string) {
     })
   }
   return out
+}
+
+// ── 부장님 말씀과 부장실 호출(부장 지시, 2026-12-06) ──
+// - 부장님은 늘 부장실에 계신다. 상황판 부장실 화면의 말하기 칸에서 말씀하시면 부장실에 있는 사람이 듣는다(귓속말은 고른 사람만).
+// - 상황판이 저장 공간 bosstalk/ 에 남기고(state '대기'), 기획팀 세션의 장치가 살펴 전한 뒤 state를 '전함'이나 '못 전함'으로 고친다.
+// - 부장실에 있는 과장과 직원은 말하기 도구로 부장님께 대답한다(부장님도 같은 방 사람으로 듣는다).
+// - 부장님 말씀과 부장실에서 하는 말은 일하는 중이어도 바로 전한다(부장실에 있다는 것은 부장님을 뵙는 중이라는 뜻이다).
+// - 부장님이 부르시면(채팅, 말하기, 과장이나 동료가 전한 말 어느 것이든) 그 사람은 go 도구로 부장실에 간다. 돌아갈 때도 go 도구로 돌아가 하던 상태로 돌아간다.
+export const BOSS: Person = { id: 'boss', name: '규냥', rank: '부장', lead: false, room: '부장실' }
+export const BOSS_TALK = 'bosstalk'
+export const BOSS_NAMES = ['규냥', '부장', '부장님']
+export const isBoss = (p: Pick<Person, 'id'>) => p.id === BOSS.id
+export const CALL_STATE = '부장실 면담'
+export const CALL_TASK = '부장님 호출'
+
+// 사람 이름 하나로(직급을 앞에 붙였거나 '부장님'이라고 적어도 찾는다)
+export function personName(raw: string): string {
+  const n = raw.trim().split(/\s+/).pop() ?? ''
+  return BOSS_NAMES.includes(n) || raw.trim() === '부장 규냥' ? BOSS.name : n
+}
+
+// 상황판이 남긴 부장님 말씀
+export type BossSay = { at: number; t?: string; text: string; to?: string[]; state: '대기' | '전함' | '못 전함'; heard?: string[]; why?: string; done?: string }
+
+// 부장님 말씀을 들을 사람. 부장실에 아무도 없거나 고른 사람이 부장실에 없으면 오류
+export function bossHearers(people: Person[], to: string[] = []): { list: Person[] } | { error: string } {
+  const others = people.filter(p => !isBoss(p))
+  const h = hearers(BOSS, others, to)
+  if ('error' in h) return h
+  if (!h.list.length) return { error: '부장실에 아무도 없습니다.' }
+  return h
+}
+
+// 부장실로 가기와 돌아가기: 상태 파일의 새 내용(가기 전 상태는 called에 남겨 두었다가 돌아갈 때 되돌린다)
+export type StatusFile = { state?: string; task?: string; updated?: string; called?: { state: string; task: string; at: string } } & Record<string, unknown>
+export function goStatus(cur: StatusFile, where: string, now: string): { next: StatusFile; text: string } | { error: string } {
+  const state = cur.state ?? '대기'
+  if (where === '부장실') {
+    if (/^부장실/.test(state) && state !== '부장실 대기') return { error: '이미 부장실에 있습니다.' }
+    return {
+      next: { ...cur, state: CALL_STATE, task: CALL_TASK, updated: now, called: { state, task: String(cur.task ?? ''), at: now } },
+      text: `부장실로 왔습니다(가기 전: ${state}${cur.task ? ` · ${cur.task}` : ''}).`,
+    }
+  }
+  if (where === '돌아가기') {
+    if (!cur.called) return { error: '부장님 호출로 부장실에 와 있지 않습니다. 상태는 평소대로 상태 파일에서 고칩니다.' }
+    const { called, ...rest } = cur
+    const back = called.state === CALL_STATE || /^부장실/.test(called.state) ? '대기' : called.state || '대기'
+    return { next: { ...rest, state: back, task: back === '대기' ? '' : called.task, updated: now }, text: `부장실에서 나왔습니다(지금: ${back}${back !== '대기' && called.task ? ` · ${called.task}` : ''}).` }
+  }
+  return { error: "where는 '부장실'이나 '돌아가기' 가운데 하나입니다." }
 }

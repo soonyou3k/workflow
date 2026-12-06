@@ -54,6 +54,7 @@ export type Verdict = { allow: true } | { allow: false; reason: string; askable?
 export type Role = 'lead' | 'system'
 export const TALK_TOOL = 'mcp__office__talk'
 export const FEEL_TOOL = 'mcp__office__feel'
+export const GO_TOOL = 'mcp__office__go' // 부장실로 가기와 돌아가기(부장 지시, 2026-12-06)
 
 export type Ctx = {
   role?: Role // 이 세션의 역할(설치 때 정함). 없으면 기획팀 세션
@@ -104,6 +105,12 @@ const chatPath = (p: unknown): boolean => {
   if (typeof p !== 'string') return false
   const t = p.replace(/^\/+|\/+$/g, '')
   return t === '' || /^(chat|chatteam|chatread|chatroom)(\/|$)/.test(t)
+}
+// 부장님 말씀(bosstalk/): 상황판에서 부장님만 쓰고 장치가 전한다
+const bossTalkPath = (p: unknown): boolean => {
+  if (typeof p !== 'string') return false
+  const t = p.replace(/^\/+|\/+$/g, '')
+  return t === '' || t === 'bosstalk' || t.startsWith('bosstalk/')
 }
 // 팀 연락 기록(contact/)
 const contactPath = (p: unknown): boolean => {
@@ -367,7 +374,7 @@ function patternEscapes(input: Record<string, unknown>): boolean {
   return pattern.startsWith('/') || pattern.split('/').includes('..') || pattern.startsWith('~')
 }
 
-const STAFF_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'SubagentHandback', 'ToolSearch', DB_WRITE, NOW_TOOL, TALK_TOOL, FEEL_TOOL, CHAT_TOOL, CHAT_READ_TOOL])
+const STAFF_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'SubagentHandback', 'ToolSearch', DB_WRITE, NOW_TOOL, TALK_TOOL, FEEL_TOOL, GO_TOOL, CHAT_TOOL, CHAT_READ_TOOL])
 
 export async function judge(
   who: Who,
@@ -662,6 +669,11 @@ async function judgeOthers(
     if (!(system && who.kind === 'lead')) return no('대화 기록은 부장만 봅니다.')
     return ask(BOSS_OK_TALK)
   }
+  if (DB_TOOLS.test(tool) && dbPaths(input).some(bossTalkPath)) {
+    if (DB_MUTATE.test(tool)) return no('부장님 말씀은 상황판에서 부장님만 쓰십니다. 누구도 쓰거나 고칠 수 없습니다.')
+    if (!(system && who.kind === 'lead')) return no('부장님 말씀은 장치가 부장실에 있는 사람에게 전합니다. 저장 공간에서 읽을 수 없습니다.')
+    return ask(BOSS_OK_TALK)
+  }
   if (DB_TOOLS.test(tool) && dbPaths(input).some(chatPath)) {
     if (DB_MUTATE.test(tool)) return no('채팅 기록은 장치와 상황판만 씁니다. 누구도 고치거나 지울 수 없습니다.')
     if (!(system && who.kind === 'lead')) return no('채팅은 채팅 도구로 자기가 들어 있는 방만 봅니다.')
@@ -685,7 +697,7 @@ async function judgeOthers(
   // 에이전트에게 말을 보내 다시 부르는 도구도 각 세션의 과장만 쓴다. 회의 진행 에이전트를 두지 않기로 했고(부장 확인, 2026-12-06),
   // 이 도구로 다른 세션에 닿을 수 있으므로 직원이 아닌 에이전트(면접 지원자 등)도 막는다(부장 지시, 2026-12-06)
   if (tool === 'SendMessage' && who.kind !== 'lead') return no('에이전트를 다시 부르거나 말을 보내는 일은 과장만 합니다.')
-  if ((tool === TALK_TOOL || tool === FEEL_TOOL) && (system || who.kind !== 'lead')) {
+  if ((tool === TALK_TOOL || tool === FEEL_TOOL || tool === GO_TOOL) && (system || who.kind !== 'lead')) {
     return no(system ? '시스템구축팀 과장은 팀 대화에 끼지 않습니다.' : '팀 대화는 과장과 직원만 합니다.')
   }
   if (DB_TOOLS.test(tool)) {
