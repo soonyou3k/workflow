@@ -278,3 +278,48 @@ test('허가 창: 역할 분리 차단만 부장 허가로 열 수 있다', asyn
   expect(await kind(jimin, 'Read', { file_path: '/r/projects/p/work/정태오/01.md' }, lc())).toBe('deny')
   expect(await kind(jimin, 'Bash', { command: 'ls' }, lc())).toBe('deny')
 })
+
+// ── 기억 노트(부장 지시, 2026-12-06) ──
+const NOTE = (n: string) => `/r/company/staff/기억/${n}/노트.md`
+
+test('기억 노트: 직원은 자기 노트 폴더만 읽고 쓴다', async () => {
+  for (const tool of ['Read', 'Write', 'Edit']) {
+    expect(await allowed(jimin, tool, { file_path: NOTE('서지민') })).toBe(true)
+    expect(await allowed(jimin, tool, { file_path: NOTE('정태오') })).toBe(false)
+    expect(await allowed(jimin, tool, { file_path: NOTE('한도윤') })).toBe(false)
+  }
+  expect(await allowed(jimin, 'Write', { file_path: '/r/company/staff/기억/서지민/상세-2026-12.md' })).toBe(true)
+  expect(await allowed(jimin, 'Grep', { pattern: 'x', path: '/r/company/staff/기억/서지민' })).toBe(true)
+  expect(await allowed(jimin, 'Grep', { pattern: 'x', path: '/r/company/staff/기억' })).toBe(false)
+  expect(await allowed(jimin, 'mcp__office__now', {})).toBe(true)
+})
+
+test('기억 노트: 과장은 자기 노트만, 그 밖의 에이전트는 막힌다', async () => {
+  const c = lc()
+  expect(await allowed(lead, 'Read', { file_path: NOTE('한도윤') }, c)).toBe(true)
+  expect(await allowed(lead, 'Write', { file_path: NOTE('한도윤') }, c)).toBe(true)
+  expect(await allowed(lead, 'Read', { file_path: NOTE('서지민') }, c)).toBe(false)
+  expect(await allowed(lead, 'Glob', { pattern: '*', path: '/r/company/staff/기억' }, c)).toBe(false)
+  expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/r/company/staff' }, c)).toBe(false)
+  expect(await allowed(lead, 'Bash', { command: 'cat company/staff/기억/서지민/노트.md' }, c)).toBe(false)
+  expect(await allowed(lead, 'Bash', { command: 'ls company/staff/기억' }, c)).toBe(false)
+  expect(await allowed(lead, 'Bash', { command: 'cat company/staff/기억/한도윤/노트.md' }, c)).toBe(true)
+  expect(await allowed(lead, 'Bash', { command: 'git commit -m "기억 노트 작성"' }, c)).toBe(true)
+  expect(await allowed(other, 'Read', { file_path: NOTE('한도윤') }, c)).toBe(false)
+  expect(await allowed(other, 'Bash', { command: 'cat company/staff/기억/한도윤/노트.md' }, c)).toBe(false)
+  // 상황판 사본: 장치만 쓰고, 과장은 자기 사본만 읽는다
+  expect(await allowed(lead, `${A}db_get`, { slug: SLUG, path: 'notes/han-doyun' }, c)).toBe(true)
+  expect(await allowed(lead, `${A}db_get`, { slug: SLUG, path: 'notes/seo-jimin' }, c)).toBe(false)
+  expect(await allowed(lead, `${A}db_list`, { slug: SLUG, collection: 'notes' }, c)).toBe(false)
+  expect(await allowed(lead, `${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: 'notes/han-doyun', data: {} }] }, c)).toBe(false)
+})
+
+test('기억 노트: 시스템 세션은 확인만 하고 고치지 않는다(허가로도 열리지 않음)', async () => {
+  const c = sys()
+  expect(await allowed(lead, 'Read', { file_path: NOTE('서지민') }, c)).toBe(true)
+  expect(await allowed(lead, 'Glob', { pattern: '*/노트.md', path: '/r/company/staff/기억' }, c)).toBe(true)
+  expect(await allowed(lead, `${A}db_list`, { slug: SLUG, collection: 'notes' }, c)).toBe(true)
+  const w = await judge(lead, 'Edit', { file_path: NOTE('서지민') }, c)
+  expect(w.allow).toBe(false)
+  expect(!w.allow && w.askable).toBeFalsy()
+})

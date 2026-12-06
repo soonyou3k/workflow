@@ -19,6 +19,10 @@
 // 실행할 때 뜨는 허가 창에서 부장이 허가하면 그 한 건만 통과한다(부장 지시, 2026-12-06).
 // 우체통, 메모장, 대화 기록, 직원 작업 폴더, 직원 쪽 규칙, 설치본 고치기와 역할 바꾸기는 허가로도 열지 않는다.
 // 명령줄(Bash)은 문자열 검사 수준이라 완전한 봉쇄가 아니다. 빈틈은 규칙으로 지킨다.
+//
+// 기억 노트(부장 지시, 2026-12-06): company/staff/기억/<이름>/ 은 그 사람만 읽고 쓴다.
+// 과장은 자기(한도윤) 노트만, 시스템 세션은 확인용으로 읽기만, 그 밖의 에이전트는 아무것도 못 한다.
+// 허가로도 열지 않는다. 상황판 저장 공간의 사본(notes/)은 장치만 쓰고, 과장은 자기 사본만 읽는다.
 
 export type Who =
   | { kind: 'lead' }
@@ -39,7 +43,12 @@ export type Ctx = {
   slug?: string // HTML 상황판 아티팩트 slug(company/dashboard.json)
 }
 
+import { NOTE_DIR, noteOwner } from './memo'
+
 const DB_WRITE = 'mcp__claude-artifacts__db_write'
+export const NOW_TOOL = 'mcp__office__now'
+const LEAD_NAME = '한도윤'
+const LEAD_ID = 'han-doyun'
 const DB_TOOLS = /^mcp__claude-artifacts__db_/
 // 저장 공간 경로가 우체통에 닿는가(우체통 자체, 그 아래, 또는 그 위를 훑는 경우)
 const touchesMailbox = (p: unknown) => {
@@ -52,6 +61,12 @@ const touchesMemos = (p: unknown) => {
   if (typeof p !== 'string') return false
   const t = p.replace(/^\/+|\/+$/g, '')
   return t === 'memos' || t.startsWith('memos/')
+}
+// 상황판 저장 공간의 기억 노트 사본(notes/<아이디>)
+const notesPath = (p: unknown): string | null => {
+  if (typeof p !== 'string') return null
+  const t = p.replace(/^\/+|\/+$/g, '')
+  return t === '' || t === 'notes' || t.startsWith('notes/') ? t : null
 }
 function dbPaths(input: Record<string, unknown>): unknown[] {
   const out: unknown[] = []
@@ -137,7 +152,7 @@ function patternEscapes(input: Record<string, unknown>): boolean {
   return pattern.startsWith('/') || pattern.split('/').includes('..') || pattern.startsWith('~')
 }
 
-const STAFF_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'SubagentHandback', 'ToolSearch', DB_WRITE])
+const STAFF_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'SubagentHandback', 'ToolSearch', DB_WRITE, NOW_TOOL])
 
 export async function judge(
   who: Who,
@@ -281,6 +296,8 @@ async function judgeStaff(
   if (work) {
     return work[1] === me ? OK : no('다른 직원의 작업 폴더는 볼 수 없습니다.')
   }
+  const owner = noteOwner(r)
+  if (owner !== null) return owner === me ? OK : no('다른 사람의 기억 노트는 볼 수 없습니다.')
 
   if (op === 'read' || op === 'search') {
     if (r === 'CLAUDE.md') return OK
@@ -342,9 +359,27 @@ async function judgeOthers(
     return no('메모장은 부장 개인용입니다(상황판 저장 공간의 memos/ 차단).')
   }
 
+  const system = ctx.role === 'system'
+  if (DB_TOOLS.test(tool)) {
+    for (const p of dbPaths(input)) {
+      const t = notesPath(p)
+      if (t === null) continue
+      if (DB_MUTATE.test(tool)) return no('기억 노트 사본은 장치만 씁니다.')
+      if (who.kind === 'other') return no('기억 노트는 볼 수 없습니다.')
+      if (who.kind === 'lead' && !system && t !== `notes/${LEAD_ID}`) return no('과장은 자기 기억 노트만 볼 수 있습니다. 노트 확인은 시스템 구축 담당이 합니다.')
+    }
+  }
+
   if (tool === 'Bash' || tool === 'Monitor') {
     const cmd = String(input.command ?? '')
     if (/(^|[\s'"=:/])mailbox(\/|[\s'"]|$)/.test(cmd)) return no('우체통은 부장 전용입니다(명령줄 접근 차단).')
+    // 노트 경로 모양(staff/기억, 기억/<이름>)만 본다. 커밋 문구의 '기억 노트' 같은 낱말은 걸지 않는다
+    const names = system ? [] : [...cmd.matchAll(/staff\/기억(?:\/([^/\s'"*?[]*))?|기억\/([^/\s'"*?[]*)/g)].map(m => m[1] ?? m[2] ?? '')
+    if (names.length > 0) {
+      if (who.kind === 'other' || names.some(n => n !== LEAD_NAME)) {
+        return no('다른 사람의 기억 노트는 볼 수 없습니다(명령줄 접근 차단). 자기 노트는 읽기·쓰기 도구로 다룹니다.')
+      }
+    }
     if (TRANSCRIPT_TEXT.test(cmd)) return no('에이전트 대화 기록은 볼 수 없습니다(명령줄 접근 차단).')
     if (individual && /\/work\//.test(cmd)) return no('각자 기획 단계에는 직원 작업 폴더를 볼 수 없습니다(명령줄 접근 차단).')
     return OK
@@ -372,6 +407,17 @@ async function judgeOthers(
     return OK
   }
 
+  // 기억 노트: 과장은 자기 노트만, 시스템 세션은 읽기만, 그 밖의 에이전트는 막는다
+  const owner = noteOwner(r)
+  if (owner !== null || (op === 'search' && covers(r, NOTE_DIR))) {
+    if (who.kind === 'other') return no('기억 노트는 볼 수 없습니다.')
+    if (system) {
+      if (op === 'write' || op === 'edit') return no('시스템 구축 담당은 기억 노트를 확인만 하고 고치지 않습니다.')
+    } else if (owner !== LEAD_NAME) {
+      return no(owner === null ? '다른 사람의 기억 노트가 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.' : '과장은 자기 기억 노트만 볼 수 있습니다. 노트 확인은 시스템 구축 담당이 합니다.')
+    }
+  }
+
   if (op === 'search') {
     if (covers(r, MAILBOX)) return no('우체통이 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
     if (individual && (r === '' || r === 'projects' || /^projects\/[^/]+(\/work)?$/.test(r))) {
@@ -382,7 +428,6 @@ async function judgeOthers(
   if (isUnder(r, MAILBOX)) return no('우체통은 부장 전용입니다.')
 
   const work = WORK.exec(r)
-  const system = ctx.role === 'system'
   if (work && individual && who.kind === 'lead' && !system && work[1] !== '한도윤') {
     if (op === 'read' || op === 'search') return no('각자 기획 단계에는 직원 작업 폴더를 볼 수 없습니다.')
   }

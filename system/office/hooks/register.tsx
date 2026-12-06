@@ -4,7 +4,8 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { View } from '../types'
 import { COLUMNS, findRoot, label, loadOffice, readJson, readText, type Member, type Office } from './data'
-import { judge, type Who } from './gate'
+import { judge, normalize, NOW_TOOL, rel, type Who } from './gate'
+import { applyEdits, checkNote, HEADINGS, kstLong, kstNow, mergeLog, NOTE_DIR, noteFile, splitHistory, splitLog, stampNote, type FileEdit } from './memo'
 import { ROLE } from './role'
 import { lookOf, officePixelSvg, relColor, STATE_COLOR } from './pixel'
 
@@ -99,6 +100,166 @@ async function bump($: EngineInterface) {
   await update($, tick, n => n + 1)
 }
 
+// ── 기억 노트(부장 지시, 2026-12-06) ──
+// 직원과 과장은 일을 시작하면 자기 노트를 먼저 읽고, 일한 뒤 보고하기 전에 노트를 고친다.
+// 장치가 노트 형식을 확인하고 '마지막으로 고친 시각'을 채우며, 상황판 저장 공간(notes/<아이디>)에 사본을 둔다.
+type Mind = { read: boolean; workAt: number; noteAt: number }
+const minds = new Map<string, Mind>()
+let seq = 0
+const mindOf = (key: string): Mind => {
+  let m = minds.get(key)
+  if (!m) minds.set(key, (m = { read: false, workAt: 0, noteAt: 0 }))
+  return m
+}
+// 장치가 직접 하는 저장 공간 호출(노트 사본). 이 호출만 차단 검사를 건너뛴다
+const deviceCalls = new Set<string>()
+const callKey = (tool: string, input: Record<string, unknown>) => `${tool}\u0000${JSON.stringify(input.ops ?? input.path ?? null)}`
+
+const NOTE_TEMPLATE = (rank: string, name: string) =>
+  `# 기억 노트: ${rank} ${name}\n마지막으로 고친 시각: (저장할 때 장치가 채움)\n\n${HEADINGS.map(h => `## ${h}${h === '바뀐 것' ? ' (이전 → 지금, 이유)' : ''}\n`).join('\n')}`
+
+type NoteWho = { key: string; name: string; rank: string; id: string; staff: boolean }
+
+async function noteWho($: EngineInterface, r: string, who: Who, agentId: string | undefined): Promise<NoteWho | null> {
+  if (who.kind === 'staff') return who.id === '\u0000' ? null : { key: agentId ?? who.id, name: who.name, rank: who.rank, id: who.id, staff: true }
+  if (who.kind === 'lead' && ROLE === 'lead') {
+    const roster = await readJson<{ members: Member[] }>($, `${r}/company/roster.json`, { members: [] })
+    const m = roster.members.find(x => x.name === '한도윤')
+    return { key: 'lead', name: '한도윤', rank: m?.rank ?? '과장', id: m?.id ?? 'han-doyun', staff: false }
+  }
+  return null
+}
+
+const FILE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+
+// 저장소 기준 경로(파일 도구). 아니면 null
+function relOf(r: string, cwd: string, input: Record<string, unknown>): string | null {
+  const raw = input.file_path ?? input.notebook_path
+  return typeof raw === 'string' && raw !== '' ? rel(normalize(raw, cwd), r) : null
+}
+
+// 일로 치는 쓰기: 직원은 자기 작업 폴더, 회의록, 개인 업무 기록. 과장은 업무 폴더(projects/)
+function isWork(n: NoteWho, p: string | null): boolean {
+  if (p === null) return false
+  if (!n.staff) return p.startsWith('projects/')
+  return /^projects\/[^/]+\/(work|minutes)\//.test(p) || p === `company/staff/${n.name}-log.md`
+}
+
+const isReportWrite = (n: NoteWho, tool: string, p: string | null, input: Record<string, unknown>) =>
+  n.staff
+    ? tool === 'SubagentHandback' || p === `company/status/${n.name}.json`
+    : tool === 'mcp__claude-artifacts__db_write' &&
+      Array.isArray(input.ops) &&
+      (input.ops as { path?: unknown }[]).some(o => typeof o?.path === 'string' && /^\/*reports\//.test(o.path))
+
+// 노트 저장 전 검사. 막을 때는 사유, 통과면 null
+async function noteGate($: EngineInterface, r: string, n: NoteWho, tool: string, input: Record<string, unknown>, cwd: string): Promise<string | null> {
+  const p = relOf(r, cwd, input)
+  const mine = `${NOTE_DIR}/${n.name}`
+  const notePath = noteFile(n.name)
+  const mind = mindOf(n.key)
+  const exists = await $.fs.exists(`${r}/${notePath}`)
+
+  if (p === notePath && FILE_TOOLS.has(tool)) {
+    let next: string | null = null
+    if (tool === 'Write') next = typeof input.content === 'string' ? input.content : null
+    else {
+      const cur = await readText($, `${r}/${notePath}`)
+      const edits = tool === 'MultiEdit' && Array.isArray(input.edits) ? (input.edits as FileEdit[]) : [input as FileEdit]
+      next = cur === null ? null : applyEdits(cur, edits)
+    }
+    if (next === null) return null // 고치기가 맞지 않으면 도구가 스스로 실패한다
+    const bad = checkNote(next)
+    return bad ? `기억 노트 형식이 맞지 않습니다. ${bad}` : null
+  }
+  if (p !== null && (p === mine || p.startsWith(mine + '/'))) return null // 상세 기록, 목차
+
+  const writes = FILE_TOOLS.has(tool) || tool === 'mcp__claude-artifacts__db_write' || tool === 'SubagentHandback'
+  if (!writes) return null
+  // 우체통 글은 노트와 상관없이 쓸 수 있다
+  if (n.staff && tool === 'mcp__claude-artifacts__db_write') return null
+
+  if (!mind.read) {
+    if (!exists) {
+      return `기억 노트가 아직 없습니다. 다른 일을 하기 전에 ${notePath} 를 아래 형식으로 먼저 만드십시오. 항목마다 끝에 (YYYY-MM-DD HH:MM) 시각을 붙이고, 지금 시각은 mcp__office__now 도구로 압니다.\n\n${NOTE_TEMPLATE(n.rank, n.name)}`
+    }
+    return `일을 시작하기 전에 자기 기억 노트(${notePath})를 먼저 읽으십시오. 지난 업무에서 정한 것과 내 입장이 거기 있습니다.`
+  }
+  if (isReportWrite(n, tool, p, input) && mind.workAt > mind.noteAt) {
+    return `보고하기 전에 기억 노트(${notePath})를 먼저 고치십시오. 방금 한 일, 정한 것, 바뀐 입장을 시각과 함께 적습니다.`
+  }
+  return null
+}
+
+// 노트 저장 뒤: 시각 줄 채우기, 상황판 사본
+async function afterNote($: EngineInterface, r: string, n: NoteWho): Promise<string[]> {
+  const path = `${r}/${noteFile(n.name)}`
+  const text = await readText($, path)
+  if (text === null) return []
+  const now = kstNow()
+  const stamped = stampNote(text, now)
+  if (stamped !== text) await $.fs.write(path, stamped)
+  await copyNote($, r, n, stamped, now)
+  return ['장치가 노트의 "마지막으로 고친 시각" 줄을 채웠습니다. 노트를 다시 고칠 때는 먼저 다시 읽으십시오.']
+}
+
+async function copyNote($: EngineInterface, r: string, n: NoteWho, text: string, now: string) {
+  const dash = await readJson<{ slug?: string }>($, `${r}/company/dashboard.json`, {})
+  if (!dash.slug) return
+  const path = `notes/${n.id}`
+  try {
+    const getIn = { slug: dash.slug, path }
+    deviceCalls.add(callKey('mcp__claude-artifacts__db_get', getIn))
+    const got = await $.tool.call({ tool: 'mcp__claude-artifacts__db_get', ...getIn } as never)
+    const body = String((got as { text?: unknown }).text ?? '')
+    const exists = /"exists"\s*:\s*true/.test(body)
+    const version = Number(/"version"\s*:\s*(\d+)/.exec(body)?.[1] ?? 0)
+    const op: Record<string, unknown> = { op: 'set', path, data: { name: n.name, rank: n.rank, updated: now, text } }
+    if (exists && version > 0) op.ifVersion = version
+    const writeIn = { slug: dash.slug, ops: [op] }
+    deviceCalls.add(callKey('mcp__claude-artifacts__db_write', writeIn))
+    await $.tool.call({ tool: 'mcp__claude-artifacts__db_write', ...writeIn } as never)
+  } catch {
+    $.ui.log(`기억 노트 사본을 상황판에 올리지 못했습니다(${n.name}). 노트 파일은 저장되었습니다.`)
+  }
+}
+
+// ── 달별 나누기: 달이 바뀌면 지난달 '한 일'과 개인 업무 기록 표 줄을 지난 기록 파일로 옮긴다 ──
+let splitDone = ''
+async function splitMonths($: EngineInterface, r: string) {
+  const month = kstNow().slice(0, 7)
+  if (splitDone === month) return
+  splitDone = month
+  const roster = await readJson<{ members: Member[] }>($, `${r}/company/roster.json`, { members: [] })
+  for (const m of roster.members) {
+    try {
+      const sp = `${r}/company/status/${m.name}.json`
+      const st = await readJson<{ history?: { time?: unknown }[] } | null>($, sp, null)
+      if (st && Array.isArray(st.history)) {
+        const { keep, moved } = splitHistory(st.history, month)
+        for (const [mon, items] of Object.entries(moved)) {
+          const ap = `${r}/company/status/지난기록/${m.name}-${mon}.json`
+          const prev = await readJson<{ history: unknown[] }>($, ap, { history: [] })
+          await $.fs.write(ap, `${JSON.stringify({ name: m.name, month: mon, history: [...prev.history, ...items] }, null, 2)}\n`)
+        }
+        if (Object.keys(moved).length) await $.fs.write(sp, `${JSON.stringify({ ...st, history: keep }, null, 2)}\n`)
+      }
+      const lp = `${r}/company/staff/${m.name}-log.md`
+      const log = await readText($, lp)
+      if (log !== null) {
+        const { keep, moved } = splitLog(log, month)
+        for (const [mon, secs] of Object.entries(moved)) {
+          const ap = `${r}/company/staff/지난기록/${m.name}-log-${mon}.md`
+          await $.fs.write(ap, mergeLog(await readText($, ap), `# 지난 개인 업무 기록: ${m.rank} ${m.name} (${mon})`, secs))
+        }
+        if (Object.keys(moved).length) await $.fs.write(lp, keep)
+      }
+    } catch {
+      $.ui.log(`지난 기록을 옮기지 못했습니다(${m.name}).`)
+    }
+  }
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const ran = await next(e)
@@ -113,6 +274,40 @@ export const register: Register = on => {
       }
     }
     // 보는 화면, 버튼, 우체통은 HTML 상황판으로 옮겼다. 이 패널은 /상황판 으로만 열리는 보기 전용 화면이다.
+    // 지금 시각을 알려 주는 도구(직원, 과장, 시스템 구축 담당 모두 쓴다)
+    try {
+      await $.tool.register({
+        name: 'now',
+        description: '지금 한국 시각을 알려 줍니다(YYYY-MM-DD HH:MM). 기억 노트 항목, 작업 기록, 회의 발언에 시각을 적을 때 씁니다.',
+        inputSchema: { type: 'object', properties: {} },
+        isDeferred: false,
+      })
+    } catch {
+      $.ui.log('시각 도구를 등록하지 못했습니다.')
+    }
+    if (ROLE === 'lead') {
+      try {
+        await splitMonths($, await getRoot($))
+      } catch {
+        $.ui.log('지난 기록 나누기를 하지 못했습니다.')
+      }
+    }
+    return ran
+  })
+
+  on('tool.run', { tool: NOW_TOOL }, async () => ({ result: `지금 시각: ${kstLong()}` }))
+
+  // 직원이 보고를 마칠 때 노트를 고치지 않았으면 과장에게 알린다
+  on('agent.report', async ($, e, next) => {
+    const ran = await next(e)
+    try {
+      const mind = minds.get(e.agentId)
+      if (mind && mind.workAt > mind.noteAt && 'text' in ran && typeof ran.text === 'string') {
+        return { ...ran, text: `${ran.text}\n\n[장치 알림] 이 직원은 마지막 작업 뒤 기억 노트를 고치지 않았습니다. 다시 불러 노트를 고치게 하십시오.` }
+      }
+    } catch {
+      // 알림을 못 붙여도 보고는 그대로 보낸다
+    }
     return ran
   })
 
@@ -133,6 +328,9 @@ export const register: Register = on => {
   // ── 접근 차단 ──
   on('tool.call', async ($, e, next) => {
     const input = e as unknown as Record<string, unknown>
+    // 장치가 직접 부른 노트 사본 호출은 검사하지 않는다(그 한 건만)
+    const dk = callKey(e.tool, input)
+    if (e.agentId === undefined && deviceCalls.delete(dk)) return next(e)
     const r = await getRoot($)
     const who = await whoOf($, e.agentId)
     const cur = await readJson<{ stage?: string }>($, `${r}/company/current.json`, {})
@@ -153,8 +351,28 @@ export const register: Register = on => {
         return { deny: `[접근 차단] ${verdict.reason} 부장님이 허가하지 않았습니다.` }
       }
     }
+    const n = await noteWho($, r, who, e.agentId)
+    if (n) {
+      const why = await noteGate($, r, n, e.tool, input, cwd)
+      if (why) return { deny: `[기억 노트] ${why}` }
+    }
     const ran = await next(e)
     if (WRITES.has(e.tool)) await bump($)
+    if (n && !('deny' in ran && ran.deny) && !(ran as { isError?: boolean }).isError) {
+      const p = relOf(r, cwd, input)
+      const mind = mindOf(n.key)
+      if (p === noteFile(n.name)) {
+        if (e.tool === 'Read') mind.read = true
+        else if (FILE_TOOLS.has(e.tool)) {
+          mind.read = true
+          mind.noteAt = ++seq
+          const extra = await afterNote($, r, n)
+          if (extra.length) return { ...ran, context: [...(ran.context ?? []), ...extra] } as typeof ran
+        }
+      } else if (FILE_TOOLS.has(e.tool) && isWork(n, p)) {
+        mind.workAt = ++seq
+      }
+    }
     return ran
   }).catch(($, e, next) => {
     if (next.called) return next(e)
