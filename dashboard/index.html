@@ -623,8 +623,8 @@ function logs(){
     const shown=rows.filter(r=>(!slWho||r.who===slWho)&&(!slSes||r.s===slSes));
     document.getElementById('logsub').textContent=`${slDay} · ${shown.length}건 · 부장님만 봅니다`;
     const opt=(v,cur,all)=>`<option value=""${cur?'':' selected'}>${all}</option>`+v.map(x=>`<option${x===cur?' selected':''}>${esc(x)}</option>`).join('');
-    html=`<div class="rk slc"><button data-d="-1" aria-label="전날">◀</button><b>${esc(slDay)}</b><button data-d="1" aria-label="다음 날">▶</button><select aria-label="누가">${opt(whos,slWho,'모든 사람')}</select><select aria-label="세션">${opt(sess,slSes,'모든 세션')}</select><span>최근 순</span></div>`
-      +(shown.length?`<table class="sl"><tr><th>시각</th><th>누가</th><th>한 일</th><th>대상</th><th>결과</th></tr>${shown.slice(0,500).map(r=>`<tr${/^막힘|실패/.test(r.result)?' class="bad"':''}><td>${esc(r.t)}</td><td>${esc(r.who)}</td><td>${esc(r.act)}</td><td>${esc(r.target)}</td><td>${esc(r.result)}</td></tr>`).join('')}</table>${shown.length>500?'<p class="empty">최근 500건만 보입니다. 사람이나 세션을 골라 좁혀 보십시오.</p>':''}`
+    html=`<div class="rk slc"><button data-d="-1" aria-label="전날">◀</button><b>${esc(slDay)}</b><button data-d="1" aria-label="다음 날">▶</button><select aria-label="담당">${opt(whos,slWho,'모든 사람')}</select><select aria-label="세션">${opt(sess,slSes,'모든 세션')}</select><span>최근 순</span></div>`
+      +(shown.length?`<table class="sl"><tr><th>시각</th><th>담당</th><th>한 일</th><th>대상</th><th>결과</th></tr>${shown.slice(0,500).map(r=>`<tr${/^막힘|실패/.test(r.result)?' class="bad"':''}><td>${esc(r.t)}</td><td>${esc(r.who)}</td><td>${esc(r.act)}</td><td>${esc(r.target)}</td><td>${esc(r.result)}</td></tr>`).join('')}</table>${shown.length>500?'<p class="empty">최근 500건만 보입니다. 사람이나 세션을 골라 좁혀 보십시오.</p>':''}`
       :`<p class="empty">${slWait?'불러오는 중입니다.':'이 날의 시스템 기록이 없습니다. 기록은 일을 마칠 때마다 묶어서 올라옵니다.'}</p>`);
     ch.innerHTML=html;
     ch.querySelectorAll('.slc [data-d]').forEach(b=>b.onclick=()=>slShift(+b.dataset.d));
