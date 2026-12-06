@@ -28,6 +28,14 @@
     R(sx - 1, sy - 1, w + 2, 14, '#3a3048'); R(sx, sy, w, 12, '#fdf6e6'); R(sx, sy, w, 1, '#ffffff');
     text(dir === 'left' ? `◀ ${label}` : `${label} ▶`, x, sy + 2, '#3a3048', 8);
   }
+  // 화장실 문 표지판(남자 파랑, 여자 빨강). x는 문 가운데, y는 판의 위끝(장면 단위)
+  function wcSign(x, y, female) {
+    const w = '#ffffff';
+    R(x - 7, y - 1, 14, 16, '#3a2a1e'); R(x - 6, y, 12, 14, female ? '#d2475a' : '#3a6fd0');
+    R(x - 1, y + 2, 2, 2, w);
+    if (female) { R(x - 2, y + 5, 4, 1, w); R(x - 3, y + 6, 6, 2, w); R(x - 4, y + 8, 8, 2, w) } else R(x - 2, y + 5, 4, 5, w);
+    R(x - 2, y + 10, 1, 2, w); R(x + 1, y + 10, 1, 2, w);
+  }
   // 윗몸만 그린다(앉은 자리). 그림 파일 캐릭터는 두 배 크기라 원본에서 두 배로 잘라 온다
   function upper(id, x, top, rows, o) { const sp = Chars.sprite(id, o), k = sp.width / 40; g.drawImage(sp, 0, 0, 40 * k, rows * k, Math.round(x - 20), Math.round(top), 40, rows) }
   function cupAt(x, y) { R(x, y, 5, 6, '#3a3048'); R(x + 1, y + 1, 3, 4, '#ffffff'); R(x + 1, y + 1, 3, 1, '#6a3a1a'); px(x + 2, y - 2, 'rgba(255,255,255,.7)'); px(x + 3, y - 4, 'rgba(255,255,255,.5)') }
@@ -116,6 +124,7 @@
   const stool = x => ({ x, sit: [x - 1, 537], top: 415, cut: 519, z: 545, stop: 640, tag: 600, o: 'back', path: [[500, LT], [500, 680], [x, 680]] });
   // act: 그 자리에서 하는 일(앉아 쉬며 대화 seat, 탕비실 pantry, 자판기 vend, TV tv, 화장실 toilet). grp: 가까이 앉은 자리 묶음
   // face: 'back'이면 선 사람이 벽(기계, TV)을 보고 선다. hide: 도착하면 문 안으로 들어가 보이지 않는다(화장실)
+  // sex: 화장실 구분(왼쪽 문 남자, 오른쪽 문 여자, 부장 지시 2026-12-06). 한 화장실에 두 사람까지 들어간다
   // 0~10번은 예전 번호를 그대로 둔다(즐겨 가는 자리 번호)
   const stand = (x, y, act, more = {}) => ({ stand: 1, x, y, act, face: 'back', path: [[x, LT]], ...more });
   const REST = [
@@ -130,7 +139,8 @@
     stand(381, 402, 'pantry', { grp: 'kitchen', what: 'coffee' }), stand(283, 402, 'pantry', { grp: 'kitchen', what: 'snack' }),
     stand(850, 405, 'tv', { grp: 'tv' }), stand(940, 405, 'tv', { grp: 'tv' }),
     stand(1339, 405, 'vend', { grp: 'vend', what: 'snack' }),
-    stand(1497, 398, 'toilet', { hide: 1 }), stand(1600, 398, 'toilet', { hide: 1 }),
+    stand(1497, 398, 'toilet', { hide: 1, sex: '남' }), stand(1600, 398, 'toilet', { hide: 1, sex: '여' }),
+    stand(1497, 398, 'toilet', { hide: 1, sex: '남' }), stand(1600, 398, 'toilet', { hide: 1, sex: '여' }),
   ].map(s => spot({ ...s, map: 'lounge' }));
 
   // ── 포탈 ──
@@ -198,6 +208,7 @@
     const look = p => ({ talk: p.talk, blink: p.blink });
     const a = ART[map];
     bg(ctx, map, st);
+    if (map === 'lounge') { wcSign(687, 92, false); wcSign(738, 92, true) }
     if (a.ready && a.fg) for (const P of a.pieces) add(P.z, () => g.drawImage(a.fg, P.sx, 0, P.w, P.h, P.x / 2, P.y / 2, P.w / 2, P.h / 2));
     // 포탈: 그림 속 포탈에 반짝임과 안내판을 덧그린다
     for (const q of PORTALS[map]) add(q.y, () => {

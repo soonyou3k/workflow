@@ -51,7 +51,7 @@ html,body{height:100%;word-break:keep-all;overflow-wrap:anywhere}body{overflow:h
 .bub.talk{background:var(--gold)}
 /* 회의 중 발언: 지금 말하는 직원의 말풍선은 조금 넓게, 세 줄까지(옆자리 이름표를 가리지 않는 폭). 발언을 준비하는 직원은 옅은 말풍선 */
 .tag .bub.talk{max-width:calc(112px*var(--u));white-space:normal;text-align:left}.bub.talk>i{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;white-space:normal;word-break:keep-all}
-.dmg{position:absolute;left:50%;top:0;z-index:5;pointer-events:none;font-weight:bold;font-size:calc(13px*var(--u));line-height:1;color:#7dff8a;text-shadow:1px 0 #000,-1px 0 #000,0 1px #000,0 -1px #000,0 2px #000;animation:dmg 1.9s ease-out forwards}
+.dmg{position:absolute;left:50%;top:0;z-index:5;pointer-events:none;white-space:nowrap;font-weight:bold;font-size:calc(11px*var(--u));line-height:1;color:#7dff8a;text-shadow:1px 0 #000,-1px 0 #000,0 1px #000,0 -1px #000,0 2px #000;animation:dmg 1.9s ease-out forwards}
 .dmg.minus{color:#ff6b6b}.dmg.zero{color:#e4e4e4}
 @keyframes dmg{0%{transform:translate(-50%,0) scale(.5);opacity:0}12%{transform:translate(-50%,calc(-8px*var(--u))) scale(1.35);opacity:1}28%{transform:translate(-50%,calc(-12px*var(--u))) scale(1)}70%{opacity:1}100%{transform:translate(-50%,calc(-34px*var(--u)));opacity:0}}
 @media (prefers-reduced-motion:reduce){.dmg{animation:none;transform:translate(-50%,calc(-14px*var(--u)))}}
@@ -341,7 +341,8 @@ const stayOf=(p,r)=>rnd(...STAY[Office.REST[r].act||'seat'])*(.8+(hashOf(p.id+'s
 function pickAct(p){const ws=tasteOf(p),sum=ws.reduce((a,[,w])=>a+w,0);let x=Math.random()*sum;for(const[a,w]of ws){if((x-=w)<0)return a}return 'seat'}
 function pickRest(p,taken,first,out){
   const R=Office.REST,free=R.map((s,i)=>i).filter(i=>!taken.has(i));if(!free.length)return 0;
-  let act=first?'seat':pickAct(p),pool=free.filter(i=>R[i].act===act);
+  // 화장실은 자기 성별 쪽만 쓴다
+  let act=first?'seat':pickAct(p),pool=free.filter(i=>R[i].act===act&&(!R[i].sex||!p.gender||R[i].sex===p.gender));
   if(!pool.length){act='seat';pool=free.filter(i=>R[i].act==='seat');if(!pool.length)pool=free}
   if(act==='seat'){
     const restAt=q=>out&&out[q.id]?out[q.id]:q.spot;
@@ -573,10 +574,10 @@ function liveTalk(){if(!db||!owner)return;const d=kstNow().text.slice(0,10);if(d
     for(const x of q.docs){if(!x.exists)continue;const ls=x.data().lines||[],from=liveSeen[x.id]||0;liveSeen[x.id]=ls.length;if(first)continue;
       for(const l of ls.slice(from)){if(l.kind==='말')SAY[String(l.from).split(' ').pop()]={parts:sayParts(l.text,l.whisper),whisper:!!l.whisper,at:performance.now()};
         else if(l.kind==='느낌')popNum(String(l.from).split(' ').pop(),Number(l.delta)||0)}}},()=>{})}
-// 대화 뒤 느낌을 남긴 사람 머리 위에 친밀도 변화(+1, ±0, −1)를 띄운다
+// A가 B와 대화한 뒤 느낌을 남기면 A 머리 위에 A의 B에 대한 친밀도 변화(친밀도 +1, ±0, −1)를 띄운다
 function popNum(name,d){const p=people.find(x=>x.name===name);if(!p)return;const tag=ov.querySelector(`.tag[data-t="${CSS.escape(p.id)}"]`);if(!tag)return;
-  const n=document.createElement('b');n.className='dmg'+(d>0?'':d<0?' minus':' zero');n.textContent=d>0?'+'+d:d<0?'−'+(-d):'±0';
-  n.setAttribute('aria-label',`${p.name} 친밀도 ${n.textContent}`);tag.appendChild(n);setTimeout(()=>n.remove(),2000)}
+  const n=document.createElement('b');n.className='dmg'+(d>0?'':d<0?' minus':' zero');n.textContent='친밀도 '+(d>0?'+'+d:d<0?'−'+(-d):'±0');
+  n.setAttribute('aria-label',`${p.name} ${n.textContent}`);tag.appendChild(n);setTimeout(()=>n.remove(),2000)}
 setInterval(liveTalk,60000);
 function logs(){
   const tabs=owner&&db?['업무 기록','회의록','수치 변동','대화 기록','시스템 기록']:['업무 기록','회의록','수치 변동'];if(!tabs.includes(ltab))ltab=tabs[0];
