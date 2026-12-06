@@ -51,6 +51,10 @@ html,body{height:100%;word-break:keep-all;overflow-wrap:anywhere}body{overflow:h
 .bub.talk{background:var(--gold)}
 /* 회의 중 발언: 지금 말하는 직원의 말풍선은 조금 넓게, 세 줄까지(옆자리 이름표를 가리지 않는 폭). 발언을 준비하는 직원은 옅은 말풍선 */
 .tag .bub.talk{max-width:calc(112px*var(--u));white-space:normal;text-align:left}.bub.talk>i{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;white-space:normal;word-break:keep-all}
+.dmg{position:absolute;left:50%;top:0;z-index:5;pointer-events:none;font-weight:bold;font-size:calc(13px*var(--u));line-height:1;color:#7dff8a;text-shadow:1px 0 #000,-1px 0 #000,0 1px #000,0 -1px #000,0 2px #000;animation:dmg 1.9s ease-out forwards}
+.dmg.minus{color:#ff6b6b}.dmg.zero{color:#e4e4e4}
+@keyframes dmg{0%{transform:translate(-50%,0) scale(.5);opacity:0}12%{transform:translate(-50%,calc(-8px*var(--u))) scale(1.35);opacity:1}28%{transform:translate(-50%,calc(-12px*var(--u))) scale(1)}70%{opacity:1}100%{transform:translate(-50%,calc(-34px*var(--u)));opacity:0}}
+@media (prefers-reduced-motion:reduce){.dmg{animation:none;transform:translate(-50%,calc(-14px*var(--u)))}}
 .bub.prep{background:#dfe3ff;color:#3b4270}.bub.talk.wh{background:#e6e0f5;color:#4a3f6b;font-style:italic}.tag:has(.bub.talk){z-index:3}
 /* 보고 알림 */
 .notice{position:absolute;top:96px;left:50%;translate:-50% 0;z-index:8;display:flex;gap:8px;align-items:center;background:#fffbea;color:#26201a;border:2px solid #000;box-shadow:0 4px 0 #05060d;padding:7px 8px 7px 12px;font-size:13px;max-width:min(560px,calc(100% - 28px));animation:ring .5s ease-in-out 4}
@@ -316,22 +320,28 @@ function spots(list){
     rest.push(p)}
   // 쉬는 사람: 지금 하고 있는 활동 자리를 지키고, 새로 온 사람은 앉을 자리를 고른다
   for(const p of rest){const pl=PLAN[p.id];if(pl&&Office.REST[pl.rest]&&!taken.has(pl.rest)){taken.add(pl.rest);out[p.id]={map:'lounge',rest:pl.rest}}}
-  for(const p of rest){if(out[p.id])continue;const r=pickRest(p,taken,true,out);taken.add(r);
-    PLAN[p.id]={rest:r,until:Date.now()+rnd(...STAY[Office.REST[r].act||'seat'])*1000};out[p.id]={map:'lounge',rest:r}}
+  for(const p of rest){if(out[p.id])continue;const o=people.find(x=>x.id===p.id),was=o&&o.spot||saved[p.id];
+    const r=was&&was.map==='lounge'&&Office.REST[was.rest]&&!taken.has(was.rest)?was.rest:pickRest(p,taken,true,out);taken.add(r);
+    PLAN[p.id]={rest:r,until:Date.now()+stayOf(p,r)*rnd(.25,1)*1000};out[p.id]={map:'lounge',rest:r}}
   return out;
 }
 // ── 휴게 공간 활동(임시 연출, 부장 지시 2026-12-06) ──
 // 쉬는 사람은 자리에 앉아 쉬기, 탕비실, TV, 자판기, 화장실을 번갈아 한다. 시간이 되면 다음 활동으로 걸어간다.
 // 앉을 자리는 (1) 쉬고 있는 동료 가운데 친밀도가 50보다 높은 사람 곁에 절반의 확률로 (2) 열에 일곱은 즐겨 가는 자리 (3) 아무 빈자리 순으로 고른다.
+// 사람마다 좋아하는 활동과 머무는 시간이 다르고, 일어서는 때도 저마다 다르다(한꺼번에 움직이지 않는다).
 // 실제로 말을 하고 있으면 자리를 뜨지 않는다. 대화 내용은 저장 공간 talk/ 의 실제 말만 보여 준다(지어낸 말은 넣지 않는다)
 const ACTS=[['seat',.38],['pantry',.22],['tv',.14],['vend',.14],['toilet',.12]];
 const STAY={seat:[45,90],pantry:[20,45],tv:[30,60],vend:[10,20],toilet:[15,30]};
 const PLAN={};
 const rnd=(a,b)=>a+Math.random()*(b-a);
-function pickAct(){let x=Math.random();for(const[a,w]of ACTS){if((x-=w)<0)return a}return 'seat'}
+const hashOf=s=>{let h=7;for(const ch of String(s))h=(h*31+ch.charCodeAt(0))>>>0;return h};
+// 사람마다 활동 취향(가중치 0.5~1.5배)과 머무는 시간(0.8~1.2배)이 다르다
+const tasteOf=p=>{const h=hashOf(p.id);return ACTS.map(([a,w],i)=>[a,w*(.5+((h>>>(i*5))&31)/31)])};
+const stayOf=(p,r)=>rnd(...STAY[Office.REST[r].act||'seat'])*(.8+(hashOf(p.id+'s')%41)/100);
+function pickAct(p){const ws=tasteOf(p),sum=ws.reduce((a,[,w])=>a+w,0);let x=Math.random()*sum;for(const[a,w]of ws){if((x-=w)<0)return a}return 'seat'}
 function pickRest(p,taken,first,out){
   const R=Office.REST,free=R.map((s,i)=>i).filter(i=>!taken.has(i));if(!free.length)return 0;
-  let act=first?'seat':pickAct(),pool=free.filter(i=>R[i].act===act);
+  let act=first?'seat':pickAct(p),pool=free.filter(i=>R[i].act===act);
   if(!pool.length){act='seat';pool=free.filter(i=>R[i].act==='seat');if(!pool.length)pool=free}
   if(act==='seat'){
     const restAt=q=>out&&out[q.id]?out[q.id]:q.spot;
@@ -343,15 +353,21 @@ function pickRest(p,taken,first,out){
   return pool[Math.floor(Math.random()*pool.length)];
 }
 // 활동 시간이 다 된 사람을 다음 활동으로 보낸다(질문 답변 중에는 아무도 움직이지 않는다)
+// 한 번에 한 사람만 일어선다. 다음 사람은 몇 초 뒤에 일어선다.
+// 화면을 내려 두었거나 질문 답변으로 멈춘 사이 시간이 지난 사람은 한꺼번에 움직이지 않도록 저마다 다른 때로 다시 잡는다
+let nextGo=0;
 function rotate(){if(!D||D.hold)return;const now=Date.now(),R=Office.REST;
   const taken=new Set(people.filter(p=>p.spot&&p.spot.map==='lounge').map(p=>p.spot.rest));
   for(const p of people){if(!p.spot||p.spot.map!=='lounge'||walking(p))continue;
-    const pl=PLAN[p.id]||(PLAN[p.id]={rest:p.spot.rest,until:now+rnd(...STAY[R[p.spot.rest].act||'seat'])*1000});
+    const pl=PLAN[p.id]||(PLAN[p.id]={rest:p.spot.rest,until:now+stayOf(p,p.spot.rest)*rnd(.25,1)*1000});
     if(sayNow(p)){pl.until=Math.max(pl.until,now+15000);continue}
     if(now<pl.until)continue;
+    if(now-pl.until>4000){pl.until=now+rnd(1,30)*1000;continue}
+    if(now<nextGo){pl.until=nextGo+rnd(.5,6)*1000;continue}
     taken.delete(p.spot.rest);const r=pickRest(p,taken,false);taken.add(r);
-    const ns={map:'lounge',rest:r};PLAN[p.id]={rest:r,until:now+(rnd(...STAY[R[r].act||'seat'])+8)*1000};
+    const ns={map:'lounge',rest:r};PLAN[p.id]={rest:r,until:now+(stayOf(p,r)+8)*1000};
     if(r===p.spot.rest)continue;
+    nextGo=now+rnd(2,5)*1000;
     if(reduce){p.spot=ns;const a=approach(ns);p.pos={...a[a.length-1]};p.path=[]}else{p.path=route(p.spot,ns);p.spot=ns}}
   try{localStorage.setItem('office-spots',JSON.stringify(Object.fromEntries(people.map(p=>[p.id,p.spot]))))}catch(e){}
 }
@@ -555,7 +571,12 @@ function liveTalk(){if(!db||!owner)return;const d=kstNow().text.slice(0,10);if(d
   if(typeof liveUnsub==='function'){try{liveUnsub()}catch(e){}}liveSeen=null;
   liveUnsub=db.collection('talk').where('day','==',d).onSnapshot(q=>{const first=liveSeen===null;if(first)liveSeen={};
     for(const x of q.docs){if(!x.exists)continue;const ls=x.data().lines||[],from=liveSeen[x.id]||0;liveSeen[x.id]=ls.length;if(first)continue;
-      for(const l of ls.slice(from))if(l.kind==='말')SAY[String(l.from).split(' ').pop()]={parts:sayParts(l.text,l.whisper),whisper:!!l.whisper,at:performance.now()}}},()=>{})}
+      for(const l of ls.slice(from)){if(l.kind==='말')SAY[String(l.from).split(' ').pop()]={parts:sayParts(l.text,l.whisper),whisper:!!l.whisper,at:performance.now()};
+        else if(l.kind==='느낌')popNum(String(l.from).split(' ').pop(),Number(l.delta)||0)}}},()=>{})}
+// 대화 뒤 느낌을 남긴 사람 머리 위에 친밀도 변화(+1, ±0, −1)를 띄운다
+function popNum(name,d){const p=people.find(x=>x.name===name);if(!p)return;const tag=ov.querySelector(`.tag[data-t="${CSS.escape(p.id)}"]`);if(!tag)return;
+  const n=document.createElement('b');n.className='dmg'+(d>0?'':d<0?' minus':' zero');n.textContent=d>0?'+'+d:d<0?'−'+(-d):'±0';
+  n.setAttribute('aria-label',`${p.name} 친밀도 ${n.textContent}`);tag.appendChild(n);setTimeout(()=>n.remove(),2000)}
 setInterval(liveTalk,60000);
 function logs(){
   const tabs=owner&&db?['업무 기록','회의록','수치 변동','대화 기록','시스템 기록']:['업무 기록','회의록','수치 변동'];if(!tabs.includes(ltab))ltab=tabs[0];
@@ -585,7 +606,7 @@ function logs(){
     const shown=rows.filter(r=>(!tkRoom||r.room===tkRoom)&&(!tkWho||r.from===tkWho||(r.to||[]).includes(tkWho)));
     document.getElementById('logsub').textContent=`${tkDay} · ${shown.length}건 · 부장님만 봅니다`;
     const opt=(v,cur,all)=>`<option value=""${cur?'':' selected'}>${all}</option>`+v.map(x=>`<option${x===cur?' selected':''}>${esc(x)}</option>`).join('');
-    const said=r=>r.kind==='느낌'?`<span style="color:#9aa3c9">[느낌 · ${esc(r.about)}에게 ${esc(r.feel)}, 친밀도 ${r.delta>0?'+':''}${esc(r.delta)}]</span> ${esc(r.text)}`:`${r.urgent?'<b style="color:#f2c45c">(급함)</b> ':''}${esc(r.text)}`;
+    const said=r=>r.kind==='느낌'?`<span style="color:#9aa3c9">[느낌 · ${esc(r.about)}에게 ${esc(r.feel)}, 친밀도 ${r.delta>0?'+':''}${esc(r.delta)}]</span> ${esc(r.text)}`:`${r.urgent?'<b style="color:#f2c45c">(급함)</b> ':''}${r.auto?'<span style="color:#9aa3c9">(일하는 중이라 장치가 대신 답함)</span> ':''}${esc(r.text)}`;
     html=`<div class="rk slc"><button data-d="-1" aria-label="전날">◀</button><b>${esc(tkDay)}</b><button data-d="1" aria-label="다음 날">▶</button><select aria-label="방">${opt(['회의실','사무실','휴게 공간'],tkRoom,'모든 방')}</select><select aria-label="사람">${opt(whos,tkWho,'모든 사람')}</select><span>최근 순</span></div>`
       +(shown.length?`<table class="sl"><tr><th>시각</th><th>방</th><th>말한 사람</th><th>들은 사람</th><th>말</th></tr>${shown.slice(0,500).map(r=>`<tr${r.whisper?' class="wh"':''}><td>${esc(r.t)}</td><td>${esc(r.room)}</td><td>${esc(r.from)}</td><td>${r.kind==='느낌'?'-':r.whisper?'귓속말 → '+esc((r.to||[]).join(', ')):esc((r.to||[]).join(', ')||'(아무도 없음)')}</td><td>${said(r)}</td></tr>`).join('')}</table>${shown.length>500?'<p class="empty">최근 500건만 보입니다. 방이나 사람을 골라 좁혀 보십시오.</p>':''}`
       :`<p class="empty">${tkWait?'불러오는 중입니다.':'이 날의 대화가 없습니다. 과장과 직원이 말을 하면 바로 올라옵니다.'}</p>`);

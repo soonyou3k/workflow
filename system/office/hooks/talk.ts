@@ -70,6 +70,7 @@ export type TalkLine = {
   about?: string // 느낌: 상대
   feel?: Feel
   delta?: number
+  auto?: boolean // 장치가 대신 한 말(과장이 일하는 중일 때 '잠시만요.')
 }
 
 // 일하는 중인 사람에게 전할 말의 앞머리, 쉬는 사람에게 전할 말의 앞머리

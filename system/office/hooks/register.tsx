@@ -387,6 +387,7 @@ async function splitMonths($: EngineInterface, r: string) {
 // - 쉬고 있는 직원 에이전트는 장치가 말을 보내 깨운다. 그렇게 깨운 차례의 마지막 답은 장치가 거두어 과장에게 가지 않는다.
 // - 일하는 중인 직원에게는 작업 단위(보고)를 마친 뒤 모아서 전한다. 급한 말(urgent)은 바로 전한다.
 // - 과장(메인)에게는 메인 대화에 붙인다. 일하는 중이면 그 차례가 끝날 때, 급한 말은 바로 붙인다.
+//   과장이 일하는 중이면 장치가 말을 건 직원에게 과장 대신 '잠시만요.'라고 답한다(차례마다 한 사람에 한 번, 부장 지시 2026-12-06).
 // - 모든 말은 system/대화기록/<달>/<날>.jsonl 에 남기고 저장 공간 talk/ 에 올린다(부장과 시스템 구축 담당만 봄).
 type Held = { lines: TalkLine[]; notes: string[] }
 const chatRuns = new Set<string>() // 장치가 대화로 깨운 에이전트(그 차례의 답은 거둔다)
@@ -394,6 +395,7 @@ const held = new Map<string, Held>() // 일하는 중이라 미뤄 둔 말(사�
 const convs = new Map<string, { count: number; last: number }>()
 const talked = new Map<string, Set<string>>() // 이름 → 느낌을 남길 수 있는 상대(함께 대화한 뒤 아직 느낌을 안 남김)
 let mainBusy = false
+const waitSaid = new Set<string>() // 과장이 이번 차례에 이미 '잠시만요.'라고 답한 직원(차례가 끝나면 비운다)
 let talkChain: Promise<void> = Promise.resolve()
 const talkFile = (r: string, day: string) => `${r}/${TALK_DIR}/${day.slice(0, 7)}/${day.slice(8)}.jsonl`
 
@@ -579,7 +581,17 @@ async function talkRun($: EngineInterface, agentId: string | undefined, input: R
     }
   }
   const heard = h.list.length ? h.list.map(plabel).join(', ') : '없음(같은 방에 아무도 없습니다)'
-  return [`${whisper ? '귓속말을' : '말을'} 전했습니다. 들은 사람: ${heard}`, ...(boss && boss.id === me.id ? [longText(conv.count)] : [])].join('\n')
+  const out = [`${whisper ? '귓속말을' : '말을'} 전했습니다. 들은 사람: ${heard}`, ...(boss && boss.id === me.id ? [longText(conv.count)] : [])]
+  // 과장에게 건 말인데 과장이 일하는 중이면 과장 대신 '잠시만요.'라고 답한다(급한 말은 바로 전해지므로 답하지 않는다).
+  // 과장에게 건 말: 과장에게 한 귓속말, 과장 혼자 들은 말, 과장을 부른 말
+  const lead = h.list.find(p => p.lead)
+  const toLead = !!lead && (whisper || h.list.length === 1 || say.includes('과장') || say.includes(lead.name))
+  if (lead && toLead && !me.lead && mainBusy && !urgent && !waitSaid.has(me.id)) {
+    waitSaid.add(me.id)
+    recordTalk($, r, { t: nowTime(), kind: '말', room: lead.room, from: plabel(lead), to: [plabel(me)], whisper, urgent: false, text: '잠시만요.', auto: true })
+    out.push(`${plabel(lead)}: "잠시만요." (과장이 일하는 중이라 작업을 마친 뒤 이 말을 듣습니다. 업무 관련이거나 급한 말이면 urgent를 true로 해 다시 말할 수 있습니다.)`)
+  }
+  return out.join('\n')
 }
 
 async function feelRun($: EngineInterface, agentId: string | undefined, input: Record<string, unknown>): Promise<string> {
@@ -714,6 +726,7 @@ export const register: Register = on => {
       }
       // 과장이 차례를 마쳤으면 미뤄 둔 말을 전한다
       mainBusy = false
+      waitSaid.clear()
       if (ROLE === 'lead') {
         try {
           const r = await getRoot($)
