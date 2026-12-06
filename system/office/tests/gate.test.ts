@@ -172,7 +172,7 @@ const sys = (stage = '아이디어 회의'): Ctx => ({ ...ctx(stage), role: 'sys
 const lc = (stage = '아이디어 회의'): Ctx => ({ ...ctx(stage), role: 'lead', slug: SLUG })
 const A = 'mcp__claude-artifacts__'
 
-test('시스템 세션: 과장 업무를 할 수 없다', async () => {
+test('시스템구축팀 세션: 과장 업무를 할 수 없다', async () => {
   const c = sys()
   for (const who of [lead, other]) {
     expect(await allowed(who, 'Agent', { subagent_type: 'office:seo-jimin', prompt: 'x' }, c)).toBe(false)
@@ -196,7 +196,7 @@ test('시스템 세션: 과장 업무를 할 수 없다', async () => {
   expect(await allowed(lead, 'Read', { file_path: '/r/projects/p/work/한도윤/01.md' }, lc('각자 기획'))).toBe(true)
 })
 
-test('시스템 세션: 시스템 업무는 할 수 있다', async () => {
+test('시스템구축팀 세션: 시스템 업무는 할 수 있다', async () => {
   const c = sys()
   expect(await allowed(lead, 'Edit', { file_path: '/r/system/office/hooks/gate.ts' }, c)).toBe(true)
   expect(await allowed(lead, 'Write', { file_path: '/r/system/requests/20261206-0110-order.md' }, c)).toBe(true)
@@ -211,12 +211,12 @@ test('시스템 세션: 시스템 업무는 할 수 있다', async () => {
   expect(await allowed(lead, `${A}watch`, { slug: 'another-artifact' }, c)).toBe(true)
   expect(await allowed(lead, 'Bash', { command: 'bash system/install-mod.sh system' }, c)).toBe(true)
   expect(await allowed(lead, 'Bash', { command: 'claude plugin test system/office' }, c)).toBe(true)
-  // 우체통과 메모장은 시스템 세션도 막힌다
+  // 우체통과 메모장은 시스템구축팀 세션도 막힌다
   expect(await allowed(lead, `${A}db_list`, { slug: SLUG, collection: 'mailbox' }, c)).toBe(false)
   expect(await allowed(lead, `${A}db_get`, { slug: SLUG, path: 'memos/m1' }, c)).toBe(false)
 })
 
-test('과장 세션: 시스템을 고칠 수 없다', async () => {
+test('기획팀 세션: 시스템을 고칠 수 없다', async () => {
   const c = lc()
   for (const who of [lead, other]) {
     expect(await allowed(who, 'Edit', { file_path: '/r/system/office/hooks/gate.ts' }, c)).toBe(false)
@@ -234,7 +234,7 @@ test('과장 세션: 시스템을 고칠 수 없다', async () => {
   }
 })
 
-test('과장 세션: 과장 업무와 상황판 자료 게시는 그대로 할 수 있다', async () => {
+test('기획팀 세션: 과장 업무와 상황판 자료 게시는 그대로 할 수 있다', async () => {
   const c = lc()
   expect(await allowed(lead, 'Write', { file_path: '/r/company/current.json' }, c)).toBe(true)
   expect(await allowed(lead, 'Write', { file_path: '/r/dashboard/data.json' }, c)).toBe(true)
@@ -259,7 +259,7 @@ test('두 세션 모두: 설치본을 고치거나 역할을 바꿀 수 없다',
   }
   expect(await allowed(lead, 'Bash', { command: 'bash system/install-mod.sh' }, sys())).toBe(false)
   expect(await allowed(lead, 'Bash', { command: 'bash system/install-mod.sh system' }, lc())).toBe(false)
-  // 역할을 지정하지 않은 장치(이전 설치본과 시험)는 과장 세션으로 본다
+  // 역할을 지정하지 않은 장치(이전 설치본과 시험)는 기획팀 세션으로 본다
   expect(await allowed(lead, 'Bash', { command: 'bash system/install-mod.sh system' })).toBe(false)
 })
 
@@ -283,7 +283,7 @@ test('허가 창: 역할 분리 차단만 부장 허가로 열 수 있다', asyn
     expect(await kind(lead, 'Edit', { file_path: '/root/.claude/dev-mods/x/office/hooks/role.ts' }, c)).toBe('deny')
     expect(await kind(lead, 'Write', { file_path: '/r/company/mailbox/a.md' }, c)).toBe('deny')
   }
-  // 시스템 세션의 한도윤 작업 폴더(각자 기획)도 직원 작업 폴더 원칙이라 무조건 막는다
+  // 시스템구축팀 세션의 한도윤 작업 폴더(각자 기획)도 직원 작업 폴더 원칙이라 무조건 막는다
   expect(await kind(lead, 'Read', { file_path: '/r/projects/p/work/한도윤/01.md' }, sys('각자 기획'))).toBe('deny')
   expect(await kind(lead, 'Bash', { command: 'bash system/install-mod.sh' }, sys())).toBe('deny')
   expect(await kind(jimin, 'Read', { file_path: '/r/projects/p/work/정태오/01.md' }, lc())).toBe('deny')
@@ -325,7 +325,7 @@ test('기억 노트: 과장은 자기 노트만, 그 밖의 에이전트는 막�
   expect(await allowed(lead, `${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: 'notes/han-doyun', data: {} }] }, c)).toBe(false)
 })
 
-test('기억 노트: 시스템 세션은 확인만 하고 고치지 않는다(허가로도 열리지 않음)', async () => {
+test('기억 노트: 시스템구축팀 세션은 확인만 하고 고치지 않는다(허가로도 열리지 않음)', async () => {
   const c = sys()
   expect(await allowed(lead, 'Read', { file_path: NOTE('서지민') }, c)).toBe(true)
   expect(await allowed(lead, 'Glob', { pattern: '*/노트.md', path: '/r/company/staff/기억' }, c)).toBe(true)
@@ -335,7 +335,7 @@ test('기억 노트: 시스템 세션은 확인만 하고 고치지 않는다(�
   expect(!w.allow && w.askable).toBeFalsy()
 })
 
-test('회의록 파일: 과장 세션은 회의별 회의록 파일을 올리고, 시스템 세션은 못 올린다', async () => {
+test('회의록 파일: 기획팀 세션은 회의별 회의록 파일을 올리고, 시스템구축팀 세션은 못 올린다', async () => {
   const mf = 'minutes/0123456789ab.json'
   expect(await allowed(lead, `${A}publish_files`, { slug: SLUG, files: [{ as: 'data.json' }, { as: mf }] }, lc())).toBe(true)
   expect(await allowed(lead, 'Write', { file_path: `/r/dashboard/${mf}` }, lc())).toBe(true)
@@ -410,13 +410,13 @@ test('시스템 기록·대화 기록: 명령줄은 폴더를 경로로 가리�
   for (const command of block) {
     if (!(await hard(lead, command, lc()))) wrong.push(`과장 막힘: ${command}`)
     if (!(await hard(other, command, lc()))) wrong.push(`그 밖의 에이전트 막힘: ${command}`)
-    if (!(await hard(other, command, sys()))) wrong.push(`시스템 세션의 그 밖의 에이전트 막힘: ${command}`)
+    if (!(await hard(other, command, sys()))) wrong.push(`시스템구축팀 세션의 그 밖의 에이전트 막힘: ${command}`)
     if (!(await hard(jimin, command))) wrong.push(`직원 막힘: ${command}`)
   }
   for (const command of block.slice(0, 4)) if (!(await allowed(lead, 'Bash', { command }, sys()))) wrong.push(`시스템구축팀 과장 통과: ${command}`)
   expect(wrong).toEqual([])
 
-  // 추적만 끊는 git rm --cached 는 기록 규칙에 걸리지 않는다. 과장 세션에서는 system/ 아래라 역할 분리(부장 허가)에 걸린다
+  // 추적만 끊는 git rm --cached 는 기록 규칙에 걸리지 않는다. 기획팀 세션에서는 system/ 아래라 역할 분리(부장 허가)에 걸린다
   for (const command of ['git rm -r --cached system/시스템기록', 'git rm -r --cached system/대화기록']) {
     expect(await allowed(lead, 'Bash', { command }, sys())).toBe(true)
     const v = await judge(lead, 'Bash', { command }, lc())
@@ -524,7 +524,7 @@ test('팀 연락 기록: 시스템구축팀 과장만 읽고, 누구도 고치�
 })
 
 test('명령줄 쓰기 검사: > 와 >> 는 바로 뒤에 오는 경로만 본다(따옴표 안의 비교 표시는 쓰기가 아니다)', async () => {
-  // 과장 세션: system/·dashboard/ 쓰기는 역할 분리(부장 허가 창)
+  // 기획팀 세션: system/·dashboard/ 쓰기는 역할 분리(부장 허가 창)
   const askable = async (command: string) => {
     const v = await judge(lead, 'Bash', { command }, lc())
     return !v.allow && !!v.askable
@@ -568,16 +568,16 @@ test('명령줄 쓰기 검사: > 와 >> 는 바로 뒤에 오는 경로만 본�
     'cat x >./system/연락기록/2026-12/06.jsonl',
     'echo hi > 연락기록/a',
   ]) {
-    if (!(await hard(command, sys()))) wrong.push(`시스템 세션에서 막혀야 함: ${command}`)
-    if (!(await hard(command, lc()))) wrong.push(`과장 세션에서 막혀야 함: ${command}`)
+    if (!(await hard(command, sys()))) wrong.push(`시스템구축팀 세션에서 막혀야 함: ${command}`)
+    if (!(await hard(command, lc()))) wrong.push(`기획팀 세션에서 막혀야 함: ${command}`)
   }
-  // 손으로 적는 연락 기록 문서로 보내는 쓰기는 기록 규칙이 아니라 역할 분리(과장 세션은 허가 창)
-  if (!(await allowed(lead, 'Bash', { command: 'echo hi >> system/기획팀연락기록.md' }, sys()))) wrong.push('시스템 세션 통과해야 함: 기획팀연락기록.md 쓰기')
-  if (!(await askable('echo hi >> system/기획팀연락기록.md'))) wrong.push('과장 세션 허가 창: 기획팀연락기록.md 쓰기')
+  // 손으로 적는 연락 기록 문서로 보내는 쓰기는 기록 규칙이 아니라 역할 분리(기획팀 세션은 허가 창)
+  if (!(await allowed(lead, 'Bash', { command: 'echo hi >> system/기획팀연락기록.md' }, sys()))) wrong.push('시스템구축팀 세션 통과해야 함: 기획팀연락기록.md 쓰기')
+  if (!(await askable('echo hi >> system/기획팀연락기록.md'))) wrong.push('기획팀 세션 허가 창: 기획팀연락기록.md 쓰기')
   expect(wrong).toEqual([])
 })
 
-test('시스템구축팀 사원: 시스템 세션에서만, system/·상황판 코드만 고치고 커밋·게시는 못 한다', async () => {
+test('시스템구축팀 사원: 시스템구축팀 세션에서만, system/·상황판 코드만 고치고 커밋·게시는 못 한다', async () => {
   const seojun: Who = { kind: 'sys', name: '임서준', rank: '사원', id: 'im-seojun' }
   const S = sys()
   const ok = async (tool: string, input: Record<string, unknown>) => (await judge(seojun, tool, input, S)).allow
@@ -586,12 +586,12 @@ test('시스템구축팀 사원: 시스템 세션에서만, system/·상황판 �
     return !v.allow && !v.askable
   }
   const CONTACTS = ['company', 'agents' + '.json'].join('/')
-  // 부르기: 시스템 세션만
+  // 부르기: 시스템구축팀 세션만
   expect(await allowed(lead, 'Agent', { subagent_type: 'office:im-seojun', prompt: 'x' }, sys())).toBe(true)
   const fromLead = await judge(lead, 'Agent', { subagent_type: 'office:im-seojun', prompt: 'x' }, lc())
   expect(!fromLead.allow && !fromLead.askable).toBe(true)
   expect((await judge(lead, 'Agent', { subagent_type: 'office:seo-jimin', prompt: 'x' }, sys())).askable).toBe(true)
-  // 과장 세션에서는 아무것도 못 한다
+  // 기획팀 세션에서는 아무것도 못 한다
   expect((await judge(seojun, 'Read', { file_path: '/r/system/README.md' }, lc())).allow).toBe(false)
 
   // 할 수 있는 일

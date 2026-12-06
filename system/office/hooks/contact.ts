@@ -1,6 +1,6 @@
 // 두 팀 과장 연락 기록(부장 지시, 2026-12-06). 작성: 시스템구축팀 사원 임서준
 //
-// 시스템구축팀 과장(시스템 세션)과 스토리기획팀 과장(과장 세션)이 다른 세션에 글을 보내는 도구(send_message)로
+// 시스템구축팀 과장(시스템구축팀 세션)과 스토리기획팀 과장(기획팀 세션)이 다른 세션에 글을 보내는 도구(send_message)로
 // 주고받은 글을 장치가 원문 그대로 남긴다. 보낸 쪽 세션만 남긴다(두 세션 모두 장치가 있으므로 양쪽 글이 다 남는다).
 // - 기록 파일: system/연락기록/YYYY-MM/DD.jsonl(장치만 쓴다. 저장소에 올리지 않는다)
 // - 상황판 저장 공간: contact/<YYYYMMDD>-<세션 역할>-<시작 줄 번호>. 두 세션이 같은 문서를 덮어쓰지 않게 역할을 경로에 넣는다
@@ -93,7 +93,7 @@ export function titleOf(text: string): string {
   return line ? line[1]! : ''
 }
 
-// 받는 사람: 세션 제목이 두 팀 과장 세션이면 그 과장, 아니면 세션 제목, 제목도 없으면 세션 번호
+// 받는 사람: 세션 제목이 두 팀 세션이면 그 과장, 아니면 세션 제목, 제목도 없으면 세션 번호
 export function receiver(title: string, sessionId: string): string {
   const t = title.trim().replace(/\s+/g, ' ').toLowerCase()
   const hit = RECEIVERS.find(([k]) => k === t)

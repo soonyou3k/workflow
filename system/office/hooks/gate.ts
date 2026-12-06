@@ -7,12 +7,12 @@
 // 과장과 그 밖의 에이전트는 mailbox/ 를 읽거나 쓸 수 없다. 우체통 파일(company/mailbox/)은 쓰지 않는다.
 // 과장과 그 밖의 에이전트는 직원 에이전트의 대화 기록(저장소 밖)도 읽을 수 없다.
 //
-// 세션 역할(부장 지시, 2026-12-06): 과장 세션(lead)과 시스템 세션(system)을 기능으로 나눈다.
+// 세션 역할(부장 지시, 2026-12-06): 기획팀 세션(lead)과 시스템구축팀 세션(system)을 기능으로 나눈다.
 // 시스템구축팀 과장은 스토리기획팀 과장 한도윤과 다른 사람이다.
-// - 시스템 세션은 과장 업무를 할 수 없다: 직원 에이전트 띄우기, 회사 기록(company/)과 업무 폴더(projects/) 쓰기,
+// - 시스템구축팀 세션은 과장 업무를 할 수 없다: 직원 에이전트 띄우기, 회사 기록(company/)과 업무 폴더(projects/) 쓰기,
 //   과장 전용 직원 에이전트 목록(company/agents.json) 읽기, 각자 기획 단계의 작업 폴더(한도윤 포함) 읽기,
 //   상황판 버튼 요청 받기와 답하기, 저장 공간의 요청·상태·회의록 쓰기, 상황판 자료(data.json) 올리기.
-// - 과장 세션은 시스템을 고칠 수 없다: system/ 와 상황판 코드·그림(dashboard/, data.json 제외) 쓰기,
+// - 기획팀 세션은 시스템을 고칠 수 없다: system/ 와 상황판 코드·그림(dashboard/, data.json 제외) 쓰기,
 //   상황판 페이지 코드 올리기와 기능 선언.
 // - 두 세션 모두 설치된 장치(.claude/dev-mods/)를 고치거나 역할을 바꿔 다시 설치할 수 없다.
 // 역할 분리 차단은 무조건 막지 않는다. 업무에 필요하면 채팅으로 수정 방안을 보고해 검토받고,
@@ -21,12 +21,12 @@
 // 명령줄(Bash)은 문자열 검사 수준이라 완전한 봉쇄가 아니다. 빈틈은 규칙으로 지킨다.
 //
 // 기억 노트(부장 지시, 2026-12-06): company/staff/기억/<이름>/ 은 그 사람만 읽고 쓴다.
-// 과장은 자기(한도윤) 노트만, 시스템 세션은 확인용으로 읽기만, 그 밖의 에이전트는 아무것도 못 한다.
+// 과장은 자기(한도윤) 노트만, 시스템구축팀 세션은 확인용으로 읽기만, 그 밖의 에이전트는 아무것도 못 한다.
 // 허가로도 열지 않는다. 상황판 저장 공간의 사본(notes/)은 장치만 쓰고, 과장은 자기 사본만 읽는다.
 //
 // 시스템 기록(부장 지시, 2026-12-06): 모두의 행동을 장치가 system/시스템기록/ 에 한 줄씩 남기고,
 // 묶어서 상황판 저장 공간 syslog/ 에 올린다(기록 폴더는 저장소에 올리지 않는다: 커밋 알림과 서로 부르는 문제).
-// 부장과 시스템구축팀 과장(시스템 세션)만 읽는다. 누구도 도구로 쓰거나 고치거나 지울 수 없다. 허가로도 열지 않는다.
+// 부장과 시스템구축팀 과장(시스템구축팀 세션)만 읽는다. 누구도 도구로 쓰거나 고치거나 지울 수 없다. 허가로도 열지 않는다.
 // 우체통과 메모장 행동은 기록하지 않는다(isPrivate).
 //
 // 직원 대화(부장 지시, 2026-12-06): 과장과 직원은 말하기(talk), 느낌 남기기(feel) 도구를 쓴다.
@@ -52,7 +52,7 @@ export const TALK_TOOL = 'mcp__office__talk'
 export const FEEL_TOOL = 'mcp__office__feel'
 
 export type Ctx = {
-  role?: Role // 이 세션의 역할(설치 때 정함). 없으면 과장 세션
+  role?: Role // 이 세션의 역할(설치 때 정함). 없으면 기획팀 세션
   root: string // 저장소 절대 경로, 끝에 / 없음
   cwd: string
   stage: string // company/current.json 의 stage
@@ -374,19 +374,19 @@ const SPAWN = new Set(['Agent', 'Task'])
 const DB_MUTATE = /^mcp__claude-artifacts__db_(write|str_replace)$/
 const ART = 'mcp__claude-artifacts__'
 const AGENTS_FILE = 'company/agents.json'
-// 과장 세션이 저장 공간에 쓰는 과장 업무 자리
+// 기획팀 세션이 저장 공간에 쓰는 과장 업무 자리
 const LEAD_DB = /^\/*(requests|status|minutes)(\/|$)/
 // 명령줄에서 시스템 파일과 상황판 코드에 쓰는 모양(sed -i, 리디렉션, tee, mv, cp, rm 등). data.json 은 과장 몫이라 뺀다
 const SYSTEM_WRITE_CMD = /(\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\btee\b|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bln\b)[^;&|\n]*?(?<![\w.-])(\.\/)?(system|dashboard)\/(?!data\.json\b)/
 // > 와 >> 는 바로 뒤(빈칸과 따옴표만 사이에 둠)에 오는 경로만 본다(앞에 폴더가 붙은 경로 포함).
-// 따옴표 안의 비교 표시(awk '... n>40{exit}' system/README.md)는 쓰기가 아니다(2026-12-06 과장 세션 허가 창 오작동)
+// 따옴표 안의 비교 표시(awk '... n>40{exit}' system/README.md)는 쓰기가 아니다(2026-12-06 기획팀 세션 허가 창 오작동)
 const SYSTEM_REDIRECT = />{1,2}\|?[\s'"]*(?:[^\s'";&|<>]*\/)?(?<![\w.-])(system|dashboard)\/(?!data\.json\b)/
 const writesSystem = (cmd: string) => SYSTEM_WRITE_CMD.test(cmd) || SYSTEM_REDIRECT.test(cmd)
 
-// 과장 세션이 올리는 상황판 자료: data.json 과 회의별 회의록 파일(minutes/<번호>.json, system/snapshot.py 가 만든다)
+// 기획팀 세션이 올리는 상황판 자료: data.json 과 회의별 회의록 파일(minutes/<번호>.json, system/snapshot.py 가 만든다)
 const isData = (as: unknown) => as === 'data.json' || (typeof as === 'string' && /^minutes\/[0-9a-f]{12}\.json$/.test(as))
 
-const roleName = (role: Role) => (role === 'system' ? '시스템 세션' : '과장 세션')
+const roleName = (role: Role) => (role === 'system' ? '시스템구축팀 세션' : '기획팀 세션')
 
 function judgeRole(tool: string, input: Record<string, unknown>, ctx: Ctx): Verdict {
   const role: Role = ctx.role ?? 'lead'
@@ -412,20 +412,20 @@ function judgeRole(tool: string, input: Record<string, unknown>, ctx: Ctx): Verd
   const slug = typeof input.slug === 'string' ? input.slug : undefined
   const onDashboard = ctx.slug !== undefined && slug === ctx.slug
 
-  // 시스템구축팀 사원은 시스템 세션만 부른다(기획팀과 별개, 부장 지시 2026-12-06)
+  // 시스템구축팀 사원은 시스템구축팀 세션만 부른다(기획팀과 별개, 부장 지시 2026-12-06)
   if (SPAWN.has(tool) && sysStaffOf(String(input.subagent_type ?? '')) !== null) {
-    return role === 'system' ? OK : no('시스템구축팀 사원은 시스템 세션에서만 부릅니다.')
+    return role === 'system' ? OK : no('시스템구축팀 사원은 시스템구축팀 세션에서만 부릅니다.')
   }
 
   if (role === 'system') {
     if (SPAWN.has(tool) && String(input.subagent_type ?? '').startsWith('office:')) {
-      return ask('시스템 세션은 직원 에이전트를 부를 수 없습니다(과장 업무).')
+      return ask('시스템구축팀 세션은 직원 에이전트를 부를 수 없습니다(과장 업무).')
     }
     if (FILE_WRITES.has(tool)) {
       const raw = targetOf(tool, input)
       const r = raw === undefined ? null : rel(normalize(raw, ctx.cwd), ctx.root)
       if (r !== null && (isUnder(r, 'company') || isUnder(r, 'projects'))) {
-        return ask('시스템 세션은 회사 기록(company/)과 업무 폴더(projects/)에 쓸 수 없습니다(과장 업무).')
+        return ask('시스템구축팀 세션은 회사 기록(company/)과 업무 폴더(projects/)에 쓸 수 없습니다(과장 업무).')
       }
     }
     const op = opOf(tool)
@@ -441,22 +441,22 @@ function judgeRole(tool: string, input: Record<string, unknown>, ctx: Ctx): Verd
       return ask('직원 에이전트 목록은 과장 전용입니다(명령줄 접근 차단).')
     }
     if (DB_MUTATE.test(tool) && dbPaths(input).some(p => typeof p === 'string' && LEAD_DB.test(p))) {
-      return ask('시스템 세션은 상황판 저장 공간의 요청, 직원 상태, 회의록을 쓸 수 없습니다(과장 업무).')
+      return ask('시스템구축팀 세션은 상황판 저장 공간의 요청, 직원 상태, 회의록을 쓸 수 없습니다(과장 업무).')
     }
     if (onDashboard && [`${ART}watch`, `${ART}reply_comment`, `${ART}resolve_comment`].includes(tool)) {
-      return ask('상황판 버튼 요청은 과장 세션이 받고 답합니다.')
+      return ask('상황판 버튼 요청은 기획팀 세션이 받고 답합니다.')
     }
     if (onDashboard && tool === `${ART}publish_files`) {
       const files = Array.isArray(input.files) ? (input.files as { as?: unknown }[]) : []
-      if (files.some(f => isData(f?.as))) return ask('상황판 자료(data.json, 회의록 파일)는 과장 세션이 올립니다.')
+      if (files.some(f => isData(f?.as))) return ask('상황판 자료(data.json, 회의록 파일)는 기획팀 세션이 올립니다.')
     }
     if (onDashboard && tool === `${ART}edit_version` && isData(input.path)) {
-      return ask('상황판 자료(data.json)는 과장 세션이 올립니다.')
+      return ask('상황판 자료(data.json)는 기획팀 세션이 올립니다.')
     }
     return OK
   }
 
-  // 과장 세션
+  // 기획팀 세션
   if (FILE_WRITES.has(tool)) {
     const raw = targetOf(tool, input)
     const r = raw === undefined ? null : rel(normalize(raw, ctx.cwd), ctx.root)
@@ -478,7 +478,7 @@ function judgeRole(tool: string, input: Record<string, unknown>, ctx: Ctx): Verd
       const files = Array.isArray(input.files) ? (input.files as { as?: unknown }[]) : []
       const removes = Array.isArray(input.remove) && input.remove.length > 0
       if (removes || input.mode === 'replace' || files.some(f => !isData(f?.as))) {
-        return ask('과장 세션은 상황판 자료(data.json, 회의록 파일)만 올립니다. 화면 코드는 시스템구축팀 과장이 올립니다.')
+        return ask('기획팀 세션은 상황판 자료(data.json, 회의록 파일)만 올립니다. 화면 코드는 시스템구축팀 과장이 올립니다.')
       }
     }
   }
@@ -557,7 +557,7 @@ function judgeStaffMailbox(who: { id: string }, input: Record<string, unknown>, 
 }
 
 // ── 시스템구축팀 사원 ──
-// 시스템 세션에서만 일한다. system/ 과 상황판 코드를 읽고 고치고 시험을 돌린다.
+// 시스템구축팀 세션에서만 일한다. system/ 과 상황판 코드를 읽고 고치고 시험을 돌린다.
 // 커밋·올리기·상황판 게시·장치 설치는 과장 몫이다(사원이 한 일은 늘 시스템구축팀 과장이 검토한 뒤 올린다).
 // 회사 기록·업무 폴더 쓰기, 다른 사람의 인사 파일과 기억 노트, 그 밖의 에이전트에게 막힌 것은 모두 막는다.
 const SYS_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'Bash', 'WebSearch', 'WebFetch', 'TodoWrite', 'SubagentHandback', 'ToolSearch', NOW_TOOL])
@@ -574,7 +574,7 @@ async function judgeSys(
   input: Record<string, unknown>,
   ctx: Ctx,
 ): Promise<Verdict> {
-  if (ctx.role !== 'system') return no('시스템구축팀 사원은 시스템 세션에서만 일합니다.')
+  if (ctx.role !== 'system') return no('시스템구축팀 사원은 시스템구축팀 세션에서만 일합니다.')
   if (!SYS_TOOLS.has(tool)) return no(`시스템구축팀 사원은 ${tool} 도구를 쓸 수 없습니다. 커밋, 올리기, 상황판 게시는 시스템구축팀 과장이 합니다.`)
   const base = await judgeOthers({ kind: 'other', type: `시스템구축팀 사원 ${who.name}` }, tool, input, ctx)
   if (!base.allow) return base
@@ -675,7 +675,7 @@ async function judgeOthers(
     // 추적만 끊는 git rm --cached 를 뺀 뒤, 쓰기 모양과 폴더를 경로로 가리키는 읽기를 본다
     const plain = cmd.replace(GIT_UNTRACK, '')
     if (LOG_WRITE_CMD.test(plain) || LOG_REDIRECT.test(plain)) return no('시스템 기록, 대화 기록, 팀 연락 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다(명령줄 접근 차단).')
-    // 읽기는 파일 도구와 같이 시스템 세션의 메인(시스템구축팀 과장)만
+    // 읽기는 파일 도구와 같이 시스템구축팀 세션의 메인(시스템구축팀 과장)만
     const reader = system && who.kind === 'lead'
     if (!reader && namesDir(plain, '시스템기록')) return no('시스템 기록은 부장과 시스템구축팀 과장만 봅니다(명령줄 접근 차단).')
     if (!reader && namesDir(plain, '대화기록')) return no('대화 기록은 부장과 시스템구축팀 과장만 봅니다(명령줄 접근 차단).')
@@ -707,7 +707,7 @@ async function judgeOthers(
     return OK
   }
 
-  // 시스템 기록: 쓰기는 누구도 못 하고, 읽기와 찾기는 시스템 세션의 메인(시스템구축팀 과장)만
+  // 시스템 기록: 쓰기는 누구도 못 하고, 읽기와 찾기는 시스템구축팀 세션의 메인(시스템구축팀 과장)만
   if (isUnder(r, LOG_DIR) || (op === 'search' && covers(r, LOG_DIR))) {
     if (op === 'write' || op === 'edit') return no('시스템 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
     if (!(system && who.kind === 'lead')) {
@@ -731,7 +731,7 @@ async function judgeOthers(
     }
   }
 
-  // 기억 노트: 과장은 자기 노트만, 시스템 세션은 읽기만, 그 밖의 에이전트는 막는다
+  // 기억 노트: 과장은 자기 노트만, 시스템구축팀 세션은 읽기만, 그 밖의 에이전트는 막는다
   const owner = noteOwner(r)
   if (owner !== null || (op === 'search' && covers(r, NOTE_DIR))) {
     if (who.kind === 'other') return no('기억 노트는 볼 수 없습니다.')
@@ -755,7 +755,7 @@ async function judgeOthers(
   if (work && individual && who.kind === 'lead' && !system && work[1] !== '한도윤') {
     if (op === 'read' || op === 'search') return no('각자 기획 단계에는 직원 작업 폴더를 볼 수 없습니다.')
   }
-  // 시스템 세션은 과장이 아니므로 한도윤 작업 폴더도 막는다
+  // 시스템구축팀 세션은 과장이 아니므로 한도윤 작업 폴더도 막는다
   if (work && individual && (who.kind === 'other' || system)) {
     return no('각자 기획 단계에는 직원 작업 폴더를 볼 수 없습니다.')
   }

@@ -589,8 +589,8 @@ function party(){
     b.onclick=()=>select(p.id);el.insertBefore(b,document.getElementById('brk'));portrait(b.querySelector('canvas'),p)}
   brkUI();
 }
-// 쉬는 시간 대화 설정(부장 승인, 2026-12-06): 과장 세션이 켜져 있는 동안 장치가 정한 간격마다 탕비실에서 쉬는 직원 한 명을 불러
-// 같은 방 동료에게 말을 걸 기회를 준다. 부장만 바꾼다(과장과 직원은 차단 장치로 쓸 수 없다). 없으면 처음 값: 켬, 1시간, 하루 10번
+// 쉬는 시간 대화 설정(부장 승인, 2026-12-06): 기획팀 세션이 켜져 있는 동안 장치가 정한 간격마다 탕비실에서 쉬는 직원 한 명을 불러
+// 같은 방 동료에게 말을 걸게 한다. 부장만 바꾼다(과장과 직원은 차단 장치로 쓸 수 없다). 없으면 처음 값: 켬, 1시간, 하루 10번
 const BRK_EVERY=[[30,'30분'],[60,'1시간'],[120,'2시간'],[180,'3시간'],[240,'4시간'],[360,'6시간'],[480,'8시간']];
 let brkMine=null;  // 방금 저장한 설정(저장 공간 갱신이 늦게 도착해도 되돌아가지 않게)
 function brkNow(){const v=live.breaktalk,x=(brkMine&&(!v||String(v.at||'')<String(brkMine.at))?brkMine:v)||{};return{on:typeof x.on==='boolean'?x.on:true,everyMin:+x.everyMin||60,perDay:Number.isFinite(+x.perDay)&&x.perDay!==''&&x.perDay!=null?+x.perDay:10}}
@@ -601,7 +601,7 @@ function brkUI(){
   el.innerHTML=`<b>쉬는 시간 대화</b><button type="button" data-on aria-pressed="${b.on}">${b.on?'켜짐':'꺼짐'}</button>
     <label>간격 <select data-every>${BRK_EVERY.map(([v,t])=>`<option value="${v}"${v===b.everyMin?' selected':''}>${t}</option>`).join('')}</select></label>
     <label>하루 <input data-day type="number" min="0" max="48" value="${b.perDay}"> 번</label>
-    <small>과장 세션이 켜져 있으면 간격마다 탕비실에서 쉬는 직원 한 명을 불러 동료에게 말을 걸 기회를 줍니다. 회의 중이거나 질문으로 멈춰 있을 때는 부르지 않습니다.</small>`;
+    <small>기획팀 세션이 켜져 있는 동안, 정한 간격마다 탕비실에서 쉬는 직원 한 명이 같은 방 동료에게 말을 겁니다. 할 말이 없으면 말하지 않습니다. 회의 중이거나 부장님 [질문]에 답하느라 일이 멈춰 있을 때는 하지 않습니다.</small>`;
   const save=async o=>{const v={...brkNow(),...o,at:new Date(Date.now()+9*3600e3).toISOString().slice(0,19).replace('T',' ')};brkMine=v;brkUI();try{await db.doc('status/breaktalk').set(v)}catch(e){brkMine=null;brkUI();toast('설정을 저장하지 못했습니다.')}};
   el.querySelector('[data-on]').onclick=()=>save({on:!b.on});
   el.querySelector('[data-every]').onchange=e=>save({everyMin:+e.target.value});
@@ -873,7 +873,7 @@ async function sendRequest(kind,t,memo,o={}){
   if(db){try{await db.doc('requests/'+id).set({kind,mode:o.mode||null,work:w?{ref:w.ref,title:w.title}:null,report:rp?{id:rp.id,title:rp.title||'보고'}:null,target:t?`${t.rank} ${t.name}`:null,memo:memo||'',time:now.text,status:r==='sent'?'전달됨':'대기',via:r==='sent'?'댓글':'저장'});saved=true}catch(e){}}
   if(r==='sent')toast(`[${kind}] 요청을 과장에게 보냈습니다. 처리 결과는 댓글 답글로 남습니다.`);
   else if(r==='consent_required')toast('댓글 보내기를 허용하지 않아 요청을 보내지 못했습니다. 다시 누르고 허용해 주십시오.'+(saved?' 요청은 저장해 두었습니다.':''));
-  else toast(saved?`과장 세션이 지금 연결되어 있지 않아 요청을 저장해 두었습니다(${r}). 과장이 근무를 시작할 때 처리합니다.`:`요청을 보내지 못했습니다(${r}).`);
+  else toast(saved?`기획팀 세션이 지금 연결되어 있지 않아 요청을 저장해 두었습니다(${r}). 과장이 근무를 시작할 때 처리합니다.`:`요청을 보내지 못했습니다(${r}).`);
   return{id,time:now.text,sent:r==='sent',saved};
 }
 function openMailbox(){
@@ -891,7 +891,7 @@ function openMailbox(){
           const body=[...String(m.text||'')].slice(0,1200).join('');
           const r=await toClaude(`[우체통 공개] 부장님이 다음 우체통 글을 팀에 공개했습니다.\n작성: ${m.author||''} (${m.time||''})\n제목: ${m.title||''}\n\n${body}`);
           if(r==='sent'){try{await db.doc('mailbox/'+m.id).update({published:kstNow().text})}catch(e){}toast('과장에게 공개했습니다.')}
-          else toast(`공개하지 못했습니다(${r}). 과장 세션이 연결된 뒤 다시 눌러 주십시오.`);draw()}})})};
+          else toast(`공개하지 못했습니다(${r}). 기획팀 세션이 연결된 뒤 다시 눌러 주십시오.`);draw()}})})};
   draw();document.getElementById('modal').hidden=false;
   mail.forEach(m=>seen.add(m.id));try{localStorage.setItem('office-mail-seen',JSON.stringify([...seen]))}catch(e){}
   cmdbar();
@@ -970,7 +970,7 @@ function reportsUI(){
   const mr=el.querySelector('.mr');if(mr&&keepR!=null)mr.scrollTop=keepR;
 }
 // ── 보고 피드백(부장 지시, 2026-12-06): 보고를 읽는 자리에서 부장이 피드백을 보낸다 ──
-// [보고 피드백] 요청으로 과장 세션에 보내고(requests/ 에도 남김), 그 보고 문서 reports/<번호> 의 feedback 목록 끝에 {at, text, request}를 더한다.
+// [보고 피드백] 요청으로 기획팀 세션에 보내고(requests/ 에도 남김), 그 보고 문서 reports/<번호> 의 feedback 목록 끝에 {at, text, request}를 더한다.
 // 쓰던 글은 보고마다 fbDraft 에 두어 보고함이 다시 그려져도 지워지지 않는다. 보낸 뒤에만 비운다
 const fbDraft={};let fbBusy=false;
 async function sendFeedback(id){

@@ -92,7 +92,7 @@ async function logPermit($: EngineInterface, r: string, line: string) {
 
 // 부장에게 허가 창을 띄운다. [이번 한 번 허가]를 누를 때만 참이다. 닫거나 답이 없으면 거짓
 async function permit($: EngineInterface, r: string, who: Who, tool: string, input: Record<string, unknown>, reason: string): Promise<boolean> {
-  const session = ROLE === 'system' ? '시스템 세션(시스템구축팀 과장)' : '과장 세션(스토리기획팀 과장 한도윤)'
+  const session = ROLE === 'system' ? '시스템구축팀 세션(시스템구축팀 과장)' : '기획팀 세션(스토리기획팀 과장 한도윤)'
   const by = who.kind === 'lead' ? '메인' : who.kind === 'other' ? `에이전트 ${who.type}` : who.kind === 'sys' ? `시스템구축팀 ${who.rank} ${who.name}` : '직원'
   const target = targetLine(tool, input)
   const question = `[허가 요청] ${session} · ${by}\n${reason}\n도구: ${tool}\n대상: ${target}\n채팅에서 보고드린 수정이 맞으면 허가해 주십시오. 허가하시겠습니까?`
@@ -105,7 +105,7 @@ async function permit($: EngineInterface, r: string, who: Who, tool: string, inp
   const ok = answer === PERMIT
   const cell = (x: string) => x.replace(/\|/g, '\\|').replace(/\n/g, ' ')
   const result = ok ? '허가' : answer === '' ? '응답 없음(거부)' : '거부'
-  await logPermit($, r, `| ${kst()} | ${ROLE === 'system' ? '시스템 세션' : '과장 세션'} | ${cell(by)} | ${cell(tool)} | ${cell(target)} | ${cell(reason)} | ${result} |`)
+  await logPermit($, r, `| ${kst()} | ${ROLE === 'system' ? '시스템구축팀 세션' : '기획팀 세션'} | ${cell(by)} | ${cell(tool)} | ${cell(target)} | ${cell(reason)} | ${result} |`)
   return ok
 }
 
@@ -172,7 +172,7 @@ function act($: EngineInterface, r: string, who: Who, tool: string, input: Recor
     .then(async () => {
       let text = await readText($, path)
       if (text === null) {
-        text = `# 시스템 기록: ${day} ${ROLE === 'system' ? '시스템 세션' : '과장 세션'}\n작성: 차단 장치(자동 기록)\n\n모두의 행동(도구 호출)을 장치가 한 줄씩 남긴다(부장 지시, 2026-12-06). 부장과 시스템구축팀 과장만 보고, 누구도 고치거나 지울 수 없다. 우체통과 메모장 행동은 남기지 않는다. 시각은 한국 시각이다. 이 파일은 저장소에 올리지 않고, 장치가 상황판 저장 공간(syslog/)에 묶어 올린다.\n\n| 시각 | 누가 | 한 일 | 대상 | 결과 |\n|---|---|---|---|---|\n`
+        text = `# 시스템 기록: ${day} ${ROLE === 'system' ? '시스템구축팀 세션' : '기획팀 세션'}\n작성: 차단 장치(자동 기록)\n\n모두의 행동(도구 호출)을 장치가 한 줄씩 남긴다(부장 지시, 2026-12-06). 부장과 시스템구축팀 과장만 보고, 누구도 고치거나 지울 수 없다. 우체통과 메모장 행동은 남기지 않는다. 시각은 한국 시각이다. 이 파일은 저장소에 올리지 않고, 장치가 상황판 저장 공간(syslog/)에 묶어 올린다.\n\n| 시각 | 누가 | 한 일 | 대상 | 결과 |\n|---|---|---|---|---|\n`
       }
       await $.fs.write(path, `${text.endsWith('\n') ? text : `${text}\n`}${line}\n`)
       unsent++
@@ -748,8 +748,8 @@ async function feelRun($: EngineInterface, agentId: string | undefined, input: R
 }
 
 // ── 쉬는 시간 대화(부장 승인, 2026-12-06) ──
-// 과장 세션이 켜져 있는 동안 장치가 5분마다 때가 되었는지 보고, 정해진 간격(처음 1시간)이 지났으면
-// 탕비실에서 쉬는 직원 한 명을 불러 같은 방 동료에게 말을 걸 기회를 준다. 그 차례의 답은 장치가 거둔다(과장에게 가지 않는다).
+// 기획팀 세션이 켜져 있는 동안 장치가 5분마다 때가 되었는지 보고, 정해진 간격(처음 1시간)이 지났으면
+// 탕비실에서 쉬는 직원 한 명을 불러 같은 방 동료에게 말을 걸게 한다. 그 차례의 답은 장치가 거둔다(과장에게 가지 않는다).
 // 부르지 못할 때(회의 중, 부장 질문으로 멈춤, 쉬는 직원이 둘보다 적음)는 다음 확인 때 다시 본다.
 // 설정(켜기·끄기, 간격, 하루 한도)은 부장이 상황판에서 바꾼다(저장 공간 status/breaktalk, 과장과 직원은 쓸 수 없다).
 const BREAK_CHECK_MS = 5 * 60 * 1000
@@ -903,7 +903,7 @@ export const register: Register = on => {
     } catch {
       $.ui.log('시각 도구를 등록하지 못했습니다.')
     }
-    // 대화 도구: 과장 세션에만(과장과 직원이 쓴다)
+    // 대화 도구: 기획팀 세션에만(과장과 직원이 쓴다)
     if (ROLE === 'lead') {
       try {
         await $.tool.register({
@@ -1186,7 +1186,7 @@ export const register: Register = on => {
     }
   }).catch(($, e, next) => {
     if (next.called) return next(e)
-    // 직원 쪽은 판단이 실패하면 막는다. 메인 세션(과장 세션, 시스템 세션) 쪽은 장치 고장으로 손발이 묶이지 않게 통과시킨다.
+    // 직원 쪽은 판단이 실패하면 막는다. 메인 세션(기획팀 세션, 시스템구축팀 세션) 쪽은 장치 고장으로 손발이 묶이지 않게 통과시킨다.
     return e.agentId !== undefined ? { deny: '[접근 차단] 접근 판단에 실패해 막았습니다.' } : next(e)
   })
 

@@ -17,7 +17,7 @@ test('보내기 입력에서 받는 세션 번호와 원문을 꺼낸다(줄바�
   expect(sendInput({ message: '받는 세션 없음' })).toBeNull()
 })
 
-test('세션 제목을 찾고, 두 팀 과장 세션이면 받는 사람을 과장 이름으로 적는다', () => {
+test('세션 제목을 찾고, 두 팀 세션이면 받는 사람을 과장 이름으로 적는다', () => {
   expect(titleOf('{"id":"s","title":"WF_TEAM: Story","status":"idle"}')).toBe('WF_TEAM: Story')
   expect(titleOf('{"session":{"title":"WF_TEAM: System"}}')).toBe('WF_TEAM: System')
   expect(titleOf('세션 정보\n{"title": "다른 세션", "x": 1}')).toBe('다른 세션')
@@ -104,7 +104,7 @@ test('보내기가 성공하면 장치가 원문을 한 줄 남기고 contact/ �
   const l = lines()[0]!
   expect(l).toMatchObject({ from: '스토리기획팀 과장 한도윤', session_id: 'session_story', title: 'WF_TEAM: Story', to: '스토리기획팀 과장 한도윤', text: '[시험] 받았습니다.\n둘째 줄' })
   expect(l.t).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
-  // 원본 장치는 과장 세션(lead) 역할이므로 문서 경로에 lead 가 들어간다
+  // 원본 장치는 기획팀 세션(lead) 역할이므로 문서 경로에 lead 가 들어간다
   expect(writes[0]!.path).toMatch(/^contact\/\d{8}-lead-00001$/)
   expect((writes[0]!.data.lines as ContactLine[])[0]!.text).toBe('[시험] 받았습니다.\n둘째 줄')
   expect(writes[0]!.data.role).toBe('lead')

@@ -26,7 +26,7 @@ export function parseRows(text: string): LogRow[] {
 
 // 아직 올리지 않은 줄을 문서로 나눈다. 문서 경로는 시작 줄 번호로 정해 다시 보내도 같은 문서가 된다
 export function batches(rows: LogRow[], sent: number, day: string, session: 'lead' | 'system') {
-  const label = session === 'system' ? '시스템 세션' : '과장 세션'
+  const label = session === 'system' ? '시스템구축팀 세션' : '기획팀 세션'
   const out: { path: string; end: number; data: Record<string, unknown> }[] = []
   for (let i = Math.max(0, sent); i < rows.length; i += DOC_MAX) {
     const part = rows.slice(i, i + DOC_MAX)

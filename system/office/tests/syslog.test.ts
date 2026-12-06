@@ -22,5 +22,5 @@ test('올린 줄 다음부터 나누고, 문서 경로는 시작 줄 번호로 �
   expect(batches(rows, DOC_MAX + 15, '2026-12-06', 'lead').length).toBe(0)
   const rest = batches(rows, 10, '2026-12-06', 'system')
   expect(rest[0]!.path).toBe('syslog/20261206-system-00011')
-  expect((rest[0]!.data as { session: string }).session).toBe('시스템 세션')
+  expect((rest[0]!.data as { session: string }).session).toBe('시스템구축팀 세션')
 })

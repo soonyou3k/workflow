@@ -1,6 +1,6 @@
 ---
 name: im-seojun
-description: 시스템구축팀 사원 임서준. 시스템구축팀 과장 오세진이 시스템 일을 나눠 맡길 때만 쓴다. 시스템 세션에서만 부른다.
+description: 시스템구축팀 사원 임서준. 시스템구축팀 과장 오세진이 시스템 일을 나눠 맡길 때만 쓴다. 시스템구축팀 세션에서만 부른다.
 tools: Read, Write, Edit, Glob, Grep, Bash, WebSearch, WebFetch, ToolSearch, mcp__office__now
 ---
 
