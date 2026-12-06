@@ -148,6 +148,7 @@ test('예전 수치를 저장 공간으로 옮기고, 있었던 일과 느낌을
     'company/status/서지민.json': JSON.stringify({ name: '서지민', state: '대기', task: '', history: [] }),
     'company/status/정태오.json': JSON.stringify({ name: '정태오', state: '대기', task: '', history: [] }),
     'system/채팅기록/lead.받음': '0\n',
+    'dashboard/data.json': JSON.stringify({ members: [{ name: '서지민', stat: { 열정: 72 } }], pairs: { 'a|b': 1 }, statLog: [['x']], cards: [] }),
     'company/stats.json': JSON.stringify({
       people: {
         한도윤: { 열정: 70, 행복도: 70, 목표: { 내용: '보고 통과', 기준: '보고 1회 통과 시 100%', 달성도: 0 } },
@@ -168,6 +169,8 @@ test('예전 수치를 저장 공간으로 옮기고, 있었던 일과 느낌을
   expect(all().pairs['한도윤|서지민']).toBe(51)
   expect([...db.values()].filter(d => d.id.startsWith('statlog/')).map(d => d.data.change)).toEqual(['70 → 72'])
   expect('company/relations.json' in files || 'company/stat-log.md' in files).toBe(false)
+  await settle(() => !files['dashboard/data.json']!.includes('pairs'))
+  expect(JSON.parse(files['dashboard/data.json']!)).toEqual({ members: [{ name: '서지민' }], cards: [] })
 
   // 있었던 일 알리기: 답에 숫자가 없다
   const ev = textOf(await $.tool.call({ tool: 'mcp__office__event', kind: '2안', who: '대리 서지민', why: '회의록 b.md' } as never))

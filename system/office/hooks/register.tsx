@@ -851,6 +851,19 @@ async function loadStats($: EngineInterface, r: string): Promise<Stats> {
         $.ui.log(`${f}를 지우지 못했습니다.`)
       }
     }
+    // 예전 상황판 자료에 남은 수치도 뺀다(다음 게시부터 상황판 자료에 수치가 없다)
+    try {
+      const dpath = `${r}/dashboard/data.json`
+      const d = await readJson<Record<string, unknown> | null>($, dpath, null)
+      if (d && ('pairs' in d || 'statLog' in d || (Array.isArray(d.members) && d.members.some(m => m && typeof m === 'object' && 'stat' in m)))) {
+        delete d.pairs
+        delete d.statLog
+        for (const m of Array.isArray(d.members) ? d.members : []) if (m && typeof m === 'object') delete (m as Record<string, unknown>).stat
+        await $.fs.write(dpath, `${JSON.stringify(d, null, 2)}\n`)
+      }
+    } catch {
+      $.ui.log('상황판 자료에서 예전 수치를 빼지 못했습니다.')
+    }
   } else {
     try {
       const docs = docsOf(await dbCall($, 'db_query', { slug, collection: STATLOG, orderBy: { field: 'at', direction: 'desc' }, limit: 100 }))

@@ -10,6 +10,10 @@ dashboard/minutes/<번호>.json 으로 나누고, 상황판은 부장이 그 회
 쌓이는 자료 대책). 바뀐 회의록 파일은 마지막에 '올릴 파일'로 알려 준다.
 
 우체통은 읽지 않는다. 우체통은 HTML 상황판 저장 공간(mailbox/)에 있고 부장 화면에만 그려진다.
+
+수치(열정, 행복도, 목표 달성도, 친밀도)와 수치 변동 기록은 읽지도 넣지도 않는다. 부장만 보는 값이라
+기획팀 세션의 장치가 상황판 저장 공간(수치는 stats/all, 변동 기록은 statlog/)에 바로 올리고, 상황판은 거기서 읽는다(부장 지시·승인, 2026-12-06).
+이 스크립트의 출력에도 수치가 나오지 않는다.
 """
 import hashlib
 import json
@@ -118,24 +122,8 @@ def write_minutes(archive):
     return changed
 
 
-def stat_log(limit=30):
-    """stat-log.md의 표 줄(머리줄 제외)을 최근 순으로."""
-    text = read_text("company/stat-log.md") or ""
-    rows = []
-    for line in text.splitlines():
-        if not line.startswith("|") or set(line.replace("|", "").strip()) <= {"-", " "}:
-            continue
-        cells = [c.strip() for c in line.strip("|").split("|")]
-        if cells and cells[0] in ("일시", "시각", "날짜"):
-            continue
-        rows.append(cells)
-    return rows[-limit:][::-1]
-
-
 def main():
     roster = read_json("company/roster.json", {"members": []})
-    stats = read_json("company/stats.json", {"people": {}}).get("people", {})
-    pairs = read_json("company/relations.json", {"pairs": {}}).get("pairs", {})
     current = read_json("company/current.json", {"project": None, "stage": "대기", "meeting": None})
 
     members = []
@@ -155,7 +143,6 @@ def main():
             "contractEnd": m.get("contractEnd"),
             "planning": m.get("planning", False),
             "seat": m.get("seat", ""),
-            "stat": stats.get(m["name"], {}),
             "state": st.get("state", "대기"),
             "task": st.get("task", ""),
             "updated": st.get("updated", ""),
@@ -182,12 +169,10 @@ def main():
         "meeting": current.get("meeting"),
         "meetingTitle": current.get("meeting_title"),
         "members": members,
-        "pairs": pairs,
         "cards": cards,
         "meetings": meetings,
         "minutes": minutes,
         "archive": archive_of(current),
-        "statLog": stat_log(),
     }
     # 회의 중인데 '회의 중'이 아닌 직원이 있으면 게시 전에 알린다(2026-12-06 회의 참석자 누락 표시 오류 재발 방지)
     if current.get("meeting"):
