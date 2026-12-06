@@ -12,6 +12,7 @@ import {
 } from './talk'
 import { BATCH, batches, parseRows } from './syslog'
 import { applyEdits, checkNote, HEADINGS, kstLong, kstNow, mergeLog, NOTE_DIR, noteFile, splitHistory, splitLog, stampNote, type FileEdit } from './memo'
+import { SYS_NOTE_DIR, sysStaffOf } from './systeam'
 import { ROLE } from './role'
 import { lookOf, officePixelSvg, relColor, STATE_COLOR } from './pixel'
 
@@ -44,6 +45,8 @@ async function whoOf($: EngineInterface, agentId: string | undefined): Promise<W
     if (type !== undefined) agentTypes.set(agentId, type)
   }
   if (type === undefined) return { kind: 'other', type: 'unknown' }
+  const sys = sysStaffOf(type)
+  if (sys) return { kind: 'sys', name: sys.name, rank: sys.rank, id: sys.id }
   if (!type.startsWith('office:')) return { kind: 'other', type }
   const r = await getRoot($)
   const roster = await readJson<{ members: Member[] }>($, `${r}/company/roster.json`, { members: [] })
@@ -86,7 +89,7 @@ async function logPermit($: EngineInterface, r: string, line: string) {
 // 부장에게 허가 창을 띄운다. [이번 한 번 허가]를 누를 때만 참이다. 닫거나 답이 없으면 거짓
 async function permit($: EngineInterface, r: string, who: Who, tool: string, input: Record<string, unknown>, reason: string): Promise<boolean> {
   const session = ROLE === 'system' ? '시스템 세션(시스템구축팀 과장)' : '과장 세션(스토리기획팀 과장 한도윤)'
-  const by = who.kind === 'lead' ? '메인' : who.kind === 'other' ? `에이전트 ${who.type}` : '직원'
+  const by = who.kind === 'lead' ? '메인' : who.kind === 'other' ? `에이전트 ${who.type}` : who.kind === 'sys' ? `시스템구축팀 ${who.rank} ${who.name}` : '직원'
   const target = targetLine(tool, input)
   const question = `[허가 요청] ${session} · ${by}\n${reason}\n도구: ${tool}\n대상: ${target}\n채팅에서 보고드린 수정이 맞으면 허가해 주십시오. 허가하시겠습니까?`
   let answer = ''
@@ -140,7 +143,9 @@ const DEVICE = '장치(대화 전달)'
 const whoLabel = (who: Who) =>
   who.kind === 'lead'
     ? ROLE === 'system' ? '시스템구축팀 과장' : '과장 한도윤'
-    : who.kind === 'staff' ? `${who.rank} ${who.name}` : who.type === DEVICE ? DEVICE : `에이전트 ${who.type}`
+    : who.kind === 'staff' ? `${who.rank} ${who.name}`
+    : who.kind === 'sys' ? `시스템구축팀 ${who.rank} ${who.name}`
+    : who.type === DEVICE ? DEVICE : `에이전트 ${who.type}`
 
 let logChain: Promise<void> = Promise.resolve()
 let unsent = 0
@@ -241,14 +246,17 @@ const callKey = (tool: string, input: Record<string, unknown>) => `${tool}\u0000
 const NOTE_TEMPLATE = (rank: string, name: string) =>
   `# 기억 노트: ${rank} ${name}\n마지막으로 고친 시각: (저장할 때 장치가 채움)\n\n${HEADINGS.map(h => `## ${h}${h === '바뀐 것' ? ' (이전 → 지금, 이유)' : ''}\n`).join('\n')}`
 
-type NoteWho = { key: string; name: string; rank: string; id: string; staff: boolean }
+// dir: 기억 노트 폴더(기획팀 company/staff/기억, 시스템구축팀 system/staff/기억). sys: 시스템구축팀 사원
+type NoteWho = { key: string; name: string; rank: string; id: string; staff: boolean; dir: string; sys?: true }
+const notePathOf = (n: NoteWho) => `${n.dir}/${n.name}/노트.md`
 
 async function noteWho($: EngineInterface, r: string, who: Who, agentId: string | undefined): Promise<NoteWho | null> {
-  if (who.kind === 'staff') return who.id === '\u0000' ? null : { key: agentId ?? who.id, name: who.name, rank: who.rank, id: who.id, staff: true }
+  if (who.kind === 'staff') return who.id === '\u0000' ? null : { key: agentId ?? who.id, name: who.name, rank: who.rank, id: who.id, staff: true, dir: NOTE_DIR }
+  if (who.kind === 'sys') return { key: agentId ?? who.id, name: who.name, rank: who.rank, id: who.id, staff: true, dir: SYS_NOTE_DIR, sys: true }
   if (who.kind === 'lead' && ROLE === 'lead') {
     const roster = await readJson<{ members: Member[] }>($, `${r}/company/roster.json`, { members: [] })
     const m = roster.members.find(x => x.name === '한도윤')
-    return { key: 'lead', name: '한도윤', rank: m?.rank ?? '과장', id: m?.id ?? 'han-doyun', staff: false }
+    return { key: 'lead', name: '한도윤', rank: m?.rank ?? '과장', id: m?.id ?? 'han-doyun', staff: false, dir: NOTE_DIR }
   }
   return null
 }
@@ -264,12 +272,16 @@ function relOf(r: string, cwd: string, input: Record<string, unknown>): string |
 // 일로 치는 쓰기: 직원은 자기 작업 폴더, 회의록, 개인 업무 기록. 과장은 업무 폴더(projects/)
 function isWork(n: NoteWho, p: string | null): boolean {
   if (p === null) return false
+  // 시스템구축팀 사원: 시스템 파일과 상황판 코드 고치기(자기 노트 폴더 제외)
+  if (n.sys) return (p.startsWith('system/') || p.startsWith('dashboard/')) && !p.startsWith(`${n.dir}/`)
   if (!n.staff) return p.startsWith('projects/')
   return /^projects\/[^/]+\/(work|minutes)\//.test(p) || p === `company/staff/${n.name}-log.md`
 }
 
 const isReportWrite = (n: NoteWho, tool: string, p: string | null, input: Record<string, unknown>) =>
-  n.staff
+  n.sys
+    ? tool === 'SubagentHandback'
+    : n.staff
     ? tool === 'SubagentHandback' || p === `company/status/${n.name}.json`
     : tool === 'mcp__claude-artifacts__db_write' &&
       Array.isArray(input.ops) &&
@@ -278,8 +290,8 @@ const isReportWrite = (n: NoteWho, tool: string, p: string | null, input: Record
 // 노트 저장 전 검사. 막을 때는 사유, 통과면 null
 async function noteGate($: EngineInterface, r: string, n: NoteWho, tool: string, input: Record<string, unknown>, cwd: string): Promise<string | null> {
   const p = relOf(r, cwd, input)
-  const mine = `${NOTE_DIR}/${n.name}`
-  const notePath = noteFile(n.name)
+  const mine = `${n.dir}/${n.name}`
+  const notePath = notePathOf(n)
   const mind = mindOf(n.key)
   const exists = await $.fs.exists(`${r}/${notePath}`)
 
@@ -316,7 +328,7 @@ async function noteGate($: EngineInterface, r: string, n: NoteWho, tool: string,
 
 // 노트 저장 뒤: 시각 줄 채우기, 상황판 사본
 async function afterNote($: EngineInterface, r: string, n: NoteWho): Promise<string[]> {
-  const path = `${r}/${noteFile(n.name)}`
+  const path = `${r}/${notePathOf(n)}`
   const text = await readText($, path)
   if (text === null) return []
   const now = kstNow()
@@ -327,6 +339,7 @@ async function afterNote($: EngineInterface, r: string, n: NoteWho): Promise<str
 }
 
 async function copyNote($: EngineInterface, r: string, n: NoteWho, text: string, now: string) {
+  if (n.sys) return // 시스템구축팀 노트는 상황판에 올리지 않는다(시스템구축팀 과장이 파일로 확인)
   const dash = await readJson<{ slug?: string }>($, `${r}/company/dashboard.json`, {})
   if (!dash.slug) return
   const path = `notes/${n.id}`
@@ -935,7 +948,7 @@ export const register: Register = on => {
     if (n && !('deny' in ran && ran.deny) && !(ran as { isError?: boolean }).isError) {
       const p = relOf(r, cwd, input)
       const mind = mindOf(n.key)
-      if (p === noteFile(n.name)) {
+      if (p === notePathOf(n)) {
         if (e.tool === 'Read') mind.read = true
         else if (FILE_TOOLS.has(e.tool)) {
           mind.read = true

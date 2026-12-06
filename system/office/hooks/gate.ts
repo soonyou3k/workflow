@@ -38,6 +38,7 @@ export type Who =
   | { kind: 'lead' }
   | { kind: 'staff'; name: string; rank: string; id: string }
   | { kind: 'other'; type: string }
+  | { kind: 'sys'; name: string; rank: string; id: string } // 시스템구축팀 사원(systeam.ts)
 
 // askable: 부장 허가로 열 수 있는 차단(역할 분리). 그 밖의 차단은 무조건 막는다
 export type Verdict = { allow: true } | { allow: false; reason: string; askable?: true }
@@ -57,6 +58,7 @@ export type Ctx = {
 
 import { NOTE_DIR, noteOwner } from './memo'
 import { TALK_DIR } from './talk'
+import { SYS_DIR, SYS_NOTE_DIR, sysStaffOf } from './systeam'
 
 const DB_WRITE = 'mcp__claude-artifacts__db_write'
 export const NOW_TOOL = 'mcp__office__now'
@@ -344,6 +346,7 @@ export async function judge(
   ctx: Ctx,
 ): Promise<Verdict> {
   if (who.kind === 'staff') return judgeStaff(who, tool, input, ctx)
+  if (who.kind === 'sys') return judgeSys(who, tool, input, ctx)
   // 무조건 막는 차단을 먼저 본다. 그것에 걸리면 허가 창을 띄우지 않는다
   const base = await judgeOthers(who, tool, input, ctx)
   if (!base.allow) return base
@@ -390,6 +393,11 @@ function judgeRole(tool: string, input: Record<string, unknown>, ctx: Ctx): Verd
 
   const slug = typeof input.slug === 'string' ? input.slug : undefined
   const onDashboard = ctx.slug !== undefined && slug === ctx.slug
+
+  // 시스템구축팀 사원은 시스템 세션만 부른다(기획팀과 별개, 부장 지시 2026-12-06)
+  if (SPAWN.has(tool) && sysStaffOf(String(input.subagent_type ?? '')) !== null) {
+    return role === 'system' ? OK : no('시스템구축팀 사원은 시스템 세션에서만 부릅니다.')
+  }
 
   if (role === 'system') {
     if (SPAWN.has(tool) && String(input.subagent_type ?? '').startsWith('office:')) {
@@ -527,6 +535,61 @@ function judgeStaffMailbox(who: { id: string }, input: Record<string, unknown>, 
     return no(`우체통 글의 경로는 mailbox/<YYYYMMDD-HHMM>-${who.id} 여야 합니다.`)
   }
   if (input.asLevel !== undefined) return no('asLevel은 쓸 수 없습니다.')
+  return OK
+}
+
+// ── 시스템구축팀 사원 ──
+// 시스템 세션에서만 일한다. system/ 과 상황판 코드를 읽고 고치고 시험을 돌린다.
+// 커밋·올리기·상황판 게시·장치 설치는 과장 몫이다(사원이 한 일은 늘 시스템구축팀 과장이 검토한 뒤 올린다).
+// 회사 기록·업무 폴더 쓰기, 다른 사람의 인사 파일과 기억 노트, 그 밖의 에이전트에게 막힌 것은 모두 막는다.
+const SYS_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'Bash', 'WebSearch', 'WebFetch', 'TodoWrite', 'SubagentHandback', 'ToolSearch', NOW_TOOL])
+// 명령줄에서 쓰는 모양(리디렉션, tee, sed -i, mv, cp, rm 등) 뒤에 회사 기록·업무 폴더가 오는 것
+const SYS_OUTSIDE_WRITE = /(\bsed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\btee\b|>|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bln\b|\bmkdir\b|\btouch\b)[^;&|\n]*?(?<![\w.-])(\.\/)?(company|projects)\//
+// git 은 보기(status, diff, log, show, grep, blame, ls-files)만
+const SYS_GIT = /\bgit\s+(?:-C\s+\S+\s+|-c\s+\S+\s+|--no-pager\s+)*(?!(status|diff|log|show|grep|blame|ls-files)\b)\S/
+
+async function judgeSys(
+  who: { name: string; rank: string; id: string },
+  tool: string,
+  input: Record<string, unknown>,
+  ctx: Ctx,
+): Promise<Verdict> {
+  if (ctx.role !== 'system') return no('시스템구축팀 사원은 시스템 세션에서만 일합니다.')
+  if (!SYS_TOOLS.has(tool)) return no(`시스템구축팀 사원은 ${tool} 도구를 쓸 수 없습니다. 커밋, 올리기, 상황판 게시는 시스템구축팀 과장이 합니다.`)
+  const base = await judgeOthers({ kind: 'other', type: `시스템구축팀 사원 ${who.name}` }, tool, input, ctx)
+  if (!base.allow) return base
+  const mineDir = `${SYS_DIR}/${who.name}`
+  const mineNote = `${SYS_NOTE_DIR}/${who.name}`
+  const own = (r: string) => isUnder(r, mineDir) || isUnder(r, mineNote)
+
+  if (tool === 'Bash') {
+    const cmd = String(input.command ?? '')
+    if (/install-mod\.sh|dev-mods/.test(cmd)) return no('장치 설치는 시스템구축팀 과장이 합니다(명령줄 접근 차단).')
+    if (SYS_GIT.test(cmd)) return no('git 은 보기만 합니다. 커밋과 올리기는 시스템구축팀 과장이 합니다(명령줄 접근 차단).')
+    if (/(^|[\s;&|(])claude\s+(?!plugin\s+test\b)/.test(cmd)) return no('claude 명령은 시험 돌리기(claude plugin test)만 씁니다(명령줄 접근 차단).')
+    if (/agents\.json/.test(cmd)) return no('직원 연락처는 스토리기획팀 과장 전용입니다(명령줄 접근 차단).')
+    if (SYS_OUTSIDE_WRITE.test(cmd)) return no('회사 기록(company/)과 업무 폴더(projects/)는 고칠 수 없습니다(명령줄 접근 차단).')
+    // 인사 파일과 기억 노트 폴더는 자기 것도 읽기·쓰기 도구로 다룬다
+    if (/(^|[\s'"=:/])staff(\/|[\s'"]|$)/.test(cmd)) return no('인사 파일과 기억 노트는 명령줄로 다루지 않습니다. 자기 것은 읽기·쓰기 도구로 다룹니다.')
+    return OK
+  }
+
+  const op = opOf(tool)
+  if (op === null) return OK
+  const raw = targetOf(tool, input)
+  const r = rel(normalize(raw ?? ctx.cwd, ctx.cwd), ctx.root)
+  if (r === null) return op === 'write' || op === 'edit' ? no('저장소 밖에는 쓰지 않습니다.') : OK
+  if (r === AGENTS_FILE || (op === 'search' && covers(r, AGENTS_FILE))) return no('직원 연락처는 스토리기획팀 과장 전용입니다.')
+  // 시스템구축팀 인사 파일과 기억 노트: 자기 것만
+  if (isUnder(r, SYS_DIR) && !own(r)) return no('다른 사람의 인사 파일과 기억 노트는 볼 수 없습니다.')
+  if (op === 'search' && covers(r, SYS_DIR) && !own(r)) return no('다른 사람의 인사 파일과 기억 노트가 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
+  if (op === 'write' || op === 'edit') {
+    if (isUnder(r, mineDir)) return no('인사 파일과 계약서는 시스템구축팀 과장이 씁니다.')
+    if (isUnder(r, mineNote)) return OK
+    if (r === 'system/허가기록.md') return no('허가 기록은 장치만 씁니다.')
+    if (r === 'dashboard/data.json' || isUnder(r, 'dashboard/minutes')) return no('상황판 자료는 스토리기획팀 과장 몫입니다.')
+    if (!isUnder(r, 'system') && !isUnder(r, 'dashboard')) return no('시스템구축팀 사원은 system/ 과 상황판 코드(dashboard/)만 고칩니다.')
+  }
   return OK
 }
 

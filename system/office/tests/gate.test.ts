@@ -467,3 +467,66 @@ test('대화 기록: 시스템구축팀 과장만 읽고, 누구도 고치지 �
   expect(await allowed(lead, 'mcp__office__talk', { say: '안녕하세요' }, sys())).toBe(false)
   expect(await allowed(other, 'mcp__office__talk', { say: '안녕하세요' }, lc())).toBe(false)
 })
+
+test('시스템구축팀 사원: 시스템 세션에서만, system/·상황판 코드만 고치고 커밋·게시는 못 한다', async () => {
+  const seojun: Who = { kind: 'sys', name: '임서준', rank: '사원', id: 'im-seojun' }
+  const S = sys()
+  const ok = async (tool: string, input: Record<string, unknown>) => (await judge(seojun, tool, input, S)).allow
+  const hard = async (tool: string, input: Record<string, unknown>) => {
+    const v = await judge(seojun, tool, input, S)
+    return !v.allow && !v.askable
+  }
+  const CONTACTS = ['company', 'agents' + '.json'].join('/')
+  // 부르기: 시스템 세션만
+  expect(await allowed(lead, 'Agent', { subagent_type: 'office:im-seojun', prompt: 'x' }, sys())).toBe(true)
+  const fromLead = await judge(lead, 'Agent', { subagent_type: 'office:im-seojun', prompt: 'x' }, lc())
+  expect(!fromLead.allow && !fromLead.askable).toBe(true)
+  expect((await judge(lead, 'Agent', { subagent_type: 'office:seo-jimin', prompt: 'x' }, sys())).askable).toBe(true)
+  // 과장 세션에서는 아무것도 못 한다
+  expect((await judge(seojun, 'Read', { file_path: '/r/system/README.md' }, lc())).allow).toBe(false)
+
+  // 할 수 있는 일
+  expect(await ok('Read', { file_path: '/r/system/office/hooks/gate.ts' })).toBe(true)
+  expect(await ok('Edit', { file_path: '/r/system/office/hooks/gate.ts' })).toBe(true)
+  expect(await ok('Write', { file_path: '/r/dashboard/index.html' })).toBe(true)
+  expect(await ok('Bash', { command: 'cd system/office && claude plugin test .' })).toBe(true)
+  expect(await ok('Bash', { command: 'git diff system/office/hooks/gate.ts' })).toBe(true)
+  expect(await ok('Read', { file_path: '/r/system/staff/기억/임서준/노트.md' })).toBe(true)
+  expect(await ok('Edit', { file_path: '/r/system/staff/기억/임서준/노트.md' })).toBe(true)
+  expect(await ok('Read', { file_path: '/r/system/staff/임서준/인사.md' })).toBe(true)
+  expect(await ok('Read', { file_path: '/r/company/staff/서지민.md' })).toBe(true)
+  expect(await ok('mcp__office__now', {})).toBe(true)
+
+  // 막는 일
+  for (const [tool, input] of [
+    ['Agent', { subagent_type: 'general-purpose', prompt: 'x' }],
+    ['SendMessage', { to: 'x', message: 'y' }],
+    ['mcp__claude-artifacts__publish_files', { slug: SLUG, files: [] }],
+    ['mcp__claude-artifacts__db_get', { slug: SLUG, path: 'reports/a' }],
+    ['mcp__office__talk', { say: 'x' }],
+    ['Bash', { command: 'git commit -m x' }],
+    ['Bash', { command: 'git push origin HEAD' }],
+    ['Bash', { command: 'git -C /r add -A' }],
+    ['Bash', { command: 'bash system/install-mod.sh system' }],
+    ['Bash', { command: 'claude -p "x"' }],
+    ['Bash', { command: 'echo x > company/roster.json' }],
+    ['Bash', { command: 'cat system/staff/오세진/인사.md' }],
+    ['Bash', { command: `cat ${CONTACTS}` }],
+    ['Bash', { command: 'cat system/시스템기록/2026-12/06-시스템세션.md' }],
+    ['Write', { file_path: '/r/company/roster.json' }],
+    ['Edit', { file_path: '/r/projects/p/work/서지민/01.md' }],
+    ['Write', { file_path: '/r/dashboard/data.json' }],
+    ['Write', { file_path: '/r/system/허가기록.md' }],
+    ['Write', { file_path: '/r/system/staff/임서준/인사.md' }],
+    ['Write', { file_path: '/r/CLAUDE.md' }],
+    ['Write', { file_path: '/tmp/x.md' }],
+    ['Read', { file_path: '/r/system/staff/기억/오세진/노트.md' }],
+    ['Read', { file_path: '/r/system/staff/오세진/인사.md' }],
+    ['Grep', { pattern: 'x', path: '/r/system/staff' }],
+    ['Read', { file_path: '/r/company/staff/기억/서지민/노트.md' }],
+    ['Read', { file_path: `/r/${CONTACTS}` }],
+    ['Read', { file_path: '/r/system/시스템기록/2026-12/06-시스템세션.md' }],
+  ] as [string, Record<string, unknown>][]) {
+    if (!(await hard(tool, input))) throw new Error(`막혀야 함: ${tool} ${JSON.stringify(input)}`)
+  }
+})
