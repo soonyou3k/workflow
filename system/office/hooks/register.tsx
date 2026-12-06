@@ -13,6 +13,7 @@ import {
   type BossSay, type Feel, type Person, type StatusFile, type TalkLine,
 } from './talk'
 import { BATCH, batches, parseRows } from './syslog'
+import { runWatched, watchOf, type WatchEnv } from './watch'
 import { CONTACT_DIR, contactBatches, parseContact, receiver, SEND_TOOL, SENDER, SESSION_TOOL, sendInput, titleOf, type ContactLine } from './contact'
 import { applyEdits, checkNote, HEADINGS, kstLong, kstNow, mergeLog, NOTE_DIR, noteFile, splitHistory, splitLog, stampNote, type FileEdit } from './memo'
 import { SYS_LEAD, SYS_NOTE_DIR, SYS_STAFF, sysStaffOf } from './systeam'
@@ -924,11 +925,25 @@ async function eventRun($: EngineInterface, agentId: string | undefined, input: 
 // 상황판 부장실 화면에서 부장님이 하신 말씀은 저장 공간 bosstalk/ 에 state '대기'로 남는다.
 // 기획팀 세션의 장치가 채팅과 같은 간격으로 살펴, 그때 부장실에 있는 사람(귓속말은 고른 사람)에게 바로 전하고 대화 기록에 남긴 뒤
 // state를 '전함'(들은 사람 heard)이나 '못 전함'(이유 why)으로 고친다. 세션이 꺼져 있던 동안의 말씀은 켜진 뒤에 전한다.
-let bossBusy = false
+// 저장 공간을 살피는 일(채팅, 부장님 말씀)이 걸려 서 버리지 않게 지킨다(부장 지시, 2026-12-06). 규칙은 watch.ts
+// 거듭 실패하면 이 세션의 과장에게 알린다
+const chatWatch = watchOf('회사 채팅 살피기')
+const bossWatch = watchOf('부장님 말씀 살피기')
+const watchEnv = ($: EngineInterface): WatchEnv => ({
+  now: () => Date.now(),
+  failed: w => $.ui.log(`${w.name}가 실패했습니다(${w.fails}번째).`),
+  tell: w => {
+    const text = `[장치 알림] ${w.name}가 ${w.fails}번 거듭 실패했습니다. 그동안 채팅이나 부장님 말씀이 늦게 전해질 수 있습니다. 부장님께 보고하고 시스템구축팀에 알려 주십시오.`
+    void Promise.resolve($.prompt.submit({ text, wait: false } as never)).catch(() => undefined)
+  },
+})
+
 async function pollBoss($: EngineInterface) {
-  if (ROLE !== 'lead' || bossBusy) return
-  bossBusy = true
-  try {
+  if (ROLE !== 'lead') return
+  await runWatched(bossWatch, () => pollBossOnce($), watchEnv($))
+}
+async function pollBossOnce($: EngineInterface) {
+  {
     const r = await getRoot($)
     const slug = await slugOf($, r)
     if (!slug) return
@@ -959,10 +974,6 @@ async function pollBoss($: EngineInterface) {
         }
       }
     }
-  } catch {
-    // 다음 차례에 다시 살핀다
-  } finally {
-    bossBusy = false
   }
 }
 
@@ -1032,8 +1043,13 @@ const CHAT_DIR = 'system/채팅기록' // 장치만 쓴다. 저장소에 올리�
 const MY_TEAM: Team = ROLE === 'system' ? 'system' : 'story'
 const rosters: Rosters = {}
 let teamSent = '' // 저장 공간에 마지막으로 쓴 우리 팀 명단
-let chatBusy = false
-let chatAgain = false
+// 전한 메시지(받는 사람 아이디|메시지 at|보낸 사람 아이디 → at). 걸렸던 앞 차례와 다시 전하기에서 두 번 전하지 않게
+const chatSent = new Map<string, number>()
+let chatRetryFrom = Infinity // 전하지 못한 메시지 가운데 가장 이른 at. 다음 차례에 거기서부터 다시 살핀다
+let catchUp: { until: number; reads: Map<string, Record<string, number>> } | null = null // 처음 켤 때 따라잡을 메시지(until까지는 읽음 기록으로 가린다)
+export const CATCH_UP_MS = 24 * 3600e3
+let aliveSent = 0 // 이 팀 세션이 깨어 있다고 저장 공간에 마지막으로 적은 때(상황판이 잠든 세션을 깨울 때 본다)
+export const ALIVE_MS = 60 * 1000
 let roomsBuilt = false // 이 세션에서 방 요약을 모두 다시 만들었는가
 const DB = 'mcp__claude-artifacts__'
 
@@ -1083,9 +1099,12 @@ async function syncRosters($: EngineInterface, r: string, slug: string) {
   const mine = await myRoster($, r)
   rosters[MY_TEAM] = mine
   const json = JSON.stringify(mine)
-  if (json !== teamSent) {
-    await dbSet($, slug, `${CHAT_TEAM}/${MY_TEAM}`, { team: MY_TEAM, updated: kstNow(), members: mine })
+  // alive: 이 팀 세션이 깨어 있어 채팅을 살피고 있다는 표시(밀리초). 상황판은 이것이 오래되면 세션이 잠든 것으로 보고 깨운다
+  if (json !== teamSent || Date.now() - aliveSent >= ALIVE_MS) {
+    const alive = Date.now()
+    await dbSet($, slug, `${CHAT_TEAM}/${MY_TEAM}`, { team: MY_TEAM, updated: kstNow(), alive, members: mine })
     teamSent = json
+    aliveSent = alive
   }
   for (const d of docsOf(await dbCall($, 'db_list', { slug, collection: CHAT_TEAM }))) {
     const team = d.id.split('/').pop() as Team
@@ -1118,24 +1137,24 @@ async function markRead($: EngineInterface, slug: string, id: string, upto: Reco
   if (changed) await dbSet($, slug, path, { rooms })
 }
 
-// 받은 메시지를 한 사람에게 전한다
-async function chatDeliver($: EngineInterface, to: ChatMember, msgs: ChatMsg[]) {
+// 받은 메시지를 한 사람에게 전한다. 돌려주는 약속은 실제로 전해졌을 때 끝난다(그때 읽음으로 바꾼다)
+// 과장(메인)은 일하는 중이면 지금 차례의 다음 걸음에, 쉬고 있으면 새 차례로 들어간다. 들어갈 때까지 기다리면 살피는 일이 막히므로
+// 과장에게 가는 것은 { later }로 돌려주고, 살피는 쪽이 기다리지 않고 들어간 뒤에 읽음으로 바꾼다
+async function chatDeliver($: EngineInterface, to: ChatMember, msgs: ChatMsg[]): Promise<{ later?: Promise<unknown> }> {
   const text = chatDelivery(msgs, to, rosters)
-  if (to.lead) {
-    // 과장(메인): 일하는 중이면 지금 차례의 다음 걸음에, 쉬고 있으면 새 차례로
-    void Promise.resolve($.prompt.submit({ text, wait: false } as never)).catch(() => $.ui.log(`${to.name}에게 채팅을 전하지 못했습니다.`))
-    return
-  }
-  if (!to.agent) return
+  if (to.lead) return { later: Promise.resolve($.prompt.submit({ text, wait: false } as never)) }
+  if (!to.agent) throw new Error('받을 사람이 없음')
   const a = await agentOf($, to.agent)
   if (!a) {
     const ran = await $.agent.spawn({ prompt: text, subagentType: to.agent, description: `채팅 · ${to.name}` })
-    if ('agentId' in ran && ran.agentId) chatRuns.add(ran.agentId)
-    return
+    if (!('agentId' in ran) || !ran.agentId) throw new Error('부르지 못함')
+    chatRuns.add(ran.agentId)
+    return {}
   }
   // 쉬고 있으면 장치가 부른 차례라 마지막 답을 거둔다. 일하는 중이면 다음 도구 작업 때 받고, 보고는 그대로 과장에게 간다
   if (!a.busy) chatRuns.add(a.id)
   await $.session.send({ to: { agentId: a.id }, text })
+  return {}
 }
 
 const lastFile = (r: string) => `${r}/${CHAT_DIR}/${ROLE}.받음`
@@ -1161,14 +1180,13 @@ async function refreshRooms($: EngineInterface, slug: string, rooms?: Set<string
   for (let i = 0; i < ops.length; i += 50) await dbCall($, 'db_write', { slug, ops: ops.slice(i, i + 50) })
 }
 
-// 저장 공간을 살펴 새 메시지를 전한다
+// 저장 공간을 살펴 새 메시지를 전한다(걸리면 STUCK_MS 뒤 버리고 새로 살핀다)
 async function pollChat($: EngineInterface) {
-  if (chatBusy) {
-    chatAgain = true
-    return
-  }
-  chatBusy = true
-  try {
+  await runWatched(chatWatch, () => pollChatOnce($), watchEnv($))
+}
+const sentKey = (p: ChatMember, m: ChatMsg) => `${p.id}|${m.at}|${m.from}`
+async function pollChatOnce($: EngineInterface) {
+  {
     const r = await getRoot($)
     const slug = await slugOf($, r)
     if (!slug) return
@@ -1178,40 +1196,63 @@ async function pollChat($: EngineInterface) {
       await refreshRooms($, slug)
       roomsBuilt = true
     }
-    const saved = Number((await readText($, lastFile(r)))?.trim() ?? NaN)
-    if (!Number.isFinite(saved)) {
-      // 처음 켤 때는 지난 메시지를 다시 전하지 않는다
-      await $.fs.write(lastFile(r), `${Date.now()}\n`)
-      return
+    let saved0 = Number((await readText($, lastFile(r)))?.trim() ?? NaN)
+    if (!Number.isFinite(saved0)) {
+      // 처음 켤 때(새 컨테이너라 받은 곳 파일이 없을 때): 잠든 동안 온 메시지를 놓치지 않게, 최근 하루 치 가운데
+      // 그 사람이 아직 읽지 않은 것만 전한다(읽음 기록으로 가린다. 읽음 기록이 없는 사람에게는 지난 메시지를 전하지 않는다)
+      const until = Date.now()
+      const reads = new Map<string, Record<string, number>>()
+      for (const p of rosters[MY_TEAM] ?? []) {
+        const cur = (await dbData($, slug, `${CHAT_READ}/${p.id}`)) as { rooms?: Record<string, number> } | null
+        if (cur?.rooms) reads.set(p.id, cur.rooms)
+      }
+      catchUp = { until, reads }
+      saved0 = until - CATCH_UP_MS
+      await $.fs.write(lastFile(r), `${saved0}\n`)
     }
+    // 전하지 못한 메시지가 있으면 거기서부터 다시 살핀다(이미 전한 것은 chatSent로 거른다)
+    const saved = Math.min(saved0, chatRetryFrom - 1)
+    chatRetryFrom = Infinity
     const got = docsOf(await dbCall($, 'db_query', { slug, collection: CHAT, where: [{ field: 'at', op: '>', value: saved }], orderBy: 'at', limit: 100 }))
     const msgs = got.map(d => d.data as unknown as ChatMsg).filter(m => typeof m.at === 'number').sort((a, b) => a.at - b.at)
-    if (!msgs.length) return
+    if (!msgs.length) {
+      // 따라잡을 것이 없으면 받은 곳을 켠 때로 옮긴다(하루 치를 거듭 살피지 않게)
+      if (catchUp && saved < catchUp.until) await $.fs.write(lastFile(r), `${catchUp.until}\n`)
+      return
+    }
     // 새 메시지가 들어온 방의 요약을 다시 계산한다(전하기보다 먼저: 상황판 목록과 안 읽은 수)
     await refreshRooms($, slug, new Set(msgs.map(m => m.room))).catch(() => $.ui.log('채팅 방 요약을 고치지 못했습니다.'))
     const mine = rosters[MY_TEAM] ?? []
+    // 읽음은 실제로 전해졌을 때만 고친다(부장 지시, 2026-12-06: 전하기를 시도만 하고 읽음으로 바꾸지 않는다)
+    const failed = (p: ChatMember, list: ChatMsg[]) => {
+      for (const m of list) chatSent.delete(sentKey(p, m))
+      chatRetryFrom = Math.min(chatRetryFrom, list[0]!.at)
+      $.ui.log(`${p.name}에게 채팅을 전하지 못했습니다. 다음 차례에 다시 전합니다.`)
+    }
     for (const p of mine) {
-      const list = msgs.filter(m => receives(m, p.id))
+      const rd = catchUp?.reads.get(p.id)
+      const list = msgs.filter(m => receives(m, p.id) && !chatSent.has(sentKey(p, m)) && !(catchUp && m.at <= catchUp.until && !(rd && m.at > (rd[m.room] ?? 0))))
       if (!list.length) continue
+      for (const m of list) chatSent.set(sentKey(p, m), m.at)
+      const upto: Record<string, number> = {}
+      for (const m of list) upto[m.room] = Math.max(upto[m.room] ?? 0, m.at)
       try {
-        await chatDeliver($, p, list)
-        const upto: Record<string, number> = {}
-        for (const m of list) upto[m.room] = Math.max(upto[m.room] ?? 0, m.at)
-        await markRead($, slug, p.id, upto)
+        const got = await chatDeliver($, p, list)
+        if (got.later) {
+          void got.later.then(
+            () => markRead($, slug, p.id, upto).catch(() => undefined),
+            () => failed(p, list),
+          )
+        } else await markRead($, slug, p.id, upto).catch(() => undefined)
       } catch {
-        $.ui.log(`${p.name}에게 채팅을 전하지 못했습니다.`)
+        failed(p, list)
       }
     }
     await $.fs.write(lastFile(r), `${msgs[msgs.length - 1]!.at}\n`)
-    if (msgs.length >= 100) chatAgain = true
-  } catch {
-    // 다음 차례에 다시 살핀다
-  } finally {
-    chatBusy = false
-    if (chatAgain) {
-      chatAgain = false
-      void pollChat($)
-    }
+    // 오래된 전한 기록은 버린다(하루)
+    const old = Date.now() - 24 * 3600e3
+    for (const [k, at] of chatSent) if (at < old) chatSent.delete(k)
+    if (msgs.length >= 100) chatWatch.again = true
   }
 }
 

@@ -13,7 +13,8 @@ const ROSTER = {
 }
 
 type Doc = { id: string; data: Record<string, unknown>; version: number }
-function world(on: any, files: Record<string, string>, db: Map<string, Doc>, log: { spawns: string[]; submits: string[]; sends: string[] }) {
+// log.failSpawn, log.failSubmit: 처음 그 수만큼 직원 부르기와 과장 차례 넣기가 실패한다
+function world(on: any, files: Record<string, string>, db: Map<string, Doc>, log: { spawns: string[]; submits: string[]; sends: string[]; failSpawn?: number; failSubmit?: number }) {
   on('session.cwd', () => ({ value: ROOT }))
   on('session.start', () => ({ cwd: ROOT }))
   on('command.register', () => ({ value: undefined }))
@@ -31,11 +32,13 @@ function world(on: any, files: Record<string, string>, db: Map<string, Doc>, log
   })
   on('agent.list', () => ({ value: [] }))
   on('agent.spawn', (_: unknown, e: { prompt: string }) => {
+    if (log.failSpawn && log.failSpawn-- > 0) throw new Error('부르지 못함')
     log.spawns.push(e.prompt)
     const id = `a${log.spawns.length}`
     return { agentId: id, model: 'm', result: { agentId: id } }
   })
   on('prompt.submit', (_: unknown, e: { text: string }) => {
+    if (!e.text.includes('[장치 알림]') && log.failSubmit && log.failSubmit-- > 0) throw new Error('넣지 못함')
     log.submits.push(e.text)
     return { text: e.text }
   })
@@ -126,4 +129,74 @@ test('보내면 chat/ 에 한 건, 새 메시지는 우리 팀 사람에게 한 
   await $.tool.call({ tool: 'mcp__office__chat', to: '서지민', text: '한 번 더' } as never)
   await settle(() => log.spawns.length + log.sends.length >= 3)
   expect(log.submits.filter(t => t.includes('잠깐 와요')).length).toBe(1)
+})
+
+// 부장 지시(2026-12-06): 전하기를 시도만 하고 읽음으로 바꾸지 않는다. 전하지 못한 메시지는 다음 차례에 다시 전한다
+test('전하지 못하면 읽음으로 바꾸지 않고 다음 차례에 다시 전한다(직원, 과장 모두)', { timeoutMs: 20000 }, async ($, on) => {
+  const files: Record<string, string> = {
+    'company/dashboard.json': JSON.stringify({ slug: 'slug-1' }),
+    'company/roster.json': JSON.stringify(ROSTER),
+    'system/채팅기록/lead.받음': '0\n',
+  }
+  const db = new Map<string, Doc>()
+  db.set('chatteam/system', { id: 'chatteam/system', version: 1, data: { team: 'system', members: [{ id: 'oh-sejin', name: '오세진', rank: '과장', lead: true }] } })
+  // 처음 한 번은 직원 부르기와 과장 차례 넣기가 실패한다
+  const log = { spawns: [] as string[], submits: [] as string[], sends: [] as string[], failSpawn: 1, failSubmit: 1 }
+  world(on, files, db, log)
+  await $.session.start({ cwd: ROOT, surface: null, isInteractive: false })
+  await settle(() => db.has('chatteam/story'))
+  // 깨어 있음 표시: 상황판이 잠든 세션을 가릴 때 본다
+  expect(typeof db.get('chatteam/story')!.data.alive).toBe('number')
+  db.set('chat/x1', { id: 'chat/x1', version: 1, data: { day: '2026-12-06', t: '22:37:53', at: 1000, room: 'dm:boss|seo-jimin', from: 'boss', fromName: '규냥', fromRank: '부장', text: '서 대리님', members: ['boss', 'seo-jimin'] } })
+  db.set('chat/x2', { id: 'chat/x2', version: 1, data: { day: '2026-12-06', t: '22:42:39', at: 2000, room: 'dm:boss|han-doyun', from: 'boss', fromName: '규냥', fromRank: '부장', text: '과장님, 부장실로 와주세요.', members: ['boss', 'han-doyun'] } })
+  // 첫 차례: 둘 다 실패한다. 읽음으로 바꾸지 않는다
+  await $.tool.call({ tool: 'mcp__office__chat_read' } as never)
+  await settle(() => log.failSpawn === 0 && log.failSubmit === 0)
+  await new Promise(r => setTimeout(r, 50))
+  expect(db.has('chatread/seo-jimin')).toBe(false)
+  expect((db.get('chatread/han-doyun')?.data.rooms as Record<string, number> | undefined)?.['dm:boss|han-doyun']).toBeUndefined()
+  expect(log.spawns.length + log.submits.length).toBe(0)
+  // 다음 차례: 다시 전하고, 전해진 뒤에 읽음으로 바꾼다
+  await $.tool.call({ tool: 'mcp__office__chat', to: '스토리기획팀', text: '다시 살핍니다.' } as never)
+  await settle(() => log.spawns.length > 0 && log.submits.length > 0 && db.has('chatread/seo-jimin'))
+  expect(log.spawns[0]).toContain('부장 규냥: 서 대리님')
+  expect(log.submits[0]).toContain('부장 규냥: 과장님, 부장실로 와주세요.')
+  await settle(() => (db.get('chatread/han-doyun')?.data.rooms as Record<string, number> | undefined)?.['dm:boss|han-doyun'] === 2000)
+  expect((db.get('chatread/seo-jimin')!.data.rooms as Record<string, number>)['dm:boss|seo-jimin']).toBe(1000)
+  // 한 번만 전한다
+  await $.tool.call({ tool: 'mcp__office__chat_read' } as never)
+  await new Promise(r => setTimeout(r, 100))
+  expect(log.spawns.filter(t => t.includes('서 대리님')).length).toBe(1)
+  expect(log.submits.filter(t => t.includes('부장실로 와주세요')).length).toBe(1)
+})
+
+// 새 컨테이너로 켜지면(받은 곳 파일이 없음) 잠든 동안 온 메시지 가운데 아직 읽지 않은 것만 전한다(부장 지시, 2026-12-06)
+test('처음 켤 때: 최근 하루 치 가운데 읽지 않은 메시지만 전한다. 읽음 기록이 없는 사람에게는 지난 메시지를 전하지 않는다', { timeoutMs: 20000 }, async ($, on) => {
+  const files: Record<string, string> = {
+    'company/dashboard.json': JSON.stringify({ slug: 'slug-1' }),
+    'company/roster.json': JSON.stringify(ROSTER),
+  }
+  const now = Date.now()
+  const db = new Map<string, Doc>()
+  db.set('chatteam/system', { id: 'chatteam/system', version: 1, data: { team: 'system', members: [{ id: 'oh-sejin', name: '오세진', rank: '과장', lead: true }] } })
+  db.set('chatread/seo-jimin', { id: 'chatread/seo-jimin', version: 1, data: { rooms: { 'dm:boss|seo-jimin': now - 7200e3 } } })
+  const msg = (id: string, at: number, room: string, text: string, members: string[]) =>
+    db.set(`chat/${id}`, { id: `chat/${id}`, version: 1, data: { day: '2026-12-06', t: '20:00:00', at, room, from: 'boss', fromName: '규냥', fromRank: '부장', text, members } })
+  msg('old', now - 30 * 3600e3, 'dm:boss|seo-jimin', '하루보다 오래된 말', ['boss', 'seo-jimin'])
+  msg('read', now - 7200e3, 'dm:boss|seo-jimin', '이미 읽은 말', ['boss', 'seo-jimin'])
+  msg('unread', now - 3600e3, 'dm:boss|seo-jimin', '10분째 안 오시네요', ['boss', 'seo-jimin'])
+  msg('lead', now - 3600e3, 'dm:boss|han-doyun', '과장님', ['boss', 'han-doyun'])
+  const log = { spawns: [] as string[], submits: [] as string[], sends: [] as string[] }
+  world(on, files, db, log)
+  await $.session.start({ cwd: ROOT, surface: null, isInteractive: false })
+  await settle(() => log.spawns.length > 0)
+  await new Promise(r => setTimeout(r, 100))
+  expect(log.spawns.length).toBe(1)
+  expect(log.spawns[0]).toContain('10분째 안 오시네요')
+  expect(log.spawns[0]).not.toContain('이미 읽은 말')
+  expect(log.spawns[0]).not.toContain('하루보다 오래된 말')
+  // 읽음 기록이 없는 과장에게는 지난 메시지를 전하지 않는다
+  expect(log.submits.length).toBe(0)
+  // 받은 곳 파일을 적는다
+  expect(Number(files['system/채팅기록/lead.받음'])).toBeGreaterThan(now - 7200e3)
 })
