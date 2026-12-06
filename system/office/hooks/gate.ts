@@ -10,7 +10,7 @@
 // 세션 역할(부장 지시, 2026-12-06): 과장 세션(lead)과 시스템 세션(system)을 기능으로 나눈다.
 // 시스템구축팀 과장은 스토리기획팀 과장 한도윤과 다른 사람이다.
 // - 시스템 세션은 과장 업무를 할 수 없다: 직원 에이전트 띄우기, 회사 기록(company/)과 업무 폴더(projects/) 쓰기,
-//   과장 전용 직원 연락처(company/agents.json) 읽기, 각자 기획 단계의 작업 폴더(한도윤 포함) 읽기,
+//   과장 전용 직원 에이전트 목록(company/agents.json) 읽기, 각자 기획 단계의 작업 폴더(한도윤 포함) 읽기,
 //   상황판 버튼 요청 받기와 답하기, 저장 공간의 요청·상태·회의록 쓰기, 상황판 자료(data.json) 올리기.
 // - 과장 세션은 시스템을 고칠 수 없다: system/ 와 상황판 코드·그림(dashboard/, data.json 제외) 쓰기,
 //   상황판 페이지 코드 올리기와 기능 선언.
@@ -414,13 +414,13 @@ function judgeRole(tool: string, input: Record<string, unknown>, ctx: Ctx): Verd
     if (op === 'read' || op === 'search') {
       const raw = targetOf(tool, input)
       const r = rel(normalize(raw ?? ctx.cwd, ctx.cwd), ctx.root)
-      if (r === AGENTS_FILE) return ask('직원 연락처는 과장 전용입니다.')
+      if (r === AGENTS_FILE) return ask('직원 에이전트 목록은 과장 전용입니다.')
       if (op === 'search' && r !== null && covers(r, AGENTS_FILE)) {
-        return ask('과장 전용 직원 연락처가 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
+        return ask('과장 전용 직원 에이전트 목록이 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
       }
     }
     if ((tool === 'Bash' || tool === 'Monitor') && /agents\.json/.test(String(input.command ?? ''))) {
-      return ask('직원 연락처는 과장 전용입니다(명령줄 접근 차단).')
+      return ask('직원 에이전트 목록은 과장 전용입니다(명령줄 접근 차단).')
     }
     if (DB_MUTATE.test(tool) && dbPaths(input).some(p => typeof p === 'string' && LEAD_DB.test(p))) {
       return ask('시스템 세션은 상황판 저장 공간의 요청, 직원 상태, 회의록을 쓸 수 없습니다(과장 업무).')
@@ -567,7 +567,7 @@ async function judgeSys(
     if (/install-mod\.sh|dev-mods/.test(cmd)) return no('장치 설치는 시스템구축팀 과장이 합니다(명령줄 접근 차단).')
     if (SYS_GIT.test(cmd)) return no('git 은 보기만 합니다. 커밋과 올리기는 시스템구축팀 과장이 합니다(명령줄 접근 차단).')
     if (/(^|[\s;&|(])claude\s+(?!plugin\s+test\b)/.test(cmd)) return no('claude 명령은 시험 돌리기(claude plugin test)만 씁니다(명령줄 접근 차단).')
-    if (/agents\.json/.test(cmd)) return no('직원 연락처는 스토리기획팀 과장 전용입니다(명령줄 접근 차단).')
+    if (/agents\.json/.test(cmd)) return no('직원 에이전트 목록은 스토리기획팀 과장 전용입니다(명령줄 접근 차단).')
     if (SYS_OUTSIDE_WRITE.test(cmd)) return no('회사 기록(company/)과 업무 폴더(projects/)는 고칠 수 없습니다(명령줄 접근 차단).')
     // 인사 파일과 기억 노트 폴더는 자기 것도 읽기·쓰기 도구로 다룬다
     if (/(^|[\s'"=:/])staff(\/|[\s'"]|$)/.test(cmd)) return no('인사 파일과 기억 노트는 명령줄로 다루지 않습니다. 자기 것은 읽기·쓰기 도구로 다룹니다.')
@@ -579,7 +579,7 @@ async function judgeSys(
   const raw = targetOf(tool, input)
   const r = rel(normalize(raw ?? ctx.cwd, ctx.cwd), ctx.root)
   if (r === null) return op === 'write' || op === 'edit' ? no('저장소 밖에는 쓰지 않습니다.') : OK
-  if (r === AGENTS_FILE || (op === 'search' && covers(r, AGENTS_FILE))) return no('직원 연락처는 스토리기획팀 과장 전용입니다.')
+  if (r === AGENTS_FILE || (op === 'search' && covers(r, AGENTS_FILE))) return no('직원 에이전트 목록은 스토리기획팀 과장 전용입니다.')
   // 시스템구축팀 인사 파일과 기억 노트: 자기 것만
   if (isUnder(r, SYS_DIR) && !own(r)) return no('다른 사람의 인사 파일과 기억 노트는 볼 수 없습니다.')
   if (op === 'search' && covers(r, SYS_DIR) && !own(r)) return no('다른 사람의 인사 파일과 기억 노트가 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
