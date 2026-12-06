@@ -6,9 +6,9 @@ import type { View } from '../types'
 import { COLUMNS, findRoot, label, loadOffice, readJson, readText, type Member, type Office } from './data'
 import { FEEL_TOOL, isPrivate, judge, LOG_DIR, normalize, NOW_TOOL, rel, TALK_TOOL, type Who } from './gate'
 import {
-  BREAK_DOC, BREAK_FILE, breakPick, breakSettings, breakText, convKey, deliveryText, FEELS, feelDelta, GAP_MS, hearers,
+  convKey, deliveryText, FEELS, feelDelta, GAP_MS, hearers,
   label as plabel, longNotice, longText, pairKey, parseTalk, roomOf, TALK_DIR, talkBatches,
-  type BreakSettings, type BreakState, type Feel, type Person, type TalkLine,
+  type Feel, type Person, type TalkLine,
 } from './talk'
 import { BATCH, batches, parseRows } from './syslog'
 import { CONTACT_DIR, contactBatches, parseContact, receiver, SEND_TOOL, SENDER, SESSION_TOOL, sendInput, titleOf, type ContactLine } from './contact'
@@ -747,68 +747,6 @@ async function feelRun($: EngineInterface, agentId: string | undefined, input: R
   return `느낌을 남겼습니다. ${plabel(other)}와(과)의 친밀도 ${before} → ${after}.`
 }
 
-// ── 직원 간의 대화(부장 승인, 2026-12-06) ──
-// 기획팀 세션이 켜져 있는 동안 장치가 5분마다 때가 되었는지 보고, 정해진 간격(처음 1시간)이 지났으면
-// 탕비실에서 쉬는 직원 한 명을 불러 같은 방 동료에게 말을 걸게 한다. 그 차례의 답은 장치가 거둔다(과장에게 가지 않는다).
-// 부르지 못할 때(회의 중, 부장 질문으로 멈춤, 쉬는 직원이 둘보다 적음)는 다음 확인 때 다시 본다.
-// 설정(켜기·끄기, 간격, 하루 한도)은 부장이 상황판에서 바꾼다(저장 공간 status/breaktalk, 과장과 직원은 쓸 수 없다).
-const BREAK_CHECK_MS = 5 * 60 * 1000
-let breakBusy = false
-let breakFresh = true // 이 세션에서 아직 한 번도 보지 않았다(세션이 새로 시작되면 바로 부르지 않고 그때부터 간격을 센다)
-
-async function breakTick($: EngineInterface) {
-  if (ROLE !== 'lead' || breakBusy) return
-  breakBusy = true
-  try {
-    const r = await getRoot($)
-    const file = `${r}/${BREAK_FILE}`
-    const now = await $.clock.now()
-    const day = new Date(now + 9 * 3600 * 1000).toISOString().slice(0, 10)
-    const st = await readJson<BreakState>($, file, { day, count: 0, lastRun: 0, called: {} })
-    st.called ??= {}
-    const save = () => $.fs.write(file, `${JSON.stringify(st)}\n`)
-    // 세션이 새로 시작되었으면 바로 부르지 않고 지금부터 간격을 센다
-    if (breakFresh || !st.lastRun) {
-      breakFresh = false
-      st.lastRun = now
-      await save()
-      return
-    }
-    const dash = await readJson<{ slug?: string }>($, `${r}/company/dashboard.json`, {})
-    const set: BreakSettings = breakSettings(dash.slug ? await dbData($, dash.slug, BREAK_DOC) : null)
-    if (now - st.lastRun < set.everyMin * 60 * 1000) return
-    if (st.day !== day) Object.assign(st, { day, count: 0 })
-    const team = dash.slug ? await dbData($, dash.slug, 'status/team') : null
-    const cur = await readJson<{ meeting?: string | null }>($, `${r}/company/current.json`, {})
-    const people = await loadPeople($, r)
-    const busy = new Set<string>()
-    for (const p of people) if (p.agent && (await agentOf($, p.agent))?.busy) busy.add(p.id)
-    const pick = breakPick(people, st, set, { day, meeting: !!cur.meeting || !!team?.meeting, hold: !!team?.hold, busy: p => busy.has(p.id) })
-    if ('skip' in pick) return
-    const me = pick.who
-    // 부르다 실패해도 다음 간격까지 기다린다(실패한 부르기를 5분마다 되풀이하지 않는다)
-    st.lastRun = now
-    st.called[me.id] = now
-    await save()
-    const text = breakText(me, people.filter(p => p.room === me.room))
-    const a = await agentOf($, me.agent!)
-    if (a) {
-      chatRuns.add(a.id)
-      await $.session.send({ to: { agentId: a.id }, text })
-    } else {
-      const ran = await $.agent.spawn({ prompt: text, subagentType: me.agent!, description: `쉬는 시간 · ${me.name}` })
-      if (!('agentId' in ran) || !ran.agentId) throw new Error('부르지 못함')
-      chatRuns.add(ran.agentId)
-    }
-    st.count += 1
-    await save()
-  } catch {
-    $.ui.log('직원 간의 대화를 시작하지 못했습니다. 다음 확인 때 다시 봅니다.')
-  } finally {
-    breakBusy = false
-  }
-}
-
 // ── 직원 에이전트 이어받기(부장 승인, 2026-12-06). 규칙과 안내문은 takeover.ts 에 있다 ──
 // 같은 세션에서 같은 직원·같은 업무의 에이전트를 새로 띄우지 못하게 막고(SendMessage로 이어 부르게 한다),
 // 새로 띄울 때 그 업무에 일한 흔적이 있으면 이어받기 안내를 붙이고 상태 파일 takeovers 에 남긴다.
@@ -954,10 +892,6 @@ export const register: Register = on => {
       } catch {
         $.ui.log('지난 기록 나누기를 하지 못했습니다.')
       }
-      // 직원 간의 대화: 5분마다 때가 되었는지 본다
-      $.clock.every(BREAK_CHECK_MS, () => {
-        void breakTick($)
-      })
     }
     return ran
   })

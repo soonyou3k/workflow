@@ -119,17 +119,6 @@ test('부장 메모장: 과장, 직원, 그 밖의 에이전트 모두 읽지도
   expect(await allowed(lead, 'mcp__claude-artifacts__db_get', { slug: SLUG, path: 'memosx/m1' }, c)).toBe(true)
 })
 
-test('직원 간의 대화 설정: 부장만 바꾸고, 과장과 그 밖의 에이전트는 읽기만 한다', async () => {
-  const c = { ...ctx('아이디어 회의'), slug: SLUG }
-  for (const who of [lead, other]) {
-    expect(await allowed(who, W, one('status/breaktalk'), c)).toBe(false)
-    expect(await allowed(who, 'mcp__claude-artifacts__db_str_replace', { slug: SLUG, path: 'status/breaktalk', field: 'on' }, c)).toBe(false)
-    expect(await allowed(who, 'mcp__claude-artifacts__db_get', { slug: SLUG, path: 'status/breaktalk' }, c)).toBe(true)
-  }
-  expect(await allowed(jimin, W, one('status/breaktalk'), c)).toBe(false)
-  expect(await allowed(lead, W, one('status/team'), c)).toBe(true)
-})
-
 test('과장과 그 밖의 에이전트: 각자 기획 단계에만 직원 작업 폴더가 막힌다', async () => {
   const f = { file_path: '/r/projects/p/work/서지민/01.md' }
   expect(await allowed(lead, 'Read', f)).toBe(false)

@@ -146,7 +146,7 @@ function world(on: any, files: Record<string, string>, agents: Agent[], spawned:
     const type = e.subagentType ?? e.subagent_type ?? ''
     agents.push({ id, type, status: 'running', startTime: agents.length + 1, description: '' })
     spawned.push({ prompt: e.prompt, type })
-    // 장치가 부른 에이전트는 Agent 도구 호출로 내려와 result.agentId 에서 아이디를 받는다(breaktalk.test.ts 참고)
+    // 장치가 부른 에이전트는 Agent 도구 호출로 내려와 result.agentId 에서 아이디를 받는다
     return { agentId: id, model: 'm', result: { agentId: id } }
   })
   // 엔진 쪽 도구 실행과 저장 공간: 통과시키고, 저장 공간 문서는 없는 것으로 답한다
@@ -284,35 +284,6 @@ test('회의록 발언만 있어도 흔적으로 본다', async ($, on) => {
   expect(spawned[0]!.prompt).toContain(TAKEOVER_HEAD)
   expect(spawned[0]!.prompt).toContain('아직 파일 없음')
   expect(JSON.parse(files['company/status/서지민.json']!).takeovers.length).toBe(1)
-})
-
-test('장치가 직원 간의 대화를 전하려고 부른 에이전트는 막지 않고, 업무 에이전트로 세지 않으며, 안내도 붙이지 않는다', { timeoutMs: 20000 }, async ($, on) => {
-  const clock = mock.clock(on, { now: START })
-  const files = base({
-    'company/dashboard.json': JSON.stringify({ slug: 'slug-1' }),
-    'projects/신작/work/서지민/01-조사.md': '# 조사',
-    'projects/신작/work/정태오/01-조사.md': '# 조사',
-  })
-  const agents: Agent[] = []
-  const spawned: { prompt: string; type: string }[] = []
-  const logs: string[] = []
-  world(on, files, agents, spawned, { logs })
-  await $.session.start({ cwd: ROOT, surface: null, isInteractive: false })
-  await clock.advance(5 * 60 * 1000) // 첫 확인: 이때부터 간격을 센다
-  await clock.advance(60 * 60 * 1000)
-  expect(spawned.length).toBe(1)
-  expect(spawned[0]!.prompt).toContain('[쉬는 시간]')
-  expect(spawned[0]!.prompt).not.toContain(TAKEOVER_HEAD)
-  expect(logs.filter(l => l.includes('직원 간의 대화를 시작하지 못했습니다'))).toEqual([])
-  const chatType = spawned[0]!.type
-  const name = chatType === 'office:seo-jimin' ? '서지민' : '정태오'
-  expect(JSON.parse(files[`company/status/${name}.json`]!).takeovers).toBeUndefined()
-  agents[0]!.status = 'completed'
-
-  // 대화로 띄운 에이전트가 있어도 과장은 그 직원의 업무 에이전트를 띄울 수 있다
-  expect(await leadSpawn($, chatType)).toBeNull()
-  expect(spawned.length).toBe(2)
-  expect(spawned[1]!.prompt).toContain(TAKEOVER_HEAD)
 })
 
 // Agent 도구 호출만 한다(엔진이 에이전트를 띄우는 일은 시험에서 따로 부른다)
