@@ -51,9 +51,17 @@ const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)))
 // 업무평가 등급에 따른 목표 달성도(부장 승인, 2026-12-06: S·A 100, B 50, C 이하 0. 임시)
 export const GRADE_RATE: Record<string, number> = { S: 100, A: 100, B: 50, C: 0, D: 0 }
 const GRADE_STEP = '평가'
-const gradeOf = (g: string | undefined) => {
-  const k = String(g ?? '').trim().toUpperCase().charAt(0)
-  return k in GRADE_RATE ? k : null
+// 업무평가 등급(부장 지시, 2026-12-06): S 90점 이상, A 80점 이상, B 70점 이상, C 50점 이상, D 50점 미만
+export const GRADE_CUT: [string, number][] = [['S', 90], ['A', 80], ['B', 70], ['C', 50], ['D', 0]]
+export function gradeOf(g: string | undefined): string | null {
+  const t = String(g ?? '').trim().replace(/점$/, '')
+  if (/^\d+(\.\d+)?$/.test(t)) {
+    const n = Number(t)
+    if (n > 100) return null
+    return GRADE_CUT.find(([, cut]) => n >= cut)![0]
+  }
+  const k = t.toUpperCase()
+  return k.length === 1 && k in GRADE_RATE ? k : null
 }
 // 연봉 인상: 인상률(%)에 비례해 행복도 +5~+10
 export const raiseDelta = (rate: number) => Math.max(5, Math.min(10, Math.round(rate)))
@@ -189,14 +197,14 @@ export function applyEvent(s: Stats, e: Event, day: string): { rows: LogRow[]; n
   }
   if (ev.grade && steps?.some(x => x.사건 === GRADE_STEP)) {
     const g = gradeOf(e.grade)
-    if (!g) return { error: `업무평가 등급(grade)은 ${Object.keys(GRADE_RATE).join(', ')} 가운데 하나입니다.` }
+    if (!g) return { error: '업무평가 등급(grade)은 S, A, B, C, D 가운데 하나나 점수(0~100)로 적으십시오.' }
     // '첫 업무평가' 같은 목표는 처음 받은 평가만 센다. 그 밖에는 더 높은 등급이 오면 오른다(내려가지 않는다)
     const first = /첫/.test(p.목표.내용)
     if (!(first && p.목표.평가)) {
       p.목표.평가 ??= g
       const to = GRADE_RATE[g]!
       if (to > p.목표.달성도) {
-        rows.push({ day, who: e.who, field: '목표 달성도', change: `${p.목표.달성도} → ${to}`, why: `${e.kind}(${g}등급, 목표: ${p.목표.내용})`, ground })
+        rows.push({ day, who: e.who, field: '목표 달성도', change: `${p.목표.달성도} → ${to}`, why: `${e.kind}(${g}등급${/\d/.test(e.grade ?? '') ? `, ${String(e.grade).trim()}` : ''}, 목표: ${p.목표.내용})`, ground })
         p.목표.달성도 = to
       }
     }

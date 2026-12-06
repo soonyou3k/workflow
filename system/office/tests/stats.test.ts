@@ -7,7 +7,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { judge, type Ctx, type Who } from '../hooks/gate'
-import { applyEvent, ensurePeople, parseOldLog, parseSteps, raiseDelta, type Stats } from '../hooks/stats'
+import { applyEvent, ensurePeople, gradeOf, parseOldLog, parseSteps, raiseDelta, type Stats } from '../hooks/stats'
 
 const ROOT = '/home/user/workflow'
 
@@ -61,7 +61,10 @@ test('기준표대로 바꾸고 목표 달성도를 사건과 맞춘다', () => 
   // 평가 등급으로 정하는 목표: S·A 100, B 50, C 이하 0. '첫 업무평가'는 처음 받은 평가만 센다
   expect('error' in applyEvent(s, { kind: '업무평가', who: '최유나', grade: '우수' }, day)).toBe(true)
   expect(s.people['최유나']!.목표.평가).toBeUndefined()
-  const g1 = applyEvent(s, { kind: '업무평가', who: '최유나', grade: 'b' }, day)
+  // 등급: S 90점 이상, A 80점 이상, B 70점 이상, C 50점 이상, D 50점 미만. 점수로 적어도 된다
+  expect([gradeOf('90'), gradeOf('89'), gradeOf('80점'), gradeOf('79.5'), gradeOf('70'), gradeOf('50'), gradeOf('49'), gradeOf('0')]).toEqual(['S', 'A', 'A', 'B', 'B', 'C', 'D', 'D'])
+  expect([gradeOf('a'), gradeOf('101'), gradeOf('AB'), gradeOf('')]).toEqual(['A', null, null, null])
+  const g1 = applyEvent(s, { kind: '업무평가', who: '최유나', grade: '75' }, day)
   expect('rows' in g1 && g1.rows[0]!.change).toBe('0 → 50')
   expect(s.people['최유나']!.목표.달성도).toBe(50)
   applyEvent(s, { kind: '업무평가', who: '최유나', grade: 'A' }, day)
