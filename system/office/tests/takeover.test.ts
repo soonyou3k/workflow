@@ -60,7 +60,7 @@ test("'부르는 중' 표시: 한 번만 잡히고, 지우면 다시 잡히며, 
   expect(s).not.toMatch(/띄우|한 번에 두 번/)
 })
 
-test('이어받기 안내는 본인 자료의 실제 경로를 적고, 첫 답에 밝히라고 한다', () => {
+test('이어받기 안내는 본인 자료의 실제 경로를 적고, 에이전트 이야기는 하지 않고 헷갈리면 사람답게 묻게 한다(부장 지시, 2026-12-06)', () => {
   const s = takeoverText(ROOT, '대리', '서지민', '신작', 2, ['projects/신작/minutes/01-아이디어회의/03-대리-서지민.md'])
   expect(s.startsWith(TAKEOVER_HEAD)).toBe(true)
   expect(s).toContain('대리 서지민으로 이 업무')
@@ -70,7 +70,7 @@ test('이어받기 안내는 본인 자료의 실제 경로를 적고, 첫 답�
   expect(s).toContain(`${ROOT}/projects/신작/work/서지민/`)
   expect(s).toContain('파일 2개')
   expect(s).toContain(`${ROOT}/projects/신작/minutes/01-아이디어회의/03-대리-서지민.md`)
-  expect(s).toContain('첫 답이나 첫 회의 발언 맨 앞에')
+  expect(s).toContain('에이전트 이야기는 하지 않습니다')
   expect(takeoverText(ROOT, '신입사원', '최유나', '신작', 0, [])).toContain('최유나로 이 업무')
   expect(takeoverText(ROOT, '신입사원', '최유나', '신작', 0, [])).toContain('아직 파일 없음')
   expect(takeoverText(ROOT, '신입사원', '최유나', '신작', 0, [])).toContain('   - 없음')

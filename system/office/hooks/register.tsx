@@ -4,10 +4,11 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { View } from '../types'
 import { COLUMNS, findRoot, label, loadOffice, readJson, readText, type Member, type Office } from './data'
-import { FEEL_TOOL, GO_TOOL, isPrivate, judge, LOG_DIR, normalize, NOW_TOOL, rel, TALK_TOOL, type Who } from './gate'
+import { EVENT_TOOL, FEEL_TOOL, GO_TOOL, isPrivate, judge, LOG_DIR, normalize, NOW_TOOL, rel, TALK_TOOL, type Who } from './gate'
+import { applyEvent, EVENT_KINDS, ensurePeople, logId, normStats, pairKeyOf, parseOldLog, START, STATLOG, STATS_DOC, type Event, type LogRow, type Stats } from './stats'
 import {
   convKey, deliveryText, FEELS, feelDelta, GAP_MS, hearers,
-  label as plabel, longNotice, longText, pairKey, parseTalk, roomOf, TALK_DIR, talkBatches,
+  label as plabel, longNotice, longText, parseTalk, roomOf, TALK_DIR, talkBatches,
   addressedTo, BOSS, BOSS_TALK, bossHearers, goStatus, isBoss,
   type BossSay, type Feel, type Person, type StatusFile, type TalkLine,
 } from './talk'
@@ -119,7 +120,7 @@ const ACT: Record<string, string> = {
   Glob: '파일 찾기', Grep: '내용 찾기', Bash: '명령줄', Monitor: '명령줄 지켜보기', WebSearch: '웹 검색', WebFetch: '웹 페이지 읽기',
   Agent: '에이전트 부르기', Task: '에이전트 부르기', SendMessage: '메시지 보내기', SubagentHandback: '과장에게 보고',
   TodoWrite: '할 일 목록', ToolSearch: '도구 불러오기', Skill: '업무 매뉴얼 불러오기', AskUserQuestion: '부장님께 질문',
-  [NOW_TOOL]: '시각 확인', [TALK_TOOL]: '말하기', [FEEL_TOOL]: '느낌 남기기', [GO_TOOL]: '부장실 오가기', [CHAT_TOOL]: '채팅 보내기', [CHAT_READ_TOOL]: '채팅 보기',
+  [NOW_TOOL]: '시각 확인', [TALK_TOOL]: '말하기', [FEEL_TOOL]: '느낌 남기기', [EVENT_TOOL]: '있었던 일 알리기', [GO_TOOL]: '부장실 오가기', [CHAT_TOOL]: '채팅 보내기', [CHAT_READ_TOOL]: '채팅 보기',
   [SEND_TOOL]: '다른 세션에 글 보내기', [SESSION_TOOL]: '다른 세션 정보 보기',
 }
 const ART_ACT: Record<string, string> = {
@@ -768,29 +769,142 @@ async function feelRun($: EngineInterface, agentId: string | undefined, input: R
   const why = String(input.why ?? '').trim()
   const other = people.find(p => p.name === name)
   if (!other) return `'${String(input.about ?? '')}'라는 사람이 없습니다. 이름으로 적으십시오.`
-  if (isBoss(other)) return '부장님에 대한 느낌은 남기지 않습니다(친밀도는 과장과 직원 사이에만 둡니다).'
+  if (isBoss(other)) return '부장님에 대한 느낌은 남기지 않습니다.'
   if (!FEELS.includes(feel)) return `느낌(feel)은 ${FEELS.join(', ')} 가운데 하나입니다.`
   if (!why) return '이유(why)를 한 줄 적으십시오.'
   if (!talked.get(me.name)?.has(other.name)) return `${withGwa(plabel(other))} 대화한 뒤에만 느낌을 남길 수 있습니다(대화를 한 번 할 때마다 한 번만).`
   talked.get(me.name)!.delete(other.name)
   const delta = feelDelta(feel)
-  const relPath = `${r}/company/relations.json`
-  const rel = await readJson<{ pairs?: Record<string, number>; updated?: string }>($, relPath, {})
-  const pairs = rel.pairs ?? {}
-  const k = pairKey(pairs, me.name, other.name)
-  const before = pairs[k] ?? 50
-  const after = Math.max(0, Math.min(100, before + delta))
-  const day = kstNow().slice(0, 10)
-  if (after !== before) {
-    pairs[k] = after
-    await $.fs.write(relPath, `${JSON.stringify({ ...rel, pairs, updated: day }, null, 2)}\n`)
-    const logPath = `${r}/company/stat-log.md`
-    const log = (await readText($, logPath)) ?? ''
-    const row = `| ${day} | ${me.name}·${other.name} | 친밀도 | ${before} → ${after} | 대화 뒤 느낌(${plabel(me)}: ${feel}, ${delta > 0 ? '+' : ''}${delta}, 임시 기준). 이유는 대화 기록에 있음 | 대화 기록(부장, 시스템구축팀 과장만 봄) |`
-    await $.fs.write(logPath, `${log.endsWith('\n') ? log : `${log}\n`}${row}\n`)
+  // 친밀도에 반영하되 숫자는 알리지 않는다(부장 지시, 2026-12-06: 수치는 부장님만 보신다)
+  try {
+    await statsLocked(async () => {
+      const cur = await loadStats($, r)
+      const s = JSON.parse(JSON.stringify(cur)) as Stats
+      const k = pairKeyOf(s.pairs, me.name, other.name)
+      const before = s.pairs[k] ?? START.친밀도
+      const after = Math.max(0, Math.min(100, before + delta))
+      if (after === before) return
+      s.pairs[k] = after
+      const row: LogRow = {
+        day: kstNow().slice(0, 10),
+        who: k.replace('|', '·'),
+        field: '친밀도',
+        change: `${before} → ${after}`,
+        why: `대화 뒤 느낌(${plabel(me)}: ${feel}, ${delta > 0 ? '+' : ''}${delta}, 임시 기준). 이유는 대화 기록에 있음`,
+        ground: '대화 기록(부장, 시스템구축팀 과장만 봄)',
+      }
+      await saveStats($, r, s, [row])
+    })
+  } catch {
+    $.ui.log('느낌을 친밀도에 반영하지 못했습니다.')
   }
   recordTalk($, r, { t: nowTime(), kind: '느낌', room: me.room, from: plabel(me), to: [plabel(other)], whisper: false, urgent: false, text: why, about: plabel(other), feel, delta })
-  return `느낌을 남겼습니다. ${withGwa(plabel(other))}의 친밀도 ${before} → ${after}.`
+  return '남겼습니다.'
+}
+
+// ── 수치(부장 지시, 2026-12-06): 열정, 행복도, 목표 달성도, 친밀도는 부장님만 보신다. 규칙은 stats.ts ──
+// 원본은 저장 공간 stats/all, 변동 기록은 statlog/. 기획팀 세션의 장치만 읽고 쓴다. 과장과 직원에게 숫자를 돌려주지 않는다.
+// 처음 한 번, 저장소에 있던 company/stats.json, relations.json, stat-log.md를 저장 공간으로 옮기고 지운다
+let statsCache: Stats | null = null
+let statsChain: Promise<unknown> = Promise.resolve()
+let statRows: LogRow[] = [] // 최근 변동 기록(기획팀 세션 옆 창에서 부장님이 보신다)
+const OLD_STATS = ['company/stats.json', 'company/relations.json', 'company/stat-log.md']
+
+function statsLocked<T>(fn: () => Promise<T>): Promise<T> {
+  const run = statsChain.then(fn, fn)
+  statsChain = run.catch(() => undefined)
+  return run
+}
+
+async function rosterNames($: EngineInterface, r: string): Promise<string[]> {
+  const ro = await readJson<{ members?: { name?: string }[] }>($, `${r}/company/roster.json`, {})
+  return (ro.members ?? []).map(m => String(m.name ?? '')).filter(Boolean)
+}
+
+async function loadStats($: EngineInterface, r: string): Promise<Stats> {
+  if (statsCache) return statsCache
+  const slug = await slugOf($, r)
+  if (!slug) throw new Error('상황판 없음')
+  const got = await dbCall($, 'db_get', { slug, path: STATS_DOC })
+  let s: Stats
+  let moved = false
+  if (/"exists"\s*:\s*true/.test(got)) {
+    const m = /<untrusted-document-([0-9a-f]+)>\s*\n([^\n]*)\n/.exec(got)
+    const n = normStats(m ? (JSON.parse(m[2]!) as unknown) : null)
+    if (!n) throw new Error('수치 문서가 깨짐') // 덮어쓰지 않는다
+    s = n
+  } else {
+    const old = await readJson<{ people?: Stats['people'] }>($, `${r}/company/stats.json`, {})
+    const rel = await readJson<{ pairs?: Record<string, number> }>($, `${r}/company/relations.json`, {})
+    s = { updated: '', people: old.people ?? {}, pairs: rel.pairs ?? {} }
+    ensurePeople(s, await rosterNames($, r))
+    await saveStats($, r, s, parseOldLog((await readText($, `${r}/company/stat-log.md`)) ?? ''))
+    moved = true
+  }
+  if (!moved && ensurePeople(s, await rosterNames($, r))) await saveStats($, r, s, [])
+  statsCache = s
+  if (moved) {
+    for (const f of OLD_STATS) {
+      try {
+        if (await $.fs.exists(`${r}/${f}`)) await $.fs.remove(`${r}/${f}`)
+      } catch {
+        $.ui.log(`${f}를 지우지 못했습니다.`)
+      }
+    }
+  } else {
+    try {
+      const docs = docsOf(await dbCall($, 'db_query', { slug, collection: STATLOG, orderBy: { field: 'at', direction: 'desc' }, limit: 100 }))
+      statRows = docs.map(d => d.data as unknown as LogRow).reverse()
+    } catch {
+      // 옆 창의 변동 기록만 비어 보인다
+    }
+  }
+  return s
+}
+
+// 수치를 저장 공간에 쓰고 변동 기록을 더한다. 쓰기가 끝나야 장치의 수치도 바꾼다
+async function saveStats($: EngineInterface, r: string, s: Stats, rows: LogRow[]) {
+  const slug = await slugOf($, r)
+  if (!slug) throw new Error('상황판 없음')
+  s.updated = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 19).replace('T', ' ')
+  const at = Date.now()
+  for (let i = 0; i < rows.length; i += 50) {
+    const ops = rows.slice(i, i + 50).map((row, j) => ({ op: 'set', path: logId(at, i + j), data: { ...row, at: at + i + j } }))
+    await dbCall($, 'db_write', { slug, ops })
+  }
+  await dbSet($, slug, STATS_DOC, s as unknown as Record<string, unknown>)
+  statsCache = s
+  statRows = [...statRows, ...rows].slice(-200)
+}
+
+// 과장이 있었던 일을 알리면 장치가 기준표대로 수치를 바꾼다. 답에 숫자는 없다
+async function eventRun($: EngineInterface, agentId: string | undefined, input: Record<string, unknown>): Promise<string> {
+  if ((await whoOf($, agentId)).kind !== 'lead' || agentId !== undefined) return '있었던 일은 과장이 알립니다.'
+  const r = await getRoot($)
+  const nm = (x: unknown) => String(x ?? '').trim().split(/\s+/).pop() ?? ''
+  const e: Event = {
+    kind: String(input.kind ?? '').trim(),
+    who: nm(input.who),
+    ...(input.other !== undefined && String(input.other).trim() ? { other: nm(input.other) } : {}),
+    ...(input.rate !== undefined ? { rate: Number(input.rate) } : {}),
+    ...(input.grade !== undefined ? { grade: String(input.grade) } : {}),
+    ...(input.goal !== undefined ? { goal: String(input.goal) } : {}),
+    ...(input.criteria !== undefined ? { criteria: String(input.criteria) } : {}),
+    why: String(input.why ?? ''),
+  }
+  const project = await nowProject($, r)
+  if (project) e.project = project
+  try {
+    return await statsLocked(async () => {
+      const s = JSON.parse(JSON.stringify(await loadStats($, r))) as Stats
+      const res = applyEvent(s, e, kstNow().slice(0, 10))
+      if ('error' in res) return res.error
+      await saveStats($, r, s, res.rows)
+      return '알렸습니다.'
+    })
+  } catch {
+    return '지금은 알리지 못했습니다. 잠시 뒤 다시 알리십시오.'
+  }
 }
 
 // ── 부장님 말씀과 부장실 호출(부장 지시, 2026-12-06). 규칙은 talk.ts 에 있다 ──
@@ -1361,6 +1475,12 @@ export const register: Register = on => {
     } catch {
       $.ui.log('채팅을 살피는 시계를 켜지 못했습니다.')
     }
+    // 수치: 기획팀 세션이 켜질 때 저장 공간에서 읽는다(처음 한 번은 저장소의 예전 수치 파일을 옮기고 지운다)
+    if (ROLE === 'lead') {
+      void getRoot($)
+        .then(r => statsLocked(() => loadStats($, r)))
+        .catch(() => $.ui.log('수치를 불러오지 못했습니다. 다음에 다시 불러옵니다.'))
+    }
     // 기록 보관: 시스템구축팀 세션에서 하루에 한 번
     if (ROLE === 'system') {
       void archiveRun($).then(
@@ -1406,8 +1526,29 @@ export const register: Register = on => {
           isDeferred: false,
         })
         await $.tool.register({
+          name: 'event',
+          description:
+            '과장이 팀에 있었던 일을 알립니다. 회의에서 누가 누구 의견을 지지했다, 의견이 부딪쳤다, 함께 안을 디벨롭했다, 누구 안이 3안 후보·2안·최종 채택에 올랐거나 탈락했다, 부장님이 이름을 들어 칭찬하거나 지적하셨다, 포상·승진·연봉협상·감봉·징계·정규직 전환·업무평가·보고 통과, 업무가 한 사람에게 몰렸다 같은 일입니다. ' +
+            '새로 온 사람의 목표는 kind를 \'목표 정하기\'로 해 목표(goal)와 달성 기준(criteria, 예: "3안 30%, 2안 60%, 최종 100%")을 적습니다. 근거(why)에는 회의록 파일이나 요청 번호를 적습니다. 장치가 받아 적기만 하고 따로 알려 주는 것은 없습니다.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              kind: { type: 'string', enum: EVENT_KINDS },
+              who: { type: 'string', description: '그 일을 겪은 사람 이름(지지·충돌·디벨롭은 먼저 한 사람)' },
+              other: { type: 'string', description: '함께한 사람 이름(의견 지지, 의견 충돌, 함께 디벨롭일 때)' },
+              rate: { type: 'number', description: '연봉 인상률(%, 연봉 인상일 때)' },
+              grade: { type: 'string', description: '평가 등급(업무평가일 때)' },
+              goal: { type: 'string', description: '목표 내용(목표 정하기일 때)' },
+              criteria: { type: 'string', description: '달성 기준(목표 정하기일 때)' },
+              why: { type: 'string', description: '근거(회의록 파일, 요청 번호 등)' },
+            },
+            required: ['kind', 'who', 'why'],
+          },
+          isDeferred: false,
+        })
+        await $.tool.register({
           name: 'feel',
-          description: '함께 대화한 상대를 어떻게 느꼈는지 남깁니다(대화를 한 번 할 때마다 상대마다 한 번만). 좋았다 +1, 보통 0, 불편했다 −1로 친밀도에 반영되고, 이유는 대화 기록에 남습니다.',
+          description: '함께 대화한 상대를 어떻게 느꼈는지 남깁니다(대화를 한 번 할 때마다 상대마다 한 번만). 이유는 대화 기록에 남습니다.',
           inputSchema: {
             type: 'object',
             properties: {
@@ -1446,6 +1587,9 @@ export const register: Register = on => {
   }))
   on('tool.run', { tool: GO_TOOL }, async ($, e) => ({ result: await goRun($, e.agentId, e as unknown as Record<string, unknown>) })).catch(() => ({
     result: '장치 고장으로 자리를 옮기지 못했습니다. 잠시 뒤 다시 하십시오.',
+  }))
+  on('tool.run', { tool: EVENT_TOOL }, async ($, e) => ({ result: await eventRun($, e.agentId, e as unknown as Record<string, unknown>) })).catch(() => ({
+    result: '지금은 알리지 못했습니다. 잠시 뒤 다시 알리십시오.',
   }))
   on('tool.run', { tool: FEEL_TOOL }, async ($, e) => ({ result: await feelRun($, e.agentId, e as unknown as Record<string, unknown>) })).catch(() => ({
     result: '장치 고장으로 느낌을 남기지 못했습니다. 잠시 뒤 다시 남기십시오.',
@@ -1699,6 +1843,15 @@ export const register: Register = on => {
     const sel = await read($, selected)
     const r = await getRoot($)
     const o = await loadOffice($, r)
+    if (ROLE === 'lead') {
+      try {
+        const st = await statsLocked(() => loadStats($, r))
+        o.stats = st.people
+        o.pairs = st.pairs
+      } catch {
+        // 수치를 못 읽으면 '-'로 보인다
+      }
+    }
     const selMember = o.members.find(m => m.name === sel) ?? null
     const E = { Box, Text, Button, Markdown }
 
@@ -1904,11 +2057,10 @@ async function staffView($: EngineInterface, o: Office, m: Member, E: any, back:
   const { Box, Text, Markdown } = E
   const file = (await readText($, `${o.root}/company/staff/${m.name}.md`)) ?? '(인사 파일 없음)'
   const log = (await readText($, `${o.root}/company/staff/${m.name}-log.md`)) ?? ''
-  const statLog = (await readText($, `${o.root}/company/stat-log.md`)) ?? ''
-  const lines = statLog
-    .split('\n')
-    .filter(l => l.startsWith('|') && (l.includes(m.name) || l.includes('전원')))
+  const lines = statRows
+    .filter(x => x.who.includes(m.name) || x.who.includes('전원'))
     .slice(-10)
+    .map(x => `| ${x.day} | ${x.who} | ${x.field} | ${x.change} | ${x.why} | ${x.ground} |`)
   const s = o.stats[m.name]
   const st = o.status[m.name]
   // 한 일 사이에 이어받은 기록을 시각 순(최근 먼저)으로 끼운다. 상황판 정보 창과 같은 모양

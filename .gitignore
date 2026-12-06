@@ -10,3 +10,7 @@ system/대화기록/
 system/연락기록/
 # 회사 채팅은 상황판 저장 공간(chat/)에 모인다. 장치는 어디까지 받았는지만 이 폴더에 적는다(부장 지시, 2026-12-06)
 system/채팅기록/
+# 수치(열정, 행복도, 목표 달성도, 친밀도)는 부장님만 보신다. 원본은 상황판 저장 공간(stats/, statlog/)이고 저장소에 두지 않는다(부장 지시, 2026-12-06)
+company/stats.json
+company/relations.json
+company/stat-log.md

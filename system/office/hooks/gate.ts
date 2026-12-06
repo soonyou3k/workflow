@@ -55,6 +55,7 @@ export type Role = 'lead' | 'system'
 export const TALK_TOOL = 'mcp__office__talk'
 export const FEEL_TOOL = 'mcp__office__feel'
 export const GO_TOOL = 'mcp__office__go' // 부장실로 가기와 돌아가기(부장 지시, 2026-12-06)
+export const EVENT_TOOL = 'mcp__office__event' // 과장이 있었던 일을 알린다. 수치는 장치가 바꾼다(부장 지시, 2026-12-06)
 
 export type Ctx = {
   role?: Role // 이 세션의 역할(설치 때 정함). 없으면 기획팀 세션
@@ -118,6 +119,15 @@ const contactPath = (p: unknown): boolean => {
   const t = p.replace(/^\/+|\/+$/g, '')
   return t === '' || t === 'contact' || t.startsWith('contact/')
 }
+// 수치(stats/, statlog/): 부장님만 보신다. 장치만 쓴다(부장 지시, 2026-12-06)
+const statsPath = (p: unknown): boolean => {
+  if (typeof p !== 'string') return false
+  const t = p.replace(/^\/+|\/+$/g, '')
+  return t === '' || /^(stats|statlog)(\/|$)/.test(t)
+}
+// 예전에 저장소에 두던 수치 파일과 수치 기준표. 장치가 처음 한 번 저장 공간으로 옮기고 지운다
+const STAT_FILES = ['company/stats.json', 'company/relations.json', 'company/stat-log.md', 'system/수치기준.md']
+const STAT_TEXT = /stats\.json|relations\.json|stat-log|수치기준|(^|[\s'"=:/])statlog(\/|[\s'"]|$)/
 const notesPath = (p: unknown): string | null => {
   if (typeof p !== 'string') return null
   const t = p.replace(/^\/+|\/+$/g, '')
@@ -297,6 +307,7 @@ const OK: Verdict = { allow: true }
 const BOSS_OK_TALK = '말하기 대화 기록은 시스템구축팀 과장도 볼 때마다 부장님 허가를 받습니다.'
 const BOSS_OK_CHAT = '남의 채팅(자기가 들어 있지 않은 방, 남의 핸드폰)은 시스템구축팀 과장도 볼 때마다 부장님 허가를 받습니다.'
 const BOSS_OK_ARCHIVE = '보관한 채팅과 말하기 대화 기록은 시스템구축팀 과장도 볼 때마다 부장님 허가를 받습니다.'
+const BOSS_OK_STATS = '열정, 행복도, 목표 달성도, 친밀도는 부장님만 보십니다. 시스템구축팀 과장도 볼 때마다 부장님 허가를 받습니다.'
 // 명령줄이 보관 폴더를 경로로 가리키는가(system/보관, 보관/…). 낱말 '보관'만으로는 보지 않는다(커밋 문구 등)
 const ARCHIVE_PATH = /(system\/보관(?![가-힣\w])|(^|[\s'"=:])보관\/)/
 const no = (reason: string): Verdict => ({ allow: false, reason })
@@ -538,7 +549,6 @@ async function judgeStaff(
   if (owner !== null) return owner === me ? OK : no('다른 사람의 기억 노트는 볼 수 없습니다.')
 
   if (op === 'read' || op === 'search') {
-    if (r === 'CLAUDE.md') return OK
     if (/^projects\/[^/]+\/brief\.md$/.test(r)) return OK
     if (/^projects\/[^/]+\/(shared|minutes|summaries)(\/|$)/.test(r)) return OK
     if (r === `company/status/${me}.json`) return OK
@@ -688,6 +698,12 @@ async function judgeOthers(
       return no('남의 핸드폰은 볼 수 없습니다.')
     }
   }
+  if (DB_TOOLS.test(tool) && dbPaths(input).some(statsPath)) {
+    if (DB_MUTATE.test(tool)) return no('수치는 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
+    if (!(system && who.kind === 'lead')) return no('그 자료는 볼 수 없습니다.')
+    return ask(BOSS_OK_STATS)
+  }
+  if (tool === EVENT_TOOL && (system || who.kind !== 'lead')) return no('있었던 일은 스토리기획팀 과장이 알립니다.')
   if (DB_TOOLS.test(tool) && dbPaths(input).some(contactPath)) {
     if (DB_MUTATE.test(tool)) return no('팀 연락 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
     if (!(system && who.kind === 'lead')) return no('팀 연락 기록은 부장과 시스템구축팀 과장만 봅니다.')
@@ -734,6 +750,7 @@ async function judgeOthers(
     if (ARCHIVE_PATH.test(plain)) return reader ? ask(BOSS_OK_ARCHIVE) : no('보관 기록은 부장과 시스템구축팀 과장만 봅니다(명령줄 접근 차단).')
     if (TRANSCRIPT_TEXT.test(cmd)) return no('에이전트 대화 기록은 볼 수 없습니다(명령줄 접근 차단).')
     if (individual && /\/work\//.test(cmd)) return no('각자 기획 단계에는 직원 작업 폴더를 볼 수 없습니다(명령줄 접근 차단).')
+    if (STAT_TEXT.test(plain)) return reader ? ask(BOSS_OK_STATS) : no('그 자료는 볼 수 없습니다(명령줄 접근 차단).')
     return OK
   }
 
@@ -757,6 +774,13 @@ async function judgeOthers(
       return no('우체통이 포함되는 범위는 검색할 수 없습니다. 하위 폴더를 지정하십시오.')
     }
     return OK
+  }
+
+  // 수치 파일과 수치 기준표: 부장님만 보신다. 시스템구축팀 과장은 기준표를 고치고(시스템 문서), 수치 파일은 볼 때마다 부장 허가
+  const statFile = STAT_FILES.find(f => r === f)
+  if (statFile) {
+    if (!(system && who.kind === 'lead')) return no('그 자료는 볼 수 없습니다.')
+    if (statFile !== 'system/수치기준.md') return op === 'write' || op === 'edit' ? no('수치는 장치만 씁니다.') : ask(BOSS_OK_STATS)
   }
 
   // 시스템 기록: 쓰기는 누구도 못 하고, 읽기와 찾기는 시스템구축팀 세션의 메인(시스템구축팀 과장)만

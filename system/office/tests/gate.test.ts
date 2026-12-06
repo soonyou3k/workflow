@@ -73,7 +73,8 @@ test('과장: 우체통은 읽을 수 없다', async () => {
   expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/r/company' })).toBe(false)
   expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/' })).toBe(false)
   expect(await allowed(lead, 'Grep', { pattern: 'x', path: '/r/projects/p/minutes' })).toBe(true)
-  expect(await allowed(lead, 'Read', { file_path: '/r/company/stats.json' })).toBe(true)
+  // 수치는 부장님만 보신다(부장 지시, 2026-12-06)
+  expect(await allowed(lead, 'Read', { file_path: '/r/company/stats.json' })).toBe(false)
 })
 
 const SLUG = 'dash-slug'
