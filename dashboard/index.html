@@ -471,9 +471,10 @@ function pickRest(p,taken,first,out){
 let nextGo=0;
 function rotate(){if(!D||D.hold)return;const now=Date.now(),R=Office.REST;
   const taken=new Set(people.filter(p=>p.spot&&p.spot.map==='lounge').map(p=>p.spot.rest));
-  for(const p of people){if(!p.spot||p.spot.map!=='lounge'||walking(p))continue;
+  for(const p of people){if(!p.spot||p.spot.map!=='lounge'||walking(p)||p.wh)continue;
     const pl=PLAN[p.id]||(PLAN[p.id]={rest:p.spot.rest,until:now+stayOf(p,p.spot.rest)*rnd(.25,1)*1000});
-    if(sayNow(p)){pl.until=Math.max(pl.until,now+15000);continue}
+    // 말하는 중이거나 누가 귓속말하러 오는 중이면 자리를 뜨지 않는다
+    if(sayNow(p)||people.some(q=>q.wh&&q.wh.target===p.id)){pl.until=Math.max(pl.until,now+15000);continue}
     if(now<pl.until)continue;
     if(now-pl.until>4000){pl.until=now+rnd(1,30)*1000;continue}
     if(now<nextGo){pl.until=nextGo+rnd(.5,6)*1000;continue}
@@ -493,7 +494,8 @@ const SAY={};
 function sayParts(text,whisper){const out=[];let v=String(text||'').replace(/\s+/g,' ').trim();
   for(const x of v.split(/(?<=[.?!~])\s+/)){let y=x;while(y.length>30){let i=y.lastIndexOf(' ',28);if(i<12)i=28;out.push(y.slice(0,i).trim()+' …');y=y.slice(i).trim()}if(y)out.push(y)}
   return (out.length?out:['…']).map(x=>whisper?'(귓속말) '+x:x)}
-function sayNow(p){const s=SAY[p.name];if(!s)return null;const e=performance.now()-s.at;if(e>s.parts.length*3500+1500)return null;return s.parts[Math.min(s.parts.length-1,Math.floor(e/3500))]}
+const sayDur=s=>s.parts.length*3500+1500;
+function sayNow(p){const s=SAY[p.name];if(!s||s.wait)return null;const e=performance.now()-s.at;if(e>sayDur(s))return null;return s.parts[Math.min(s.parts.length-1,Math.floor(e/3500))]}
 const valid=s=>!!s&&(Office.EXTRA[s.map]?!!Office.EXTRA[s.map][s.bs]:s.map==='office'?!!Office.SEATS[s.seat]:s.map==='meet'?!!Office.MEET[s.meet]:s.map==='lounge'&&!!Office.REST[s.rest]);
 const same=(a,b)=>!!a&&!!b&&a.map===b.map&&a.seat===b.seat&&a.meet===b.meet&&a.rest===b.rest&&a.bs===b.bs;
 // 자리까지 걸어 들어가는 길(맵 안의 큰 길에서 시작)
@@ -519,7 +521,11 @@ function sync(){
   people=all.map((m,i)=>{const p={...m,L:LOOK[m.id]||SPARE[i%SPARE.length],papers:(m.history||[]).length,spot:S[m.id]};
     // 처음 보는 지원자는 승강기에서 나온다
     const o=prev[p.id],from=o?o.spot:saved[p.id]||(p.app?{map:'lobby',bs:0}:null);
-    if(o&&same(o.spot,p.spot)){p.pos=o.pos;p.path=o.path}
+    if(o&&same(o.spot,p.spot)){p.pos=o.pos;p.path=o.path;p.wh=o.wh;p.dir=o.dir}
+    // 귓속말하러 가는 중이거나 옆에 서 있는데 상태가 바뀌었으면 귓속말 이동을 그만두고 큰 길로 나와 새 자리로 간다
+    else if(o&&o.wh){whRelease(o.wh);
+      if(reduce||!o.wh.trail||!valid(o.spot)){const a=approach(p.spot);p.pos={...a[a.length-1]};p.path=[]}
+      else{const F=approach(o.spot).length;p.pos=o.pos;p.path=[...whToRoad(o.spot,o.wh.trail),...route(o.spot,p.spot).slice(F)]}}
     else if(valid(from)&&!same(from,p.spot)&&!reduce){
       if(o&&walking(o)){p.pos=o.pos;p.path=[...o.path,...route(from,p.spot)]}
       else{const r=route(from,p.spot);p.pos={...r[0]};p.path=r.slice(1)}}
@@ -537,6 +543,87 @@ const where=p=>walking(p)?p.pos.map:p.spot.map;
 // 화면에 보이는 사람(승강기로 나간 지원자는 빼고 센다)
 const onMap=p=>!(p.app&&p.state==='퇴장'&&!walking(p));
 
+// ── 귓속말 이동(부장 지시·승인, 2026-12-06) ──
+// 귓속말을 하면 말한 사람이 듣는 사람(여럿이면 첫째, 부장님께 드리면 부장님 자리) 바로 옆 빈 칸까지 걸어가고, 닿은 뒤에 말풍선을 띄우며, 말풍선이 끝나면 제자리로 걸어 돌아온다.
+// 부장님이 하시는 귓속말은 부장님이 움직이지 않고, 듣는 사람(첫째)이 부장님 옆으로 왔다가 말풍선이 끝나면 돌아간다.
+// 옆 칸은 사람이 실제로 다니는 길(자리, 포탈, 부장님 자리 옆으로 가는 길) 위에서만 고르므로 벽과 가구에 겹치지 않는다. 그 가운데 다른 사람(걸어가는 사람은 가는 곳까지)과
+// 겹치지 않는 칸 중 듣는 사람에게 가장 가까운 칸으로 간다(바로 옆이 차 있으면 가장 가까운 빈 곳). 포탈 앞에는 서지 않는다.
+// 걷지 않고 지금처럼 말풍선만 띄우는 때: 같은 방이 아닐 때, 말한 사람이 다른 곳으로 걸어가는 중일 때, 질문 답변 중(아무도 움직이지 않음), 빈 칸이 하나도 없을 때, 장치가 대신 한 말('잠시만요.')
+// 가는 도중이나 옆에 서 있는 동안 상태가 바뀌면 귓속말 이동을 그만두고 바뀐 상태의 자리로 간다
+const WH_OX=24,WH_OY=14,WH_STEP=4,WH_WAIT=60000,WH_BOSS=['규냥','부장','부장님'];
+const WI=v=>Math.round(v*768/1672*10)/10;
+// 부장님 자리 옆(책상 뒤, 큰 의자 왼쪽과 오른쪽). 책상 양옆을 돌아 들어간다. 좌표는 원본 그림(1672×941) 기준
+const WH_CHIEF=[[[880,800],[880,475],[1085,475]],[[1462,800],[1462,475],[1300,475]]].map(l=>l.map(([x,y])=>({x:WI(x),y:WI(y)})));
+const WH_CELLS={};
+function whCells(map){if(WH_CELLS[map])return WH_CELLS[map];
+  const lines=[],out=[],O=Office,S=map==='office'?Object.values(O.SEATS):map==='meet'?[...O.MEET,O.PRESENT]:map==='lounge'?O.REST:O.EXTRA[map]||[];
+  for(const x of S)if(x&&x.path)lines.push(x.hide?x.path.slice(0,-1):x.path);
+  for(const q of O.PORTALS[map]||[])lines.push(q.path.slice(0,-1));
+  if(map==='boss')lines.push(...WH_CHIEF);
+  const ports=(O.PORTALS[map]||[]).map(q=>({x:q.x,y:q.y}));
+  for(const L of lines)for(let i=0;i<L.length;i++){const a=L[i],b=L[i+1],n=b?Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/WH_STEP)):1;
+    for(let k=0;k<n;k++){const f=b?k/n:0,x=a.x+(b?(b.x-a.x)*f:0),y=a.y+(b?(b.y-a.y)*f:0);
+      if(ports.some(q=>Math.abs(q.x-x)<WH_OX&&Math.abs(q.y-y)<WH_OY*2))continue;
+      out.push({x,y,via:L.slice(0,i+1).map(v=>({map,x:v.x,y:v.y}))})}}
+  // 큰 길: 길들이 시작하는 점(같은 높이)을 잇는 가로 길. 큰 길 위 칸은 큰 길에서 곧장 간다
+  const ys={};for(const L of lines)if(L.length){const k=Math.round(L[0].y*10);(ys[k]=ys[k]||[]).push(L[0].x)}
+  for(const[k,xs]of Object.entries(ys)){const y=k/10,x0=Math.min(...xs),x1=Math.max(...xs);
+    for(let x=x0;x<=x1;x+=WH_STEP)if(!ports.some(q=>Math.abs(q.x-x)<WH_OX&&Math.abs(q.y-y)<WH_OY*2))out.push({x,y,via:[]})}
+  return WH_CELLS[map]=out}
+// 사람이 차지한 곳(가운데 x, 머리 top부터 발 bot까지). 선 사람은 발에서 위로 WH_H, 앉은 사람은 머리부터 앉은 곳·앉으러 들어가는 곳까지
+const WH_H=48,WH_M=4;
+const whStand=(map,x,y)=>({map,x,top:y-WH_H,bot:y});
+const whFeet=(map,s)=>!s||s.hide?[]:s.stand?[whStand(map,s.x,s.y)]:[{map,x:s.ax,top:s.top,bot:Math.max(s.ay,s.Y)},whStand(map,s.x,s.Y)];
+function whBody(q){const out=[...whFeet(q.spot.map,spotOf(q.spot))];
+  if(q.wh)out.push(whStand(q.wh.cell.map,q.wh.cell.x,q.wh.cell.y));if(q.wh||walking(q))out.push(whStand(q.pos.map,q.pos.x,q.pos.y));return out}
+// 듣는 사람이 있는 곳. 'chief'는 부장님 자리
+function whAnchor(q){if(q==='chief'){const C=Office.CHIEF;return{map:'boss',x:C.ax,y:C.ay}}
+  if(q.wh)return{...q.pos};const s=spotOf(q.spot);if(!s)return null;return s.stand?{map:q.spot.map,x:s.x,y:s.y}:{map:q.spot.map,x:s.ax,y:s.ay}}
+function whPick(mover,a){const occ=[];
+  for(const q of people)if(q!==mover&&onMap(q))for(const b of whBody(q))if(b.map===a.map)occ.push(b);
+  if(a.map==='boss')occ.push(...whFeet('boss',Office.CHIEF));
+  let best=null,bd=Infinity;
+  // 옆 칸에 선 사람(발 c.y, 머리 c.y-WH_H)이 누구와도 가로로 WH_OX 안, 세로로 겹치면 쓰지 않는다
+  for(const c of whCells(a.map)){if(occ.some(o=>Math.abs(o.x-c.x)<WH_OX&&o.top<c.y+WH_M&&c.y-WH_H<o.bot+WH_M))continue;
+    const d=Math.hypot(c.x-a.x,(c.y-a.y)*1.3)+c.via.length*.01;if(d<bd){bd=d;best=c}}
+  return best}
+// 자리에서 큰 길(자리로 가는 길이 시작하는 곳)까지 돌아가는 길. trail은 자리에서부터 지나온 점
+function whToRoad(spot,T){const F=[...approach(spot)].reverse(),J=F.length-1;return T.length-1>=J?[...T.slice(J)].reverse():F.slice(T.length,J+1)}
+// mover가 target 옆으로 간다. owner: 기다렸다 띄울 말풍선의 주인 이름. 돌려주는 값: 'wait'(닿으면 말풍선), 'here'(이미 옆), false(걷지 않음)
+function whGo(mover,target,owner){
+  if(!mover||!target||mover===target||mover.app||D.hold||(walking(mover)&&!mover.wh)||!valid(mover.spot))return false;
+  const a=whAnchor(target),map=where(mover);if(!a||a.map!==map||(target!=='chief'&&where(target)!==map))return false;
+  const tid=target==='chief'?'chief':target.id,w=mover.wh;
+  if(w&&w.target===tid&&w.phase!=='back'){w.owner=owner;return w.phase==='talk'?'here':'wait'}
+  const c=whPick(mover,a);if(!c)return false;
+  const cell={map,x:c.x,y:c.y},now=performance.now();
+  if(reduce){mover.wh={target:tid,owner,cell,fx:a.x,phase:'talk',trail:null,since:now};mover.pos={...cell};mover.path=[];mover.dir=a.x<cell.x?'left':'right';return 'here'}
+  const T=w&&w.trail?w.trail:[{...mover.pos}];
+  mover.path=[...whToRoad(mover.spot,T),...c.via,cell];
+  mover.wh={target:tid,owner,cell,fx:a.x,phase:'go',trail:T,since:now};return 'wait'}
+// 걸어가다 길의 점에 닿을 때마다 지나온 점을 적는다(되돌아가면 지운다)
+function whStep(p,v){const T=p.wh.trail;if(!T)return;const eq=(a,b)=>!!a&&Math.abs(a.x-b.x)<.01&&Math.abs(a.y-b.y)<.01;
+  if(eq(T[T.length-1],v))return;if(T.length>1&&eq(T[T.length-2],v)){T.pop();return}T.push({...v})}
+// 기다리던 말풍선을 바로 띄운다
+function whRelease(w){const s=w&&SAY[w.owner];if(s&&s.wait){s.wait=false;s.at=performance.now()}}
+function whTick(){const now=performance.now();
+  for(const p of people){const w=p.wh;if(!w)continue;
+    if(w.phase==='go'){if(walking(p)&&now-w.since<WH_WAIT)continue;w.phase='talk';p.dir=w.fx<p.pos.x?'left':'right';whRelease(w);continue}
+    if(w.phase==='talk'){const s=SAY[w.owner];if(s&&(s.wait||now-s.at<=sayDur(s)))continue;
+      if(reduce||!w.trail){const a=approach(p.spot);p.pos={...a[a.length-1]};p.path=[];delete p.wh;continue}
+      w.phase='back';p.path=[...w.trail].reverse();continue}
+    if(!walking(p))delete p.wh}}
+// 말풍선을 띄우고, 귓속말이면 옆으로 가게 한다. from·to는 대화 기록처럼 '직급 이름'(부장님은 '부장 규냥')이나 이름
+function whSay(from,to,text,whisper,auto){
+  const boss=from===BT_BOSS,name=boss?CHIEF.name:String(from).split(' ').pop();
+  const s={parts:sayParts(text,whisper),whisper:!!whisper,at:performance.now()};SAY[name]=s;
+  if(!whisper||auto||!D)return;
+  const first=[].concat(to||[]).map(x=>String(x).trim()).find(Boolean);if(!first)return;
+  const fn=first.split(' ').pop(),find=n=>people.find(x=>x.name===n&&!x.app);let r=false;
+  if(boss){const q=find(fn);if(q)r=whGo(q,'chief',name)}
+  else r=whGo(find(name),WH_BOSS.includes(fn)?'chief':find(fn),name);
+  if(r==='wait')s.wait=true}
+
 let t=0,last=0;
 function frame(ts){
   requestAnimationFrame(frame);
@@ -544,11 +631,11 @@ function frame(ts){
   if(!D)return;
   if(t%12===0)rotate();
   for(const p of people){if(!walking(p))continue;const w=p.path[0];
-    if(w.jump||w.map!==p.pos.map){p.pos={...w};p.path.shift();continue}
+    if(w.jump||w.map!==p.pos.map){p.pos={...w};p.path.shift();if(p.wh)whStep(p,w);continue}
     const dx=w.x-p.pos.x,dy=w.y-p.pos.y,d=Math.hypot(dx,dy),s=96*dt;
     if(Math.abs(dx)>Math.abs(dy))p.dir=dx<0?'left':'right';else p.dir=dy<0?'back':'front';
-    if(d<=s){p.pos={...w};p.path.shift()}else p.pos={map:p.pos.map,x:p.pos.x+dx/d*s,y:p.pos.y+dy/d*s}}
-  draw();place();
+    if(d<=s){p.pos={...w};p.path.shift();if(p.wh)whStep(p,w)}else p.pos={map:p.pos.map,x:p.pos.x+dx/d*s,y:p.pos.y+dy/d*s}}
+  whTick();draw();place();
 }
 function phaseOf(g){const h=+(String(g||'').slice(11,13)||12);return h>=7&&h<17?'낮':h>=17&&h<19?'저녁':'밤'}
 // 회의 이름: 보여 줄 이름(meetingTitle)이 있으면 그것, 없으면 회의 폴더 이름
@@ -568,7 +655,7 @@ function talkText(){const m=D.minutes[D.minutes.length-1],k=m.no+'|'+m.name;if(k
 function draw(){
   const map=mapNow(),talker=talkerName();
   const list=people.filter(p=>where(p)===map).map(p=>{
-    if(walking(p))return{id:p.id,map,x:p.pos.x,y:p.pos.y,dir:p.dir==='back'||p.dir==='front'?null:p.dir,back:p.dir==='back',bob:reduce?0:(t>>1)%2?-1:0};
+    if(walking(p)||p.wh)return{id:p.id,map,x:p.pos.x,y:p.pos.y,dir:p.dir==='back'||p.dir==='front'?null:p.dir,back:p.dir==='back',bob:reduce||!walking(p)?0:(t>>1)%2?-1:0};
     return{id:p.id,map,...p.spot,state:p.state,color:sc(p.state),papers:p.papers,item:ITEM[p.id],talk:talker===p.name&&t%6<3,blink:(t+p.id.length*7)%40<2}});
   c.setTransform(K,0,0,K,0,0);c.imageSmoothingEnabled=false;c2.setTransform(K,0,0,K,0,0);
   tags=Office.render(c,map,{phase:phaseOf(D.generated),stage:D.stage,stages:STAGES,meeting:D.meeting&&mName(),lines:(D.minutes||[]).length},list,reduce?0:t,c2);
@@ -657,7 +744,7 @@ function place(){
     hit.style.left=(g.x-16)/LW*100+'%';hit.style.top=(g.hy-2)/LH*100+'%';hit.style.width=32/LW*100+'%';hit.style.height=(w?54:44)/LH*100+'%';
     const talking=!w&&p.spot.map==='meet'&&talker===p.name,prep=!w&&p.spot.map==='meet'&&!talking&&speakers().includes(p.name);
     const hold=!w&&!!D.hold,say=!w&&!talking?sayNow(p):null,rs=p.spot.map==='lounge'?Office.REST[p.spot.rest]:null;
-    const txt=w?GO_ICON(p,rs):hold?(p.role==='과장'?'부장님 질문에 답하는 중':'잠시 대기'):talking?talkText():say?say:prep?'발언 준비 중…':p.spot.map==='meet'?'':p.state!=='대기'?cut(p.task,7):rs?ACT_ICON(rs):'';
+    const txt=w?(p.wh?'':GO_ICON(p,rs)):hold?(p.role==='과장'?'부장님 질문에 답하는 중':'잠시 대기'):talking?talkText():say?say:prep?'발언 준비 중…':p.spot.map==='meet'?'':p.state!=='대기'?cut(p.task,7):rs?ACT_ICON(rs):'';
     b.hidden=!txt;if(b.firstChild.textContent!==txt)b.firstChild.textContent=txt;b.classList.toggle('talk',(talking||!!say)&&!hold);b.classList.toggle('wh',!!say&&!!SAY[p.name].whisper&&!hold);b.classList.toggle('prep',prep&&!hold);
     tag.style.translate='0 0';plateBg(tag.querySelector('.plate'));placed.push(tag)}
   {const tag=ov.querySelector('.tag.chief'),g=tags.find(x=>x.id===CHIEF.id);if(tag){tag.hidden=!g;
@@ -745,7 +832,7 @@ function liveTalk(){if(!db||!owner)return;const d=kstNow().text.slice(0,10);if(d
     for(const x of q.docs){if(!x.exists)continue;const ls=x.data().lines||[],from=liveSeen[x.id]||0;liveSeen[x.id]=ls.length;if(first)continue;
       for(const l of ls.slice(from)){
         // 부장님 말씀은 말하기 칸에서 보낼 때 이미 말풍선을 띄웠으면 다시 띄우지 않는다
-        if(l.kind==='말'&&!(l.from===BT_BOSS&&btShown.has(`${l.t}|${l.text}`)))SAY[String(l.from).split(' ').pop()]={parts:sayParts(l.text,l.whisper),whisper:!!l.whisper,at:performance.now()};
+        if(l.kind==='말'&&!(l.from===BT_BOSS&&btShown.has(`${l.t}|${l.text}`)))whSay(l.from,l.to,l.text,l.whisper,l.auto);
         else if(l.kind==='느낌')popNum(String(l.from).split(' ').pop(),Number(l.delta)||0)}}
     // 부장실 대화 기록(오늘 talk/ 가운데 부장실에서 한 말, 문서의 줄 순서대로)
     if(d===liveDay){btLines=q.docs.filter(x=>x.exists).map(x=>x.data()).sort((a,b)=>(+a.start||0)-(+b.start||0)).flatMap(x=>Array.isArray(x.lines)?x.lines:[]).filter(l=>l&&l.kind==='말'&&l.room==='부장실');btUI()}},()=>{})}
@@ -1422,7 +1509,7 @@ async function btSend(){
   btBusy=true;ta.value='';btNote(note);btUI();
   try{await db.doc(path).set(data);
     // 부장님 자리 위에 바로 말풍선을 띄운다(장치가 talk/에 남긴 같은 말은 다시 띄우지 않는다)
-    btShown.add(`${k.t}|${text}`);SAY[CHIEF.name]={parts:sayParts(text,to.length>0),whisper:to.length>0,at:performance.now()};
+    btShown.add(`${k.t}|${text}`);whSay(BT_BOSS,to,text,to.length>0,false);
     if(!btDocs[path.slice(9)]){const v=btNorm(path.slice(9),data);if(v)btDocs={...btDocs,[v.id]:v}}}
   catch(e){if(!ta.value)ta.value=text;btNote('말씀을 남기지 못했습니다. 저장 공간 연결을 확인해 주십시오.')}
   finally{btBusy=false;btUI()}}
