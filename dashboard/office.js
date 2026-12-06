@@ -165,14 +165,13 @@
 
   // ── 포탈 ── to: 이어지는 맵, dir: 안내판 화살표(그 맵이 미니맵에서 어느 쪽인가)
   // 새 미니맵(부장 제공, 2026-12-06)의 문을 잇는다: 로비-사무실, 사무실-회의실, 로비-비서실, 사무실-탕비실, 비서실-부장실, 비서실-탕비실(부장 지시로 추가)
-  // 사무실의 공용 로비 포탈(왼쪽 위 서랍장 앞)과 비서실의 부장실 포탈(가운데 문 앞)은 부장이 자리를 정했다
-  // signBelow: 안내판을 포탈 아래에 단다(사무실 왼쪽 위는 미니맵에 가려서)
+  // 부장이 자리를 정한 포탈: 사무실의 공용 로비(왼쪽 위 서랍장 앞), 비서실의 부장실(가운데 문 앞), 부장실의 비서실(왼쪽 위 화분 앞), 탕비실의 사무실(싱크대 아래)
   const PORTALS = {
-    office: [{ to: 'lobby', dir: 'left', x: 125, y: 410, signBelow: 1, path: [[125, OFF_TOP]] }, { to: 'meet', dir: 'right', x: 1570, y: 868, path: [[1170, OFF_TOP], [1170, OFF_LOW], [1480, OFF_LOW], [1480, 868]] },
+    office: [{ to: 'lobby', dir: 'left', x: 125, y: 410, path: [[125, OFF_TOP]] }, { to: 'meet', dir: 'right', x: 1570, y: 868, path: [[1170, OFF_TOP], [1170, OFF_LOW], [1480, OFF_LOW], [1480, 868]] },
       { to: 'lounge', dir: 'down', x: 105, y: 868, path: [[90, OFF_TOP], [90, 868]] }],
     meet: [{ to: 'office', dir: 'left', x: 105, y: 868, path: [[ML, MT], [ML, 868]] }],
-    lounge: [{ to: 'secretary', dir: 'left', x: 105, y: 866, path: [[500, LT], [500, 770], [105, 770]] }, { to: 'office', dir: 'up', x: 575, y: 445, path: [[575, LT]] }],
-    boss: [{ to: 'secretary', dir: 'up', x: 105, y: 868, path: [[105, BB]] }],
+    lounge: [{ to: 'secretary', dir: 'left', x: 105, y: 866, path: [[500, LT], [500, 770], [105, 770]] }, { to: 'office', dir: 'up', x: 40, y: 440, path: [[40, LT]] }],
+    boss: [{ to: 'secretary', dir: 'up', x: 80, y: 525, path: [[80, BB]] }],
     secretary: [{ to: 'lobby', dir: 'up', x: 105, y: 868, path: [[105, SB]] }, { to: 'boss', dir: 'down', x: 888, y: 490, path: [[888, SB]] },
       { to: 'lounge', dir: 'right', x: 1570, y: 868, path: [[1570, SB]] }],
     lobby: [{ to: 'secretary', dir: 'down', x: 105, y: 868, path: [[105, BB]] }, { to: 'office', dir: 'right', x: 1570, y: 868, path: [[1570, BB]] }],
@@ -242,7 +241,7 @@
     for (const q of PORTALS[map]) add(q.y, () => {
       const ph = t % 8;
       for (let k = 0; k < 10; k++) { const an = k / 10 * Math.PI * 2 + ph * .6; px(q.x + Math.cos(an) * 10, q.y - 18 + Math.sin(an) * 22, '#ffffff') }
-      portalSign(q.x, q.signBelow ? q.y + 8 : q.y - 66, MAPS[q.to].name, q.dir);
+      portalSign(q.x, q.y - 66, MAPS[q.to].name, q.dir);
     });
     const sit = (p, s) => {
       if (s.hide) return;
