@@ -272,6 +272,19 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
 .phpop{position:absolute;left:50%;top:0;z-index:5;pointer-events:none;font-style:normal;font-weight:normal;font-size:calc(12px*var(--u));line-height:1;filter:drop-shadow(0 1px 0 #000);animation:phpop 3s ease-out forwards}
 @keyframes phpop{0%{transform:translate(-50%,-60%) scale(.4);opacity:0}10%{transform:translate(-50%,calc(-100% - 2px*var(--u))) scale(1.2);opacity:1}18%,30%,42%{transform:translate(-50%,calc(-100% - 2px*var(--u))) rotate(-12deg)}24%,36%{transform:translate(-50%,calc(-100% - 2px*var(--u))) rotate(12deg)}50%,85%{transform:translate(-50%,calc(-100% - 2px*var(--u)));opacity:1}100%{transform:translate(-50%,calc(-100% - 7px*var(--u)));opacity:0}}
 @media(prefers-reduced-motion:reduce){.phpop{animation:none;transform:translate(-50%,calc(-100% - 2px*var(--u)))}}
+/* 부장실 대화(부장 승인, 2026-12-06): 부장실을 볼 때만 왼쪽 아래(소파 쪽)에 나온다. 좁은 화면에서는 메뉴 위 가운데 */
+.btalk{position:absolute;left:14px;bottom:12px;z-index:5;width:min(440px,calc(50% - 340px));display:flex;flex-direction:column;gap:6px;background:#171c33f0;padding:8px 10px 10px}
+.btalk[hidden]{display:none}.btalk>h2{margin:0}
+.btlog{max-height:132px;min-height:44px;overflow:auto;background:#0a0d1c;border:2px solid #000;padding:5px 8px;font-size:12px;line-height:1.6}
+.btlog p{margin:0 0 2px;white-space:pre-wrap;overflow-wrap:anywhere}.btlog time{color:#6f78a3;margin-right:5px}.btlog b{font-weight:normal;color:var(--c)}
+.btlog .bw{color:#c9bdf0;font-style:italic}.btlog .bw b{font-style:normal}.btlog .auto,.btlog .auto b{color:#7f88a8}.btlog small{font-size:10.5px;color:var(--dim);margin-left:5px;font-style:normal}
+.btlog .fail{color:#7f88a8}.btlog .fail b{color:#7f88a8}.btlog .empty{padding:4px 0}
+.btto{display:flex;flex-wrap:wrap;gap:3px 10px;font-size:12px;color:var(--dim)}.btto>span{color:var(--gold);font-size:11px}
+.btto label{display:flex;gap:4px;align-items:center;cursor:pointer;color:var(--ink)}.btto input{accent-color:var(--gold);margin:0}.btto label.gone{color:#ef9b8b}
+.btin{display:flex;gap:6px;align-items:flex-end}.btin textarea{flex:1;resize:none;height:48px;background:#0a0d1c;color:var(--ink);border:2px solid #000;font:13px/1.5 Galmuri11,sans-serif;padding:4px 7px}
+.btin textarea:focus{outline:2px solid var(--gold);outline-offset:-1px}.btin .kb{flex:none;min-height:48px}
+.btmsg{margin:0;font-size:11.5px;color:#f0b8a8}.btmsg:empty{display:none}
+@media(max-width:1180px){.btalk{left:50%;translate:-50% 0;bottom:112px;width:min(520px,calc(100% - 28px))}.btlog{max-height:96px}}
 @media(max-width:960px){.quest{display:none}.hud{padding-bottom:12px}.maptabs{top:56px}.pop.left{top:96px}.pop.right{top:56px}}
 @media(prefers-reduced-motion:reduce){.node.now i,.dots i{animation:none}}
 </style>
@@ -307,6 +320,11 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
   <section class="win pop mid" id="rep" hidden><h2>보고함 <small>과장이 올린 보고</small></h2><button class="x" data-close>닫기</button><div id="replist"></div></section>
   <section class="win pop mid" id="memo" hidden><h2>메모 <small>부장님 개인 메모장 · 과장과 직원은 볼 수 없음</small></h2><button class="x" data-close>닫기</button><div id="memobox"></div></section>
   <section class="win pop mid" id="phone" hidden><h2>채팅 <small id="phsub"></small></h2><button class="x" data-close>닫기</button><div id="phbox"></div></section>
+  <section class="win btalk" id="btalk" aria-label="부장실 대화" hidden><h2>부장실 대화 <small>말씀은 부장실에 있는 사람이 듣습니다</small></h2>
+    <div class="btlog" id="btlog" role="log" aria-live="polite"></div>
+    <div class="btto" id="btto" role="group" aria-label="듣는 사람"></div>
+    <div class="btin"><textarea id="btext" rows="2" maxlength="2000" placeholder="부장실에 있는 사람에게 할 말" aria-label="부장님 말씀(Enter 말하기, Shift+Enter 줄바꿈)"></textarea><button type="button" class="kb" id="btgo" disabled>말하기</button></div>
+    <p class="btmsg" id="btmsg" role="status"></p></section>
   <div class="notice" id="notice" role="status" hidden><b>새 보고</b><span id="ntext"></span><button id="nopen">보기</button><button id="nclose">닫기</button></div>
   <section class="win pop right info" id="info" hidden></section>
   <div class="modal" id="modal" hidden><section class="win dlg" id="dlg" role="dialog" aria-modal="true"></section></div><p class="toast" id="toast" hidden></p>
@@ -343,6 +361,15 @@ const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const RANK_PLATE={'인턴':[0],'신입사원':[1],'사원':[2],'주임':[3],'대리':[4],'과장':[5],'차장':[6],'부장':[7]};
 // 부장 캐릭터(부장실 큰 의자, office.js의 CHIEF). 직원이 아니라 people에 넣지 않는다. 이름표만 달고 누를 자리와 정보 창은 없다
 const CHIEF={id:Office.CHIEF_ID,name:'규냥',rank:'부장'};
+// 부장실에 여럿이 함께 있을 때(과장 보고 중에 직원이 부장님 호출로 들어오는 등, 부장 승인 2026-12-06): office.js의 부장실 자리는
+// 손님 의자 둘과 의자 사이 뒤 선 자리 하나뿐이라 넷째부터 같은 자리에 겹쳤다. 선 자리를 넷 더한다(바닥 깔개 앞 줄 둘, 책상 양옆 둘).
+// 좌표와 길은 office.js와 같은 원본 그림(1672×941) 기준이고 office.js spot()과 같은 모양으로 바꿔 넣는다(큰 길 y800에서 걸어 들어온다)
+// 부장실 말하기 칸의 상태(함수는 아래 '부장실 대화'에 있다). btLines: 오늘 talk/의 부장실 말, btDocs: 저장 공간 bosstalk/ 문서,
+// btSel: 고른 듣는 사람 이름(비면 부장실 모두), btShown: 보낼 때 이미 말풍선을 띄운 말(시각|글)
+const btEl=document.getElementById('btalk'),BT_BOSS='부장 규냥',BT_MAX=2000;
+let btLines=[],btDocs={},btBusy=false;const btSel=new Set(),btShown=new Set();
+{const OI=v=>Math.round(v*768/1672*10)/10,B=Office.EXTRA.boss;
+  if(B.length===3)for(const[x,y]of[[950,790],[1396,790],[880,615],[1462,615]])B.push({map:'boss',stand:1,x:OI(x),y:OI(y),z:OI(y),Y:OI(y),path:[{x:OI(x),y:OI(800)},{x:OI(x),y:OI(y)}]})}
 const plateOf=p=>{const l=RANK_PLATE[p.rank]||[0],same=people.filter(q=>q.rank===p.rank);return l[Math.max(0,same.indexOf(p))%l.length]};
 const CT=['업무 대화','기억 노트','인사 파일','친밀도'];let ctab='업무 대화';
 // 기억 노트 사본(저장 공간 notes/<아이디>: {name, rank, updated, text}). 장치만 쓰고 부장 화면에만 그린다(부장 지시, 2026-12-06)
@@ -565,7 +592,7 @@ function buildOverlay(){
   ov.innerHTML=people.map(p=>p.app?`<div class="tag app" data-t="${esc(p.id)}"><span class="bub" hidden><i></i></span><span class="plate" data-pl="0"><span>${esc('지원자 '+p.name)}</span></span></div><button class="hit app" data-id="${esc(p.id)}" tabindex="-1" aria-label="${esc('면접 지원자 '+p.name)}"></button>`
     :`<div class="tag" data-t="${esc(p.id)}"><span class="bub" hidden><i></i></span><span class="plate" data-pl="${plateOf(p)}"><span>${esc(p.name)}</span></span></div><button class="hit" data-id="${esc(p.id)}" aria-label="${esc(p.rank+' '+p.name)} 업무 대화 보기"></button>`).join('')
     // 부장 캐릭터 이름표: 직원과 같은 모양, 부장 직급 색, 이름만. 누르는 자리는 두지 않는다
-    +`<div class="tag chief" data-t="${esc(CHIEF.id)}" hidden><span class="plate" data-pl="${RANK_PLATE[CHIEF.rank][0]}"><span>${esc(CHIEF.name)}</span></span></div>`;
+    +`<div class="tag chief" data-t="${esc(CHIEF.id)}" hidden><span class="bub" hidden><i></i></span><span class="plate" data-pl="${RANK_PLATE[CHIEF.rank][0]}"><span>${esc(CHIEF.name)}</span></span></div>`;
   ov.querySelectorAll('.hit:not(.app)').forEach(b=>b.onclick=()=>select(b.dataset.id));
   plateTx();place();
 }
@@ -602,7 +629,11 @@ function place(){
     b.hidden=!txt;if(b.firstChild.textContent!==txt)b.firstChild.textContent=txt;b.classList.toggle('talk',(talking||!!say)&&!hold);b.classList.toggle('wh',!!say&&!!SAY[p.name].whisper&&!hold);b.classList.toggle('prep',prep&&!hold);
     tag.style.translate='0 0';plateBg(tag.querySelector('.plate'));placed.push(tag)}
   {const tag=ov.querySelector('.tag.chief'),g=tags.find(x=>x.id===CHIEF.id);if(tag){tag.hidden=!g;
-    if(g){tag.style.left=g.x/LW*100+'%';tag.style.top=g.y/LH*100+'%';tag.style.translate='0 0';plateBg(tag.querySelector('.plate'));placed.push(tag)}}}
+    if(g){tag.style.left=g.x/LW*100+'%';tag.style.top=g.y/LH*100+'%';tag.style.translate='0 0';plateBg(tag.querySelector('.plate'));placed.push(tag)
+      // 부장님 말씀 말풍선(부장실 말하기 칸, talk/의 '부장 규냥' 말)
+      const b=tag.querySelector('.bub'),s=sayNow(CHIEF),txt=s||'';b.hidden=!txt;if(b.firstChild.textContent!==txt)b.firstChild.textContent=txt;b.classList.toggle('talk',!!s);b.classList.toggle('wh',!!s&&!!SAY[CHIEF.name].whisper)}}}
+  // 부장실 말하기 칸은 부장님 화면에서 부장실을 볼 때만
+  {const show=!!owner&&!!db&&map==='boss';if(btEl.hidden===show){btEl.hidden=!show;if(show)btUI()}}
   // 겹치는 이름표는 위(아래 붙는 이름표는 아래)로 비켜 놓는다
   const boxes=[];
   // 회의에서 말하는 직원의 이름표는 머리 위 제자리에 두고 다른 이름표보다 앞에 그린다(넓은 말풍선 때문에 이름표가 캐릭터에서 떨어지지 않게)
@@ -677,11 +708,15 @@ function ctShift(n){const d=new Date(ctDay+'T00:00:00Z');d.setUTCDate(d.getUTCDa
 // 오늘 새로 올라오는 말을 말풍선으로 띄운다(처음 불러온 지난 말은 띄우지 않는다)
 let liveDay=null,liveUnsub=null,liveSeen=null;
 function liveTalk(){if(!db||!owner)return;const d=kstNow().text.slice(0,10);if(d===liveDay)return;liveDay=d;
-  if(typeof liveUnsub==='function'){try{liveUnsub()}catch(e){}}liveSeen=null;
+  if(typeof liveUnsub==='function'){try{liveUnsub()}catch(e){}}liveSeen=null;btLines=[];
   liveUnsub=db.collection('talk').where('day','==',d).onSnapshot(q=>{const first=liveSeen===null;if(first)liveSeen={};
     for(const x of q.docs){if(!x.exists)continue;const ls=x.data().lines||[],from=liveSeen[x.id]||0;liveSeen[x.id]=ls.length;if(first)continue;
-      for(const l of ls.slice(from)){if(l.kind==='말')SAY[String(l.from).split(' ').pop()]={parts:sayParts(l.text,l.whisper),whisper:!!l.whisper,at:performance.now()};
-        else if(l.kind==='느낌')popNum(String(l.from).split(' ').pop(),Number(l.delta)||0)}}},()=>{})}
+      for(const l of ls.slice(from)){
+        // 부장님 말씀은 말하기 칸에서 보낼 때 이미 말풍선을 띄웠으면 다시 띄우지 않는다
+        if(l.kind==='말'&&!(l.from===BT_BOSS&&btShown.has(`${l.t}|${l.text}`)))SAY[String(l.from).split(' ').pop()]={parts:sayParts(l.text,l.whisper),whisper:!!l.whisper,at:performance.now()};
+        else if(l.kind==='느낌')popNum(String(l.from).split(' ').pop(),Number(l.delta)||0)}}
+    // 부장실 대화 기록(오늘 talk/ 가운데 부장실에서 한 말, 문서의 줄 순서대로)
+    if(d===liveDay){btLines=q.docs.filter(x=>x.exists).map(x=>x.data()).sort((a,b)=>(+a.start||0)-(+b.start||0)).flatMap(x=>Array.isArray(x.lines)?x.lines:[]).filter(l=>l&&l.kind==='말'&&l.room==='부장실');btUI()}},()=>{})}
 // A가 B와 대화한 뒤 느낌을 남기면 A 머리 위에 A의 B에 대한 친밀도 변화(😊 +1, 😐 ±0, 😒 −1)를 띄운다
 function popNum(name,d){const p=people.find(x=>x.name===name);if(!p)return;const tag=ov.querySelector(`.tag[data-t="${CSS.escape(p.id)}"]`);if(!tag)return;
   const n=document.createElement('b');n.className='dmg'+(d>0?'':d<0?' minus':' zero');n.textContent=d>0?'😊 +'+d:d<0?'😒 −'+(-d):'😐 ±0';
@@ -945,6 +980,8 @@ async function initCaps(){
     if(owner)db.collection('memos').onSnapshot(q=>{memos=q.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()}));memoUI()},()=>{});
     // 회사 채팅(chatteam/, chatread/, chat/, chatroom/). 부장만 본다
     if(owner)chatSub();
+    // 부장실에서 부장님이 하신 말씀(bosstalk/). 부장만 본다
+    if(owner)btSub();
   }
   memoUI();
   phoneUI();
@@ -1111,8 +1148,11 @@ function chWho(id){if(id===CH_BOSS.id)return CH_BOSS;const e=chEveryone().find(m
 const chLabel=m=>`${m.rank?m.rank+' ':''}${m.name}`;
 // 얼굴: 상황판 직원이면 그 사람 색(L.shirt)에 성 한 글자, 아니면 회색에 성 한 글자
 const chColor=id=>{const p=people.find(q=>q.id===id&&!q.app);return p&&p.L?p.L.shirt:'#9aa0aa'};
-const chFace=(id,name,sm)=>`<span class="phav${sm?' sm':''}" style="background:${chColor(id)}" aria-hidden="true">${esc([...String(name||'?')][0]||'?')}</span>`;
-const chGroupFace=(room,me)=>`<span class="phav gp" aria-hidden="true">${chRoomMembers(room).filter(id=>id!==me).slice(0,4).map(id=>`<i style="background:${chColor(id)}"></i>`).join('')}</span>`;
+// 프로필 사진(부장님이 주신 그림, 2026-12-06): dashboard/profiles/<아이디>.webp. 사진이 없는 사람(새로 뽑은 사람 등)은 색 칸에 이름 첫 글자
+const CH_PHOTO=new Set(['boss','han-doyun','seo-jimin','jeong-taeo','park-junho','lee-haeun','choi-yuna','kim-seoyeon','yoon-jaemin','oh-sejin','im-seojun']);
+const chPhoto=id=>CH_PHOTO.has(String(id))?` url('profiles/${encodeURIComponent(String(id))}.webp') center/cover no-repeat`:'';
+const chFace=(id,name,sm)=>`<span class="phav${sm?' sm':''}${chPhoto(id)?' ph':''}" style="background:${chColor(id)}${chPhoto(id)}" aria-hidden="true">${chPhoto(id)?'':esc([...String(name||'?')][0]||'?')}</span>`;
+const chGroupFace=(room,me)=>`<span class="phav gp" aria-hidden="true">${chRoomMembers(room).filter(id=>id!==me).slice(0,4).map(id=>`<i style="background:${chColor(id)}${chPhoto(id)}"></i>`).join('')}</span>`;
 // 방 이름(그 핸드폰 주인이 보는 이름)
 function chRoomTitle(room,me){if(CH_TEAMS.includes(room))return CH_TEAM_NAME[room];const pr=chPair(room);if(!pr)return room;
   const o=pr[0]===me?pr[1]:pr[1]===me?pr[0]:null;return o?chLabel(chWho(o)):`${chLabel(chWho(pr[0]))}, ${chLabel(chWho(pr[1]))}`}
@@ -1291,7 +1331,71 @@ function openPhone(id){chOwner=id||CH_BOSS.id;chRoom=null;chPick=false;if(phoneE
 new MutationObserver(()=>phoneUI()).observe(phoneEl,{attributes:true,attributeFilter:['hidden']});
 setInterval(()=>{const c=document.querySelector('#phbox .phclock');if(c&&!phoneEl.hidden)c.textContent=chKst(Date.now()).t.slice(0,5)},20000);
 phoneUI();
-function render(){sync();hud();buildOverlay();party();quests();logs();info();cmdbar()}
+// ── 부장실 대화(부장 승인, 2026-12-06): 부장님이 채팅이 아니라 직접 말로 부장실에 있는 사람과 이야기하신다 ──
+// 부장님은 늘 부장실에 계신 것으로 본다. 장치 쪽 규칙은 system/office/hooks/talk.ts '부장님 말씀과 부장실 호출'과 register.tsx pollBoss.
+// - 말하기 칸에서 말하면 저장 공간 bosstalk/<한국 시각 YYYYMMDDHHMMSSmmm>-boss 에 {at, t(한국 시각 HH:MM:SS), text, to:[이름…](비우면 부장실 모두, 있으면 귓속말), state:'대기'}를 쓴다.
+// - 기획팀 세션의 장치가 살펴 전한 뒤 state를 '전함'(heard: 들은 사람)이나 '못 전함'(why: 이유)으로 고치고, 전한 말은 talk/에 room '부장실'로 남긴다.
+//   부장실 사람이 말하기 도구로 하는 대답도 talk/에 room '부장실'로 남는다(to에 '부장 규냥').
+// - 기록 칸: 오늘 talk/의 부장실 말 + 아직 talk/에 없는 오늘 bosstalk 문서. 같은 말(전한 bosstalk 문서와 talk/ 줄, 시각과 글이 같음)은 한 번만 보인다
+// - 부장실에 있는 사람은 화면에 그리는 규칙 그대로 센다(자리가 부장실인 직원. 부장실 대기는 비서실이라 빠진다). 면접 지원자는 장치가 말을 전하지 못하므로 뺀다
+const btRoom=()=>people.filter(p=>!p.app&&p.spot&&p.spot.map==='boss');
+const btLabel=name=>{const p=people.find(q=>q.name===name&&!q.app);return p?`${p.rank} ${p.name}`:String(name)};
+const btCol=from=>from===BT_BOSS?'#f2c45c':shade((people.find(p=>p.name===String(from).split(' ').pop())||{L:{shirt:'#9aa3c9'}}).L.shirt,1.5);
+function btNorm(id,x){if(!x||typeof x!=='object'||typeof x.at!=='number'||!isFinite(x.at)||typeof x.text!=='string')return null;const k=chKst(x.at);
+  return{id,at:x.at,t:/^\d{2}:\d{2}:\d{2}$/.test(String(x.t||''))?String(x.t):k.t,day:k.day,text:x.text,to:Array.isArray(x.to)?x.to.map(String).filter(Boolean):[],
+    state:['대기','전함','못 전함'].includes(x.state)?x.state:'대기',why:String(x.why||''),heard:Array.isArray(x.heard)?x.heard.map(String):[]}}
+function btSub(){
+  db.collection('bosstalk').orderBy('at','desc').limit(200).onSnapshot(q=>{const o={};for(const d of q.docs){if(!d.exists)continue;const v=btNorm(d.id,d.data());if(v)o[d.id]=v}btDocs=o;btUI()},()=>{});
+}
+function btNote(msg){document.getElementById('btmsg').textContent=msg||''}
+// 기록 칸 줄: [{t, o(순서), from, to, whisper, text, state?, why?}]
+function btEntries(){
+  const day=kstNow().text.slice(0,10);
+  const out=btLines.map((l,i)=>({t:String(l.t||''),o:i,from:String(l.from||''),to:Array.isArray(l.to)?l.to.map(String):[],whisper:!!l.whisper,text:String(l.text??''),auto:l.auto===true}));
+  const used=new Map();for(const l of out)if(l.from===BT_BOSS){const k=`${l.t}|${l.text}`;used.set(k,(used.get(k)||0)+1)}
+  for(const d of Object.values(btDocs).filter(d=>d.day===day).sort((a,b)=>a.at-b.at)){const k=`${d.t}|${d.text.slice(0,BT_MAX)}`;
+    if(d.state!=='못 전함'&&used.get(k)>0){used.set(k,used.get(k)-1);continue}
+    out.push({t:d.t,o:1e6+d.at,from:BT_BOSS,to:d.to.map(btLabel),whisper:d.to.length>0,text:d.text,state:d.state,why:d.why})}
+  return out.sort((a,b)=>a.t.localeCompare(b.t)||a.o-b.o)}
+// 듣는 사람 고르기: '부장실 모두'(아무도 고르지 않음) 또는 지금 부장실에 있는 사람(고르면 귓속말). 고른 사람이 나갔으면 '나감'으로 남겨 보인다
+function btTo(){
+  const el=document.getElementById('btto'),here=btRoom(),gone=[...btSel].filter(n=>!here.some(p=>p.name===n));
+  const html=`<span>듣는 사람</span><label><input type="checkbox" data-all${btSel.size?'':' checked'}> 부장실 모두</label>`
+    +here.map(p=>`<label><input type="checkbox" data-n="${esc(p.name)}"${btSel.has(p.name)?' checked':''}> ${esc(p.rank+' '+p.name)}</label>`).join('')
+    +gone.map(n=>`<label class="gone" title="부장실에서 나갔습니다"><input type="checkbox" data-n="${esc(n)}" checked> ${esc(btLabel(n))} · 나감</label>`).join('');
+  if(el.dataset.h!==html){el.innerHTML=html;el.dataset.h=html}}
+document.getElementById('btto').addEventListener('change',e=>{const i=e.target;if(!i.matches('input'))return;
+  if(i.hasAttribute('data-all'))btSel.clear();else if(i.checked)btSel.add(i.dataset.n);else btSel.delete(i.dataset.n);btTo()});
+function btUI(){
+  if(btEl.hidden)return;
+  const log=document.getElementById('btlog'),atEnd=log.scrollHeight-log.scrollTop-log.clientHeight<24,es=btEntries();
+  // 귓속말 줄은 bw(전역 .wh는 업무 요청 창이 쓴다). 일하는 사람 대신 장치가 답한 줄(auto, '잠시만요.')은 흐리게 '(장치가 대신 답함)'
+  const html=es.map(e=>`<p class="${e.whisper?'bw':''}${e.state==='못 전함'?' fail':''}${e.auto?' auto':''}"><time>${esc(e.t.slice(0,5))}</time><b style="--c:${btCol(e.from)}">${esc(e.from)}</b>${e.whisper?` (귓속말 → ${esc(e.to.join(', '))})`:''}: ${esc(e.text)}${e.auto?'<small>(장치가 대신 답함)</small>':''}${e.state==='대기'?'<small>전하는 중</small>':e.state==='못 전함'?`<small>못 전함: ${esc(e.why||'이유가 남지 않았습니다.')}</small>`:''}</p>`).join('')
+    ||'<p class="empty">오늘 부장실에서 나눈 말이 아직 없습니다.</p>';
+  if(log.dataset.h!==html){const grew=log.dataset.n!==String(es.length);log.innerHTML=html;log.dataset.h=html;log.dataset.n=es.length;if(atEnd||grew)log.scrollTop=log.scrollHeight}
+  btTo();const go=document.getElementById('btgo');go.disabled=btBusy||!document.getElementById('btext').value.trim()}
+async function btSend(){
+  const ta=document.getElementById('btext');if(btBusy||!db||!owner)return;
+  const text=ta.value.trim();if(!text)return;
+  if(text.length>BT_MAX){btNote(`한 번에 ${BT_MAX}자까지 말할 수 있습니다. 지금 ${text.length}자입니다.`);return}
+  const here=btRoom();if(!here.length){btNote('부장실에 아무도 없습니다.');return}
+  // 고른 사람이 그사이 나갔으면 빼고 알린다. 남은 사람이 없으면 보내지 않는다(귓속말이 모두에게 가지 않게)
+  const gone=[...btSel].filter(n=>!here.some(p=>p.name===n));let note='';
+  if(gone.length){for(const n of gone)btSel.delete(n);note=`${gone.map(btLabel).join(', ')}은(는) 부장실에서 나가 듣는 사람에서 뺐습니다.`;
+    if(!btSel.size){btNote(note+' 말씀은 보내지 않았습니다. 듣는 사람을 다시 골라 주십시오.');btTo();return}}
+  const to=here.filter(p=>btSel.has(p.name)).map(p=>p.name),at=Date.now(),k=chKst(at),path=`bosstalk/${k.id}-boss`,data={at,t:k.t,text,to,state:'대기'};
+  btBusy=true;ta.value='';btNote(note);btUI();
+  try{await db.doc(path).set(data);
+    // 부장님 자리 위에 바로 말풍선을 띄운다(장치가 talk/에 남긴 같은 말은 다시 띄우지 않는다)
+    btShown.add(`${k.t}|${text}`);SAY[CHIEF.name]={parts:sayParts(text,to.length>0),whisper:to.length>0,at:performance.now()};
+    if(!btDocs[path.slice(9)]){const v=btNorm(path.slice(9),data);if(v)btDocs={...btDocs,[v.id]:v}}}
+  catch(e){if(!ta.value)ta.value=text;btNote('말씀을 남기지 못했습니다. 저장 공간 연결을 확인해 주십시오.')}
+  finally{btBusy=false;btUI()}}
+{const ta=document.getElementById('btext');
+  ta.addEventListener('input',()=>{document.getElementById('btgo').disabled=btBusy||!ta.value.trim()});
+  ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();btSend()}});
+  document.getElementById('btgo').addEventListener('click',()=>btSend())}
+function render(){sync();hud();buildOverlay();party();quests();logs();info();cmdbar();btUI()}
 async function load(){
   try{const r=await fetch('data.json',{cache:'no-store'});if(!r.ok)throw new Error(r.status);D=await r.json();applyLive();render()}
   catch(e){const d=document.createElement('p');d.className='err';d.textContent='상황판 자료(data.json)를 불러오지 못했습니다. 과장이 자료를 올리면 다시 보여 줍니다.';document.getElementById('app').prepend(d)}
