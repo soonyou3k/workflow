@@ -1550,7 +1550,7 @@ export const register: Register = on => {
               who: { type: 'string', description: '그 일을 겪은 사람 이름(지지·충돌·디벨롭은 먼저 한 사람)' },
               other: { type: 'string', description: '함께한 사람 이름(의견 지지, 의견 충돌, 함께 디벨롭일 때)' },
               rate: { type: 'number', description: '연봉 인상률(%, 연봉 인상일 때)' },
-              grade: { type: 'string', description: '평가 등급(업무평가일 때)' },
+              grade: { type: 'string', description: '평가 등급(업무평가일 때, S, A, B, C, D 가운데 하나)' },
               goal: { type: 'string', description: '목표 내용(목표 정하기일 때)' },
               criteria: { type: 'string', description: '달성 기준(목표 정하기일 때)' },
               why: { type: 'string', description: '근거(회의록 파일, 요청 번호 등)' },

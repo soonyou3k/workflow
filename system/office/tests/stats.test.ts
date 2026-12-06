@@ -19,7 +19,8 @@ test('기준표대로 바꾸고 목표 달성도를 사건과 맞춘다', () => 
   ])
   expect(parseSteps('진입 시 100%', '내 기획안 3안 후보 진입')).toEqual([{ 사건: '3안', 달성도: 100 }])
   expect(parseSteps('승진 시 100%', '대리 승진')).toEqual([{ 사건: '승진', 달성도: 100 }])
-  expect(parseSteps('평가 등급에 따라', '첫 업무평가에서 좋은 평가 받기')).toBeNull()
+  expect(parseSteps('평가 등급에 따라', '첫 업무평가에서 좋은 평가 받기')).toEqual([{ 사건: '평가', 달성도: 0 }])
+  expect(parseSteps('부장님이 보시고 정함', '좋은 평가')).toBeNull()
   expect(raiseDelta(3)).toBe(5)
   expect(raiseDelta(7)).toBe(7)
   expect(raiseDelta(20)).toBe(10)
@@ -29,11 +30,12 @@ test('기준표대로 바꾸고 목표 달성도를 사건과 맞춘다', () => 
     people: {
       서지민: { 열정: 70, 행복도: 70, 목표: { 내용: '내 기획안 최종 채택', 기준: '3안 30%, 2안 60%, 최종 100%', 달성도: 0 } },
       정태오: { 열정: 98, 행복도: 5, 목표: { 내용: '대리 승진', 기준: '승진 시 100%', 달성도: 0 } },
-      최유나: { 열정: 70, 행복도: 70, 목표: { 내용: '좋은 평가', 기준: '평가 등급에 따라', 달성도: 0 } },
+      최유나: { 열정: 70, 행복도: 70, 목표: { 내용: '첫 업무평가에서 좋은 평가 받기', 기준: '평가 등급에 따라', 달성도: 0 } },
+      이하은: { 열정: 70, 행복도: 70, 목표: { 내용: '좋은 평가', 기준: '부장님이 보시고 정함', 달성도: 0 } },
     },
     pairs: { '서지민|정태오': 50 },
   }
-  expect(ensurePeople(s, ['서지민', '정태오', '최유나', '윤재민'])).toBe(true)
+  expect(ensurePeople(s, ['서지민', '정태오', '최유나', '이하은', '윤재민'])).toBe(true)
   expect(s.people['윤재민']!.열정).toBe(70)
   const day = '2026-12-06'
   const r1 = applyEvent(s, { kind: '2안', who: '서지민', why: '회의록 a.md' }, day)
@@ -56,10 +58,18 @@ test('기준표대로 바꾸고 목표 달성도를 사건과 맞춘다', () => 
   expect(s.pairs['서지민|정태오']).toBe(53 - 2 - 2 - 7)
   applyEvent(s, { kind: '함께 디벨롭', who: '최유나', other: '윤재민' }, day)
   expect(s.pairs['최유나|윤재민']).toBe(55)
+  // 평가 등급으로 정하는 목표: S·A 100, B 50, C 이하 0. '첫 업무평가'는 처음 받은 평가만 센다
+  expect('error' in applyEvent(s, { kind: '업무평가', who: '최유나', grade: '우수' }, day)).toBe(true)
+  expect(s.people['최유나']!.목표.평가).toBeUndefined()
+  const g1 = applyEvent(s, { kind: '업무평가', who: '최유나', grade: 'b' }, day)
+  expect('rows' in g1 && g1.rows[0]!.change).toBe('0 → 50')
+  expect(s.people['최유나']!.목표.달성도).toBe(50)
+  applyEvent(s, { kind: '업무평가', who: '최유나', grade: 'A' }, day)
+  expect(s.people['최유나']!.목표.달성도).toBe(50)
   // 사건과 맞출 수 없는 목표 기준은 부장님 판단으로 기록만
-  const r2 = applyEvent(s, { kind: '업무평가', who: '최유나', grade: 'A' }, day)
+  const r2 = applyEvent(s, { kind: '업무평가', who: '이하은', grade: 'A' }, day)
   expect('rows' in r2 && r2.rows[0]!.change).toBe('부장님 판단')
-  expect(s.people['최유나']!.목표.달성도).toBe(0)
+  expect(s.people['이하은']!.목표.달성도).toBe(0)
   // 연봉 인상은 인상률이 있어야 한다
   expect('error' in applyEvent(s, { kind: '연봉 인상', who: '최유나' }, day)).toBe(true)
   applyEvent(s, { kind: '연봉 인상', who: '최유나', rate: 8 }, day)

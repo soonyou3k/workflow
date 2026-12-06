@@ -7,7 +7,7 @@
 // 기준표의 설명은 system/수치기준.md(부장님과 시스템구축팀 과장만 본다)
 
 export type GoalStep = { 사건: string; 달성도: number }
-export type Goal = { 내용: string; 기준: string; 달성도: number; 단계?: GoalStep[] }
+export type Goal = { 내용: string; 기준: string; 달성도: number; 단계?: GoalStep[]; 평가?: string } // 평가: 등급으로 정하는 목표에서 받은 등급(첫 평가만 셀 때 씀)
 export type Stat = { 열정: number; 행복도: number; 목표: Goal }
 export type Stats = {
   updated: string
@@ -48,6 +48,13 @@ export const GOAL_EVENT = '목표 정하기'
 export const EVENT_KINDS = [...Object.keys(PERSON_EVENTS), ...Object.keys(PAIR_EVENTS), GOAL_EVENT]
 
 const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)))
+// 업무평가 등급에 따른 목표 달성도(부장 승인, 2026-12-06: S·A 100, B 50, C 이하 0. 임시)
+export const GRADE_RATE: Record<string, number> = { S: 100, A: 100, B: 50, C: 0, D: 0 }
+const GRADE_STEP = '평가'
+const gradeOf = (g: string | undefined) => {
+  const k = String(g ?? '').trim().toUpperCase().charAt(0)
+  return k in GRADE_RATE ? k : null
+}
 // 연봉 인상: 인상률(%)에 비례해 행복도 +5~+10
 export const raiseDelta = (rate: number) => Math.max(5, Math.min(10, Math.round(rate)))
 
@@ -71,6 +78,8 @@ const STEP_WORDS: [RegExp, string][] = [
 ]
 const stepOf = (text: string) => STEP_WORDS.find(([re]) => re.test(text))?.[1]
 export function parseSteps(기준: string, 내용: string): GoalStep[] | null {
+  // '평가 등급에 따라': 업무평가 등급으로 정한다(GRADE_RATE)
+  if (/평가\s*등급/.test(기준)) return [{ 사건: GRADE_STEP, 달성도: 0 }]
   const pieces = 기준.split(/[,，]/).map(x => x.trim()).filter(Boolean)
   if (!pieces.length) return null
   const out: GoalStep[] = []
@@ -178,7 +187,20 @@ export function applyEvent(s: Stats, e: Event, day: string): { rows: LogRow[]; n
       p.목표.달성도 = to
     }
   }
-  if (ev.grade && p.목표.기준 && !steps) {
+  if (ev.grade && steps?.some(x => x.사건 === GRADE_STEP)) {
+    const g = gradeOf(e.grade)
+    if (!g) return { error: `업무평가 등급(grade)은 ${Object.keys(GRADE_RATE).join(', ')} 가운데 하나입니다.` }
+    // '첫 업무평가' 같은 목표는 처음 받은 평가만 센다. 그 밖에는 더 높은 등급이 오면 오른다(내려가지 않는다)
+    const first = /첫/.test(p.목표.내용)
+    if (!(first && p.목표.평가)) {
+      p.목표.평가 ??= g
+      const to = GRADE_RATE[g]!
+      if (to > p.목표.달성도) {
+        rows.push({ day, who: e.who, field: '목표 달성도', change: `${p.목표.달성도} → ${to}`, why: `${e.kind}(${g}등급, 목표: ${p.목표.내용})`, ground })
+        p.목표.달성도 = to
+      }
+    }
+  } else if (ev.grade && p.목표.기준 && !steps) {
     // 사건과 맞출 수 없는 목표 기준(예: 평가 등급에 따라)은 부장님이 정하신다. 기록만 남긴다
     rows.push({ day, who: e.who, field: '목표 달성도', change: '부장님 판단', why: `${e.kind}${e.grade ? `(${e.grade})` : ''}. 기준 '${p.목표.기준}'은 사건과 맞출 수 없어 부장님이 정하십니다`, ground })
     note = 'boss'
