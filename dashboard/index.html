@@ -574,10 +574,10 @@ function liveTalk(){if(!db||!owner)return;const d=kstNow().text.slice(0,10);if(d
     for(const x of q.docs){if(!x.exists)continue;const ls=x.data().lines||[],from=liveSeen[x.id]||0;liveSeen[x.id]=ls.length;if(first)continue;
       for(const l of ls.slice(from)){if(l.kind==='말')SAY[String(l.from).split(' ').pop()]={parts:sayParts(l.text,l.whisper),whisper:!!l.whisper,at:performance.now()};
         else if(l.kind==='느낌')popNum(String(l.from).split(' ').pop(),Number(l.delta)||0)}}},()=>{})}
-// A가 B와 대화한 뒤 느낌을 남기면 A 머리 위에 A의 B에 대한 친밀도 변화(친밀도 +1, ±0, −1)를 띄운다
+// A가 B와 대화한 뒤 느낌을 남기면 A 머리 위에 A의 B에 대한 친밀도 변화(😊 +1, 😐 ±0, 😒 −1)를 띄운다
 function popNum(name,d){const p=people.find(x=>x.name===name);if(!p)return;const tag=ov.querySelector(`.tag[data-t="${CSS.escape(p.id)}"]`);if(!tag)return;
-  const n=document.createElement('b');n.className='dmg'+(d>0?'':d<0?' minus':' zero');n.textContent='친밀도 '+(d>0?'+'+d:d<0?'−'+(-d):'±0');
-  n.setAttribute('aria-label',`${p.name} ${n.textContent}`);tag.appendChild(n);setTimeout(()=>n.remove(),2000)}
+  const n=document.createElement('b');n.className='dmg'+(d>0?'':d<0?' minus':' zero');n.textContent=d>0?'😊 +'+d:d<0?'😒 −'+(-d):'😐 ±0';
+  n.setAttribute('aria-label',`${p.name} 친밀도 ${d>0?'+'+d:d<0?'−'+(-d):'±0'}`);tag.appendChild(n);setTimeout(()=>n.remove(),2000)}
 setInterval(liveTalk,60000);
 function logs(){
   const tabs=owner&&db?['업무 기록','회의록','수치 변동','대화 기록','시스템 기록']:['업무 기록','회의록','수치 변동'];if(!tabs.includes(ltab))ltab=tabs[0];
