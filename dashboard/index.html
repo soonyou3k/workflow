@@ -105,6 +105,12 @@ html,body{height:100%;word-break:keep-all;overflow-wrap:anywhere}body{overflow:h
 .brk>b{flex:1 0 100%;color:var(--gold);font-size:12px}.brk label{display:flex;align-items:center;gap:5px}
 .brk select,.brk input{background:#0a0d1c;color:var(--ink);border:2px solid #000;font:12px Galmuri11,sans-serif;padding:2px 4px}.brk input{width:46px}
 .brk small{flex:1 0 100%;color:var(--dim);font-size:11px;line-height:1.45}
+/* 켜기·끄기 스위치: 알약 모양. 켜면 초록 바탕에 동그라미가 오른쪽, 끄면 회색 바탕에 왼쪽(부장 지시, 2026-12-06) */
+.sw{position:relative;width:58px;height:24px;border-radius:12px;border:2px solid #000;background:#4a4f63;color:#fff;cursor:pointer;padding:0;font:bold 10px Galmuri11,sans-serif;transition:background .15s}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#f4f1ea;box-shadow:0 1px 0 #000;transition:left .15s}
+.sw span{position:absolute;top:50%;transform:translateY(-50%);right:7px}
+.sw[aria-checked="true"]{background:#2e9e4f}.sw[aria-checked="true"]::after{left:36px}.sw[aria-checked="true"] span{right:auto;left:7px}
+.sw:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .mem{display:grid;grid-template-columns:36px 1fr;gap:2px 8px;align-items:center;text-align:left;background:var(--panel2);border:2px solid #0a0c18;padding:5px 6px;cursor:pointer;min-height:44px}
 .mem:hover{border-color:var(--edge)}.mem.sel{border-color:var(--gold)}
 .mem canvas{grid-row:span 3;width:36px;height:33px;image-rendering:pixelated;background:#2a3260}
@@ -598,7 +604,7 @@ function brkUI(){
   const el=document.getElementById('brk');if(!el)return;el.hidden=!(db&&owner);if(el.hidden)return;
   if(document.activeElement&&document.activeElement.matches('#brk input'))return;  // 횟수를 입력하는 중에는 다시 그리지 않는다
   const b=brkNow();
-  el.innerHTML=`<b>쉬는 시간 대화</b><button type="button" data-on aria-pressed="${b.on}">${b.on?'켜짐':'꺼짐'}</button>
+  el.innerHTML=`<b>쉬는 시간 대화</b><button type="button" class="sw" role="switch" data-on aria-checked="${b.on}" aria-label="켜기·끄기"><span>${b.on?'ON':'OFF'}</span></button>
     <label>간격 <select data-every>${BRK_EVERY.map(([v,t])=>`<option value="${v}"${v===b.everyMin?' selected':''}>${t}</option>`).join('')}</select></label>
     <label>하루 <input data-day type="number" min="0" max="48" value="${b.perDay}"> 번</label>
     <small>기획팀 세션이 켜져 있는 동안, 정한 간격마다 탕비실에서 쉬는 직원 한 명이 같은 방 동료에게 말을 겁니다. 할 말이 없으면 말하지 않습니다. 회의 중이거나 부장님 [질문]에 답하느라 일이 멈춰 있을 때는 하지 않습니다.</small>`;
