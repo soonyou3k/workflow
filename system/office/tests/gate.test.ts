@@ -508,12 +508,16 @@ test('팀 연락 기록: 시스템구축팀 과장만 읽고, 누구도 고치�
     expect(await hard(lead, `${A}db_str_replace`, { slug: SLUG, path: 'contact/20261206-system-00001', field: 'lines' }, c)).toBe(true)
   }
   expect(await hard(jimin, `${A}db_write`, { slug: SLUG, ops: [{ op: 'set', path: 'contact/x', data: {} }] }, ctx('각자 기획'))).toBe(true)
-  // 보내기 도구 자체는 두 세션의 과장이 쓴다. 직원과 시스템구축팀 사원은 못 쓴다
+  // 보내기 도구는 두 세션의 과장만 쓴다. 직원, 시스템구축팀 사원, 직원이 아닌 에이전트는 못 쓴다
   const send = { session_id: 's', message: 'x' }
   expect(await allowed(lead, 'mcp__claude-code-remote__send_message', send, sys())).toBe(true)
   expect(await allowed(lead, 'mcp__claude-code-remote__send_message', send, lc())).toBe(true)
   expect(await allowed(jimin, 'mcp__claude-code-remote__send_message', send)).toBe(false)
   expect(await allowed({ kind: 'sys', name: '임서준', rank: '사원', id: 'im-seojun' }, 'mcp__claude-code-remote__send_message', send, sys())).toBe(false)
+  // 직원이 아닌 에이전트(회의 진행, 면접 지원자 등)도 두 세션 모두에서 못 쓴다(부장 지시, 2026-12-06)
+  for (const c of [sys(), lc()]) {
+    expect(await hard({ kind: 'other', type: 'general-purpose' }, 'mcp__claude-code-remote__send_message', send, c)).toBe(true)
+  }
 })
 
 test('명령줄 쓰기 검사: > 와 >> 는 바로 뒤에 오는 경로만 본다(따옴표 안의 비교 표시는 쓰기가 아니다)', async () => {

@@ -62,7 +62,7 @@ export type Ctx = {
 
 import { NOTE_DIR, noteOwner } from './memo'
 import { TALK_DIR } from './talk'
-import { CONTACT_DIR } from './contact'
+import { CONTACT_DIR, SEND_TOOL } from './contact'
 import { SYS_DIR, SYS_NOTE_DIR, sysStaffOf } from './systeam'
 
 const DB_WRITE = 'mcp__claude-artifacts__db_write'
@@ -644,6 +644,8 @@ async function judgeOthers(
     if (DB_MUTATE.test(tool)) return no('팀 연락 기록은 장치만 씁니다. 누구도 고치거나 지울 수 없습니다.')
     if (!(system && who.kind === 'lead')) return no('팀 연락 기록은 부장과 시스템구축팀 과장만 봅니다.')
   }
+  // 다른 팀에 글 보내기는 두 팀 과장(각 세션의 메인)만 한다. 직원이 아닌 에이전트(회의 진행, 면접 지원자 등)도 막는다(부장 지시, 2026-12-06)
+  if (tool === SEND_TOOL && who.kind !== 'lead') return no('다른 팀에 글을 보내는 일은 두 팀 과장만 합니다.')
   if ((tool === TALK_TOOL || tool === FEEL_TOOL) && (system || who.kind !== 'lead')) {
     return no(system ? '시스템구축팀 과장은 팀 대화에 끼지 않습니다.' : '팀 대화는 과장과 직원만 합니다.')
   }
