@@ -1,6 +1,8 @@
-# 상황판 맵 그림 세 장을 바탕 그림과 앞쪽 조각으로 나눈다.
+# 상황판 맵 그림 여섯 장을 바탕 그림과 앞쪽 조각으로 나눈다.
 # 작성: 시스템 구축 담당
-# 원본: dashboard/maps/src/{office,meet,lounge}.webp (부장 제공, 사람 없는 그림)
+# 원본: dashboard/maps/src/{office,meet,lounge,boss,secretary,lobby}.webp (부장 제공, 사람 없는 그림)
+# 미니맵: dashboard/maps/src/minimap.webp(부장 제공) → dashboard/maps/minimap.webp(빈 테두리를 잘라 줄인 것)
+# 포탈: 그림에 없는 문 포탈(층 구조의 문마다 포탈, 부장 지시 2026-12-06)은 부장실 그림의 포탈 빛을 떼어 바탕 그림에 더한다(ADD_PORTALS)
 # 결과: dashboard/maps/<맵>.webp(바탕, 1536×864), dashboard/maps/<맵>-fg.png(조각 모음), dashboard/maps/pieces.js(조각 위치)
 # 조각은 사람보다 앞에 오는 집기(책상, 의자 등받이, 팔걸이, 탁자 등)다. 상황판은 조각을 z(장면 단위 앞뒤 기준선) 순서로 사람과 섞어 그린다.
 # 아래 좌표는 모두 원본 그림(1672×941) 기준이다. 그림을 바꾸면 좌표를 다시 재고 이 파일을 실행한다.
@@ -107,9 +109,54 @@ def lounge(new):
         face = (yy >= 656) & (yy <= 700) & ~rug
         yield quad & (wood | line | face) & ~rug, 670
 
+def boss(new):
+    yy, xx, R, G, B = grids(); lum = R * .3 + G * .59 + B * .11
+    # 책상 앞 손님 의자 두 개의 등받이(남색 가죽과 금색 테두리). 뒷모습으로 앉은 사람의 아랫몸을 가린다
+    leather = (lum < 95) & (B >= R - 4)
+    for x0, x1 in ((996, 1154), (1194, 1352)):
+        m = shape(leather, (x0, 592, x1, 706))
+        yield morph(m, 'dil', 3) & (yy >= 590) & (yy <= 708) & (xx >= x0) & (xx < x1), 750
+
+def secretary(new):
+    return iter(())
+
+def lobby(new):
+    return iter(())
+
+# 포탈: 부장실 그림 왼쪽 아래 포탈(가운데 x105, 바닥 고리 y868)을 떼어 온다. 바닥 나무색과 다른 정도로 투명도를 정해 원래 색 그대로 옮긴다
+def portal_cut():
+    src = np.array(Image.open(f'{ROOT}/src/boss.webp').convert('RGB')).astype(float)
+    x0, y0, x1, y1 = 25, 730, 190, 930; crop = src[y0:y1, x0:x1]
+    floor = np.zeros_like(crop)
+    for r in range(y1 - y0):
+        y = y0 + r; strip = src[y, 0:22] if y < 772 else np.concatenate([src[y, 0:22], src[y, 178:200]])
+        floor[r] = np.median(strip, axis=0)
+    diff = np.abs(crop - floor).max(axis=2); a = np.clip((diff - 16) / 55, 0, 1)
+    yy, xx = np.mgrid[y0:y1, x0:x1]; a[(xx >= 138) & (yy <= 774)] = 0  # 깔개 모서리는 빼낸다
+    return np.dstack([crop, a * 255]).astype(np.uint8), 105 - x0, 868 - y0
+ADD_PORTALS = {  # 맵: [(가운데 x, 바닥 고리 y, 크기 배율)] 원본 그림 기준
+    # 화면 아래 가운데는 상황판 단추 줄에 가려지므로 그 위쪽 빈 바닥에 둔다
+    'office': [(1300, 690, .85)],            # 회의실로(아래)
+    'secretary': [(1570, 868, 1), (820, 770, 1)],  # 사무실로(오른쪽), 부장실로(아래)
+}
+CUT = None
+def add_portals(im, name):
+    global CUT
+    if name not in ADD_PORTALS: return im
+    if CUT is None: CUT = portal_cut()
+    cut, ox, oy = CUT; im = im.convert('RGBA')
+    for cx, cy, sc in ADD_PORTALS[name]:
+        c = Image.fromarray(cut, 'RGBA')
+        if sc != 1: c = c.resize((round(c.width * sc), round(c.height * sc)), Image.LANCZOS)
+        im.alpha_composite(c, (round(cx - ox * sc), round(cy - oy * sc)))
+    return im.convert('RGB')
+
+# 미니맵: 원본은 바깥이 투명한 그림이다. 빈 테두리를 잘라 반으로 줄인다(방 자리는 index.html의 MINI)
+Image.open(f'{ROOT}/src/minimap.webp').convert('RGBA').crop((30, 70, 1655, 885)).resize((812, 407), Image.LANCZOS).save(f'{ROOT}/minimap.webp', quality=90, method=6)
+
 out = {}
-for name, fn in (('office', office), ('meet', meet), ('lounge', lounge)):
-    im = Image.open(f'{ROOT}/src/{name}.webp').convert('RGB'); A = np.array(im); SH, SW = A.shape[:2]; k = TW / SW
+for name, fn in (('office', office), ('meet', meet), ('lounge', lounge), ('boss', boss), ('secretary', secretary), ('lobby', lobby)):
+    im = add_portals(Image.open(f'{ROOT}/src/{name}.webp').convert('RGB'), name); A = np.array(im); SH, SW = A.shape[:2]; k = TW / SW
     big = im.resize((TW, TH), Image.LANCZOS); big.save(f'{ROOT}/{name}.webp', quality=92, method=6)
     parts, meta, x = [], [], 0
     for m, z in fn(lambda: np.zeros((SH, SW), bool)):

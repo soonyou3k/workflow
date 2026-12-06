@@ -1,5 +1,6 @@
 // 스토리기획팀 상황판 장면(맵 한 장 768×432). 작성: 시스템 구축 담당
-// 맵 세 개: 회의실 ← 사무실 → 휴게 공간. 맵 사이는 포탈로 오간다.
+// 맵 여섯 개(층 구조는 부장이 준 미니맵, 2026-12-06): 윗줄 공용 로비 - 비서실 - 사무실 - 휴게 공간(미니맵의 탕비실), 아랫줄 부장실(비서실 아래) - 회의실(사무실 아래).
+// 맵 사이는 문마다 있는 포탈로 오간다(로비↔비서실, 비서실↔사무실, 비서실↔부장실, 사무실↔휴게 공간, 사무실↔회의실).
 // 맵마다 바탕 그림 한 장(maps/<맵>.webp, 1536×864)을 깔고, 사람보다 앞에 오는 집기(책상, 의자 등받이, 탁자)는
 // 같은 그림에서 오려 낸 조각(maps/<맵>-fg.png, 위치는 maps/pieces.js)을 앞뒤 순서에 맞춰 덧그린다. 조각은 system/maps.py가 만든다.
 // 아래 자리와 길의 좌표는 원본 그림(1672×941) 기준으로 적고, 불러올 때 장면 단위로 바꾼다.
@@ -26,7 +27,7 @@
     const w = Math.max(48, label.length * 9 + 22), sx = x - w / 2;
     R(x - 1, sy + 12, 2, 10, '#6a4a2e');
     R(sx - 1, sy - 1, w + 2, 14, '#3a3048'); R(sx, sy, w, 12, '#fdf6e6'); R(sx, sy, w, 1, '#ffffff');
-    text(dir === 'left' ? `◀ ${label}` : `${label} ▶`, x, sy + 2, '#3a3048', 8);
+    text(dir === 'left' ? `◀ ${label}` : dir === 'up' ? `▲ ${label}` : dir === 'down' ? `▼ ${label}` : `${label} ▶`, x, sy + 2, '#3a3048', 8);
   }
   // 화장실 문 표지판(남자 파랑, 여자 빨강). x는 문 가운데, y는 판의 위끝(장면 단위)
   function wcSign(x, y, female) {
@@ -41,7 +42,7 @@
   function cupAt(x, y) { R(x, y, 5, 6, '#3a3048'); R(x + 1, y + 1, 3, 4, '#ffffff'); R(x + 1, y + 1, 3, 1, '#6a3a1a'); px(x + 2, y - 2, 'rgba(255,255,255,.7)'); px(x + 3, y - 4, 'rgba(255,255,255,.5)') }
 
   // ── 그림 ──
-  const MAPS = { meet: { name: '회의실' }, office: { name: '사무실' }, lounge: { name: '휴게 공간' } };
+  const MAPS = { meet: { name: '회의실' }, office: { name: '사무실' }, lounge: { name: '휴게 공간' }, boss: { name: '부장실' }, secretary: { name: '비서실' }, lobby: { name: '공용 로비' } };
   const ART = {};
   for (const m of Object.keys(MAPS)) {
     const pieces = (window.MAP_PIECES || {})[m] || [], a = ART[m] = { bg: new Image(), fg: pieces.length ? new Image() : null, pieces, ready: false };
@@ -143,15 +144,33 @@
     stand(1497, 398, 'toilet', { hide: 1, sex: '남' }), stand(1600, 398, 'toilet', { hide: 1, sex: '여' }),
   ].map(s => spot({ ...s, map: 'lounge' }));
 
-  // ── 포탈 ──
+  // 부장실(큰 길 y800), 비서실(큰 길 y820), 공용 로비(큰 길 y800). 자리 번호 bs
+  // 부장실: 책상 앞 손님 의자 둘(뒷모습, 과장 보고와 일대일 인사 업무), 더 오면 의자 사이 뒤에 선다. 부장 자리(큰 의자)는 비워 둔다
+  // 비서실: 부장실 차례를 기다리는 1인 의자 둘(앞모습), 더 오면 탁자 앞과 깔개 왼쪽에 선다. 비서 자리는 비워 둔다
+  // 공용 로비: 면접 지원자가 들어오는 곳(지원자는 아직 화면에 그리지 않는다)
+  const BB = 800, SB = 820;
+  const guest = x => ({ x, sit: [x, 642], top: 515, cut: 619, z: 744, stop: 780, tag: 700, o: 'back', path: [[x, BB]] });
+  const wait = x => ({ x, sit: [x, 668], top: 544, cut: 648, z: 700, stop: 748, o: 'front', path: [[x, SB]] });
+  const EXTRA = {
+    boss: [guest(1074), guest(1272), { stand: 1, x: 1173, y: 790, path: [[1173, BB]] }],
+    secretary: [wait(1090), wait(1455), { stand: 1, x: 1272, y: 760, path: [[1272, SB]] }, { stand: 1, x: 960, y: 760, path: [[960, SB]] }],
+    lobby: [],
+  };
+  for (const [m, list] of Object.entries(EXTRA)) EXTRA[m] = list.map(s => spot({ ...s, map: m }));
+
+  // ── 포탈 ── to: 이어지는 맵, dir: 안내판 화살표(그 맵이 미니맵에서 어느 쪽인가)
   const PORTALS = {
-    office: [{ to: 'meet', x: 105, y: 868, path: [[90, OFF_TOP], [90, 868]] }, { to: 'lounge', x: 1570, y: 868, path: [[1170, OFF_TOP], [1170, OFF_LOW], [1480, OFF_LOW], [1480, 868]] }],
-    meet: [{ to: 'office', x: 1575, y: 868, path: [[1400, MT], [1400, 868]] }],
-    lounge: [{ to: 'office', x: 105, y: 866, path: [[500, LT], [500, 770], [105, 770]] }],
+    office: [{ to: 'secretary', dir: 'left', x: 105, y: 868, path: [[90, OFF_TOP], [90, 868]] }, { to: 'lounge', dir: 'right', x: 1570, y: 868, path: [[1170, OFF_TOP], [1170, OFF_LOW], [1480, OFF_LOW], [1480, 868]] },
+      { to: 'meet', dir: 'down', x: 1300, y: 690, path: [[1170, OFF_TOP], [1170, OFF_LOW], [1300, OFF_LOW], [1300, 690]] }],
+    meet: [{ to: 'office', dir: 'up', x: 1575, y: 868, path: [[1400, MT], [1400, 868]] }],
+    lounge: [{ to: 'office', dir: 'left', x: 105, y: 866, path: [[500, LT], [500, 770], [105, 770]] }],
+    boss: [{ to: 'secretary', dir: 'up', x: 105, y: 868, path: [[105, BB]] }],
+    secretary: [{ to: 'lobby', dir: 'left', x: 105, y: 868, path: [[105, SB]] }, { to: 'office', dir: 'right', x: 1570, y: 868, path: [[1570, SB]] }, { to: 'boss', dir: 'down', x: 820, y: 770, path: [[820, SB]] }],
+    lobby: [{ to: 'secretary', dir: 'right', x: 105, y: 868, path: [[105, BB]] }],
   };
   for (const list of Object.values(PORTALS)) for (const q of list) { q.path = [...q.path, [q.x, q.y]].map(([x, y]) => ({ x: I(x), y: I(y) })); q.x = I(q.x); q.y = I(q.y) }
   // 벽 명판 글자 자리(가운데 x, 글자 위끝 y)
-  const PLAQUE = { office: ['스토리기획팀', 697, 52], meet: ['회의실', 837, 47], lounge: ['휴게 공간', 890, 56] };
+  const PLAQUE = { office: ['스토리기획팀', 697, 52], meet: ['회의실', 837, 47], lounge: ['휴게 공간', 890, 56], boss: ['부장실', 1572, 112], secretary: ['비서실', 878, 62] };
 
   // ── 바탕(바뀔 때만 다시 그려 둔다) ──
   const BG = new Map();
@@ -170,7 +189,7 @@
   function drawBg(map, st) {
     const a = ART[map];
     if (a.ready) g.drawImage(a.bg, 0, 0, W, H); else R(0, 0, W, H, '#cf9f6e');
-    const [s, x, y] = PLAQUE[map]; text(s, I(x), I(y), '#3a2a10', 8);
+    if (PLAQUE[map]) { const [s, x, y] = PLAQUE[map]; text(s, I(x), I(y), '#3a2a10', 8) }
     if (map === 'meet') screen(st);
   }
   // 회의실 화면: 위에 진행 단계, 아래에 회의록 줄(회의 중일 때)
@@ -214,7 +233,7 @@
     for (const q of PORTALS[map]) add(q.y, () => {
       const ph = t % 8;
       for (let k = 0; k < 10; k++) { const an = k / 10 * Math.PI * 2 + ph * .6; px(q.x + Math.cos(an) * 10, q.y - 18 + Math.sin(an) * 22, '#ffffff') }
-      portalSign(q.x, q.y - 66, MAPS[q.to].name, q.x < W / 2 ? 'left' : 'right');
+      portalSign(q.x, q.y - 66, MAPS[q.to].name, q.dir);
     });
     const sit = (p, s) => {
       if (s.hide) return;
@@ -232,9 +251,10 @@
       if (map === 'meet' && MEET[p.meet]) sit(p, MEET[p.meet]);
       if (map === 'meet' && p.present) sit(p, PRESENT);
       if (map === 'lounge' && REST[p.rest]) sit(p, REST[p.rest]);
+      if (EXTRA[map] && p.bs !== undefined && EXTRA[map][p.bs]) sit(p, EXTRA[map][p.bs]);
     }
     // 걷는 사람
-    for (const p of here) if (p.x !== undefined && p.seat === undefined && p.meet === undefined && p.rest === undefined && !p.present) {
+    for (const p of here) if (p.x !== undefined && p.seat === undefined && p.meet === undefined && p.rest === undefined && p.bs === undefined && !p.present) {
       add(p.y, () => { shadow(p.x, p.y, 9, 3, .25); Chars.draw(g, p.id, p.x, p.y, { step: p.step, back: p.back, dir: p.dir, bob: p.bob, ...look(p) }) });
       tags.push({ id: p.id, x: p.x, y: p.y - 52 });
     }
@@ -246,8 +266,9 @@
     if (p.seat !== undefined) return 'office';
     if (p.meet !== undefined || p.present) return 'meet';
     if (p.rest !== undefined) return 'lounge';
+    if (p.bs !== undefined && p.map) return p.map;
     return 'office';
   }
 
-  window.Office = { W, H, MAPS, PORTALS, SEATS, MEET, PRESENT, REST, render, placeMap, clearCache: () => BG.clear() };
+  window.Office = { W, H, MAPS, PORTALS, SEATS, MEET, PRESENT, REST, EXTRA, render, placeMap, clearCache: () => BG.clear() };
 })();

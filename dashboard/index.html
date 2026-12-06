@@ -82,6 +82,13 @@ html,body{height:100%;word-break:keep-all;overflow-wrap:anywhere}body{overflow:h
 .maptabs button b{font-weight:400;color:var(--dim);margin-left:2px}
 .maptabs button[aria-selected=true]{background:var(--gold);color:#1d1400}.maptabs button[aria-selected=true] b{color:#5a4200}
 .maptabs .auto{color:var(--dim)}
+/* 미니맵(부장 제공 그림, 2026-12-06): 방을 누르면 그 방을 본다. 방마다 인원 수, 지금 보는 방은 금색 테두리 */
+.mini{position:relative;width:min(240px,22vw);aspect-ratio:812/407;background:url(maps/minimap.webp) center/100% 100% no-repeat;filter:drop-shadow(0 3px 0 #05060d)}
+.mini button{position:absolute;background:transparent;border:2px solid transparent;padding:0;min-height:0;box-shadow:none;cursor:pointer}
+.mini button:hover{border-color:#fff8}.maptabs .mini button[aria-selected=true]{background:transparent;border-color:var(--gold);box-shadow:inset 0 0 0 1px #000,0 0 0 1px #000}
+.mini button b{position:absolute;right:2px;top:2px;min-width:15px;padding:0 3px;background:#0f1328e6;border:1px solid #000;color:#fff;font-size:10px;line-height:13px;font-weight:400;text-align:center}
+.mini button b.z{color:var(--dim)}
+.maptabs .auto{align-self:flex-start}
 .hit:focus-visible{outline:2px solid var(--gold)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0 0 6px;font-size:11px;color:var(--dim)}
 .legend span::before{content:"";display:inline-block;width:9px;height:9px;margin-right:4px;background:var(--c);box-shadow:0 0 0 1px #000;vertical-align:-1px}
@@ -256,7 +263,7 @@ details.hr{margin:6px 0;font-size:12px}details.hr summary{cursor:pointer;color:v
 {
 const STAGES=['각자 기획','아이디어 회의','3안 디벨롭','2안 압축','최종안 결정','보고'];
 const COLS=['진행 중','검토','할 일','완료'];
-const SC={'조사':'#5b9cf0','기획':'#a77cf0','작성':'#3cc5b5','회의':'#f0a040','보고':'#f0606a','대기':'#8a90a6'};
+const SC={'조사':'#5b9cf0','기획':'#a77cf0','작성':'#3cc5b5','회의':'#f0a040','보고':'#f0606a','부장':'#f2c45c','대기':'#8a90a6'};
 const sc=s=>SC[(s||'대기').slice(0,2)]||SC['대기'];
 // 직원 색(기록 창 이름 색)
 const LOOK={'han-doyun':{shirt:'#2f3f6e'},'seo-jimin':{shirt:'#c0504d'},'jeong-taeo':{shirt:'#4f8a3c'},'park-junho':{shirt:'#d08a2a'},
@@ -267,7 +274,9 @@ const SPRITE_IDS=['han-doyun','seo-jimin','jeong-taeo','park-junho','lee-haeun',
 // 책상 위 개인 소품, 쉴 때 즐겨 가는 자리(휴게 공간 자리 번호)
 const ITEM={'han-doyun':'trophy','seo-jimin':'tumbler','jeong-taeo':'energy','park-junho':'figure','lee-haeun':'cactus','choi-yuna':'books','kim-seoyeon':'doll','yoon-jaemin':'mug'};
 const FAV={'han-doyun':9,'seo-jimin':7,'jeong-taeo':5,'park-junho':3,'lee-haeun':4,'choi-yuna':6,'kim-seoyeon':0,'yoon-jaemin':1};
-const MAPS=['meet','office','lounge'],MAPN={meet:'회의실',office:'사무실',lounge:'휴게 공간'};
+const MAPS=['lobby','secretary','office','lounge','boss','meet'],MAPN={meet:'회의실',office:'사무실',lounge:'휴게 공간',boss:'부장실',secretary:'비서실',lobby:'공용 로비'};
+// 부장실에 있는 사람: 상태가 '부장실'로 시작(과장 보고 '부장실 보고', 일대일 인사 '부장실 면담' 등). '부장실 대기'는 비서실에서 차례를 기다린다(부장 지시, 2026-12-06)
+const inBoss=p=>/^부장실/.test(p.state||'')&&!/^부장실 대기/.test(p.state||''),inWait=p=>/^부장실 대기/.test(p.state||'');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const cut=(s,n)=>{const a=[...String(s||'')];return a.length>n?a.slice(0,n-1).join('')+'…':a.join('')};
 const relColor=v=>v>=70?'#7bd389':v>=55?'#c6e07a':v>=45?'#e8e3c8':v>=30?'#f0a868':'#ef6b5b';
@@ -306,7 +315,7 @@ function plateTx(){try{const g=document.createElement('canvas').getContext('2d')
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{Office.clearCache();plateTy();if(D)place()});
 
 // ── 자리 정하기: 회의 중이면 회의실, 일하는 중이면 자기 책상, 대기면 휴게 공간 ──
-const inMeeting=p=>!!D.meeting&&(p.state==='회의 중'||p.role==='과장');
+const inMeeting=p=>!!D.meeting&&!inBoss(p)&&!inWait(p)&&(p.state==='회의 중'||p.role==='과장');
 // 질문 답변 중(status/team의 hold)에는 아무도 자리를 옮기지 않는다. 직원은 하던 자리에서 기다린다
 function spots(list){
   if(D.hold&&people.length){const keep={};for(const p of people)if(valid(p.spot))keep[p.id]=p.spot;if(list.every(m=>keep[m.id]))return keep}
@@ -315,6 +324,10 @@ function spots(list){
   meet.filter(q=>q!==boss).forEach((q,i)=>out[q.id]={map:'meet',meet:(i+1)%Office.MEET.length});
   if(boss)out[boss.id]={map:'meet',meet:0};
   const rest=[];
+  // 부장실 손님 의자(과장 먼저), 비서실 대기 의자. 자리가 모자라면 선다
+  const ex=(m,ps)=>{const n=Office.EXTRA[m].length;ps.forEach((q,i)=>out[q.id]={map:m,bs:Math.min(i,n-1)})};
+  ex('boss',list.filter(q=>!out[q.id]&&inBoss(q)).sort((a,b)=>(b.role==='과장')-(a.role==='과장')));
+  ex('secretary',list.filter(q=>!out[q.id]&&inWait(q)));
   for(const p of list){if(out[p.id]){delete PLAN[p.id];continue}
     if(p.state!=='대기'){out[p.id]={map:'office',seat:Office.SEATS[p.seat]?p.seat:'s1'};delete PLAN[p.id];continue}
     rest.push(p)}
@@ -375,24 +388,27 @@ function rotate(){if(!D||D.hold)return;const now=Date.now(),R=Office.REST;
 const ACT_ICON=s=>s.act==='tv'?'📺':s.act==='vend'?(s.what==='snack'?'🍫':'🥤'):s.act==='pantry'?(s.what==='snack'?'🍪':'🍵'):s.act==='seat'?'😌':'';
 // 걸어가는 중에는 도착해서 할 일을 그림 문자로 띄운다(글자로 목적지를 쓰지 않는다, 부장 지시 2026-12-06)
 // 회의실 📋, 업무 자리 💻, 휴게 공간 🛋️, 휴게 공간 안에서는 다음 활동(화장실 🚻). 휴게 공간 안에서 앉을 자리만 옮길 때는 말풍선을 띄우지 않는다
-const GO_ICON=(p,rs)=>p.spot.map==='meet'?'📋':p.spot.map==='office'?'💻':p.pos.map==='lounge'&&rs?(rs.act==='toilet'?'🚻':rs.act==='seat'?'':ACT_ICON(rs)||'🛋️'):'🛋️';
+const GO_ICON=(p,rs)=>p.spot.map==='meet'?'📋':p.spot.map==='office'?'💻':p.spot.map==='boss'?'👔':p.spot.map==='secretary'?'⏳':p.pos.map==='lounge'&&rs?(rs.act==='toilet'?'🚻':rs.act==='seat'?'':ACT_ICON(rs)||'🛋️'):'🛋️';
 // 실제 대화 말풍선(저장 공간 talk/ 의 새 말). 이름 → {parts, whisper, at}
 const SAY={};
 function sayParts(text,whisper){const out=[];let v=String(text||'').replace(/\s+/g,' ').trim();
   for(const x of v.split(/(?<=[.?!~])\s+/)){let y=x;while(y.length>30){let i=y.lastIndexOf(' ',28);if(i<12)i=28;out.push(y.slice(0,i).trim()+' …');y=y.slice(i).trim()}if(y)out.push(y)}
   return (out.length?out:['…']).map(x=>whisper?'(귓속말) '+x:x)}
 function sayNow(p){const s=SAY[p.name];if(!s)return null;const e=performance.now()-s.at;if(e>s.parts.length*3500+1500)return null;return s.parts[Math.min(s.parts.length-1,Math.floor(e/3500))]}
-const valid=s=>!!s&&(s.map==='office'?!!Office.SEATS[s.seat]:s.map==='meet'?!!Office.MEET[s.meet]:s.map==='lounge'&&!!Office.REST[s.rest]);
-const same=(a,b)=>!!a&&!!b&&a.map===b.map&&a.seat===b.seat&&a.meet===b.meet&&a.rest===b.rest;
+const valid=s=>!!s&&(Office.EXTRA[s.map]?!!Office.EXTRA[s.map][s.bs]:s.map==='office'?!!Office.SEATS[s.seat]:s.map==='meet'?!!Office.MEET[s.meet]:s.map==='lounge'&&!!Office.REST[s.rest]);
+const same=(a,b)=>!!a&&!!b&&a.map===b.map&&a.seat===b.seat&&a.meet===b.meet&&a.rest===b.rest&&a.bs===b.bs;
 // 자리까지 걸어 들어가는 길(맵 안의 큰 길에서 시작)
 // 자리까지 걸어 들어가는 길(맵의 큰 길에서 시작). 길은 office.js에 자리마다 적혀 있다
-const spotOf=s=>s.map==='office'?Office.SEATS[s.seat]:s.map==='meet'?(s.present?Office.PRESENT:Office.MEET[s.meet]):Office.REST[s.rest];
+const spotOf=s=>Office.EXTRA[s.map]?Office.EXTRA[s.map][s.bs]:s.map==='office'?Office.SEATS[s.seat]:s.map==='meet'?(s.present?Office.PRESENT:Office.MEET[s.meet]):Office.REST[s.rest];
 const approach=s=>spotOf(s).path.map(q=>({map:s.map,x:q.x,y:q.y}));
 // 큰 길에서 포탈까지
 const door=(map,to)=>Office.PORTALS[map].find(q=>q.to===to).path.map(q=>({map,x:q.x,y:q.y}));
+// 맵 사이 길: 포탈로 이어진 맵을 차례로 지난다(가장 짧은 길)
+function mapPath(a,b){const prev={[a]:null},q=[a];while(q.length){const m=q.shift();if(m===b)break;for(const d of Office.PORTALS[m]||[])if(!(d.to in prev)){prev[d.to]=m;q.push(d.to)}}
+  if(!(b in prev))return[a];const out=[];for(let m=b;m!==null;m=prev[m])out.unshift(m);return out}
 function route(a,b){
   const out=[...approach(a)].reverse();
-  if(a.map!==b.map){const seq=a.map==='office'||b.map==='office'?[a.map,b.map]:[a.map,'office',b.map];
+  if(a.map!==b.map){const seq=mapPath(a.map,b.map);
     for(let i=0;i<seq.length-1;i++){const back=door(seq[i+1],seq[i]).reverse();back[0]={...back[0],jump:1};out.push(...door(seq[i],seq[i+1]),...back)}}
   out.push(...approach(b));
   return out;
@@ -411,7 +427,7 @@ function sync(){
     return p});
   try{localStorage.setItem('office-spots',JSON.stringify(Object.fromEntries(people.map(p=>[p.id,p.spot]))))}catch(e){}
   const count=m=>people.filter(p=>p.spot.map===m).length;
-  autoView=D.meeting?'meet':people.some(p=>p.state!=='대기')?'office':MAPS.reduce((a,b)=>count(b)>count(a)?b:a,'office');
+  autoView=D.meeting?'meet':people.some(inBoss)?'boss':people.some(p=>p.state!=='대기'&&!inWait(p))?'office':people.some(inWait)?'secretary':MAPS.reduce((a,b)=>count(b)>count(a)?b:a,'office');
 }
 // 지난번에 본 자리: 갱신 뒤 자리가 바뀐 직원은 걸어서 옮긴다
 let saved={};try{saved=JSON.parse(localStorage.getItem('office-spots')||'{}')||{}}catch(e){}
@@ -459,9 +475,12 @@ function draw(){
 function pairOf(a,b){const P=D.pairs||{};return P[a+'|'+b]??P[b+'|'+a]??null}
 
 // 맵 고르기(탭). 누르지 않으면 상황에 맞는 맵을 보여 준다
+// 미니맵 안 방 자리(%: 왼쪽, 위, 폭, 높이)
+const MINI={lobby:[1,2,23.6,50.8],secretary:[24.6,2,25.3,50.8],office:[49.9,2,25.2,50.8],lounge:[75.1,2,24,50.8],boss:[24.6,52.8,25.3,45.5],meet:[49.9,52.8,25.2,45.5]};
 function mapTabs(){
   const el=document.getElementById('maptabs'),cur=mapNow();
-  el.innerHTML=MAPS.map(m=>`<button role="tab" aria-selected="${m===cur}" data-m="${m}">${MAPN[m]} <b>${people.filter(p=>where(p)===m).length}</b></button>`).join('')+
+  el.innerHTML=`<div class="mini">${MAPS.map(m=>{const[l,t,w,h]=MINI[m],n=people.filter(p=>where(p)===m).length;
+      return`<button role="tab" aria-selected="${m===cur}" data-m="${m}" aria-label="${MAPN[m]} ${n}명" title="${MAPN[m]} ${n}명" style="left:${l}%;top:${t}%;width:${w}%;height:${h}%"><b class="${n?'':'z'}">${n}</b></button>`}).join('')}</div>`+
     (view?`<button class="auto" data-m="">자동</button>`:'');
   el.querySelectorAll('button').forEach(b=>b.onclick=()=>{view=b.dataset.m||null;mapTabs();draw();place()});
 }
@@ -610,7 +629,7 @@ function logs(){
     document.getElementById('logsub').textContent=`${tkDay} · ${shown.length}건 · 부장님만 봅니다`;
     const opt=(v,cur,all)=>`<option value=""${cur?'':' selected'}>${all}</option>`+v.map(x=>`<option${x===cur?' selected':''}>${esc(x)}</option>`).join('');
     const said=r=>r.kind==='느낌'?`<span style="color:#9aa3c9">[느낌 · ${esc(r.about)}에게 ${esc(r.feel)}, 친밀도 ${r.delta>0?'+':''}${esc(r.delta)}]</span> ${esc(r.text)}`:`${r.urgent?'<b style="color:#f2c45c">(급함)</b> ':''}${r.auto?'<span style="color:#9aa3c9">(일하는 중이라 장치가 대신 답함)</span> ':''}${esc(r.text)}`;
-    html=`<div class="rk slc"><button data-d="-1" aria-label="전날">◀</button><b>${esc(tkDay)}</b><button data-d="1" aria-label="다음 날">▶</button><select aria-label="방">${opt(['회의실','사무실','휴게 공간'],tkRoom,'모든 방')}</select><select aria-label="사람">${opt(whos,tkWho,'모든 사람')}</select><span>최근 순</span></div>`
+    html=`<div class="rk slc"><button data-d="-1" aria-label="전날">◀</button><b>${esc(tkDay)}</b><button data-d="1" aria-label="다음 날">▶</button><select aria-label="방">${opt(['회의실','사무실','휴게 공간','부장실','비서실'],tkRoom,'모든 방')}</select><select aria-label="사람">${opt(whos,tkWho,'모든 사람')}</select><span>최근 순</span></div>`
       +(shown.length?`<table class="sl"><tr><th>시각</th><th>방</th><th>말한 사람</th><th>들은 사람</th><th>말</th></tr>${shown.slice(0,500).map(r=>`<tr${r.whisper?' class="wh"':''}><td>${esc(r.t)}</td><td>${esc(r.room)}</td><td>${esc(r.from)}</td><td>${r.kind==='느낌'?'-':r.whisper?'귓속말 → '+esc((r.to||[]).join(', ')):esc((r.to||[]).join(', ')||'(아무도 없음)')}</td><td>${said(r)}</td></tr>`).join('')}</table>${shown.length>500?'<p class="empty">최근 500건만 보입니다. 방이나 사람을 골라 좁혀 보십시오.</p>':''}`
       :`<p class="empty">${tkWait?'불러오는 중입니다.':'이 날의 대화가 없습니다. 과장과 직원이 말을 하면 바로 올라옵니다.'}</p>`);
     ch.innerHTML=html;

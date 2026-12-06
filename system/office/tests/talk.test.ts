@@ -17,6 +17,9 @@ test('있는 방은 상황판과 같은 규칙으로 정한다', () => {
   expect(roomOf('회의 중', false, true)).toBe('회의실')
   expect(roomOf('기획 중', false, true)).toBe('사무실')
   expect(roomOf('대기', true, true)).toBe('회의실')
+  expect(roomOf('부장실 보고', true, true)).toBe('부장실')
+  expect(roomOf('부장실 면담', false, false)).toBe('부장실')
+  expect(roomOf('부장실 대기', false, false)).toBe('비서실')
 })
 
 test('방 전체 말은 같은 방 사람만 듣고, 귓속말은 고른 사람만 듣는다', () => {

@@ -9,8 +9,8 @@
 // - 대화한 상대에 대한 느낌(좋았다, 보통, 불편했다)을 남기면 친밀도에 +1, 0, −1로 반영한다(임시).
 // 이 파일은 바깥에 기대지 않는 규칙만 둔다. 실제로 전하고 남기는 일은 register.tsx가 한다.
 
-export type Room = '회의실' | '사무실' | '휴게 공간'
-export const ROOMS: readonly Room[] = ['회의실', '사무실', '휴게 공간']
+export type Room = '회의실' | '사무실' | '휴게 공간' | '부장실' | '비서실'
+export const ROOMS: readonly Room[] = ['회의실', '사무실', '휴게 공간', '부장실', '비서실']
 
 export const TALK_DIR = 'system/대화기록' // 장치만 쓴다. 저장소에 올리지 않는다
 export const TALK_DOC_MAX = 100 // 저장 공간 문서 하나에 담는 줄 수
@@ -26,6 +26,9 @@ export const label = (p: Pick<Person, 'rank' | 'name'>) => `${p.rank} ${p.name}`
 
 // 있는 방. 상황판과 같은 규칙이다: 회의 중이면 회의실(과장은 회의가 열려 있으면 회의실), 일하는 중이면 사무실, 대기면 휴게 공간
 export function roomOf(state: string | undefined, lead: boolean, meeting: boolean): Room {
+  // 상태가 '부장실 대기'면 비서실, 그 밖에 '부장실'로 시작하면 부장실(과장 보고, 일대일 인사 업무). 상황판과 같은 규칙
+  if (/^부장실 대기/.test(state ?? '')) return '비서실'
+  if (/^부장실/.test(state ?? '')) return '부장실'
   if (meeting && (lead || state === '회의 중')) return '회의실'
   return !state || state === '대기' ? '휴게 공간' : '사무실'
 }
