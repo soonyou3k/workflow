@@ -286,7 +286,7 @@ test('회의록 발언만 있어도 흔적으로 본다', async ($, on) => {
   expect(JSON.parse(files['company/status/서지민.json']!).takeovers.length).toBe(1)
 })
 
-test('장치가 쉬는 시간 대화를 전하려고 부른 에이전트는 막지 않고, 업무 에이전트로 세지 않으며, 안내도 붙이지 않는다', { timeoutMs: 20000 }, async ($, on) => {
+test('장치가 직원 간의 대화를 전하려고 부른 에이전트는 막지 않고, 업무 에이전트로 세지 않으며, 안내도 붙이지 않는다', { timeoutMs: 20000 }, async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const files = base({
     'company/dashboard.json': JSON.stringify({ slug: 'slug-1' }),
@@ -303,7 +303,7 @@ test('장치가 쉬는 시간 대화를 전하려고 부른 에이전트는 막�
   expect(spawned.length).toBe(1)
   expect(spawned[0]!.prompt).toContain('[쉬는 시간]')
   expect(spawned[0]!.prompt).not.toContain(TAKEOVER_HEAD)
-  expect(logs.filter(l => l.includes('쉬는 시간 대화를 시작하지 못했습니다'))).toEqual([])
+  expect(logs.filter(l => l.includes('직원 간의 대화를 시작하지 못했습니다'))).toEqual([])
   const chatType = spawned[0]!.type
   const name = chatType === 'office:seo-jimin' ? '서지민' : '정태오'
   expect(JSON.parse(files[`company/status/${name}.json`]!).takeovers).toBeUndefined()

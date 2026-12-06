@@ -67,7 +67,7 @@ test('대화 기록을 문서로 나누고, 덜 찬 마지막 문서는 다시 �
   expect((again[0]!.data.lines as unknown[]).length).toBe(5)
 })
 
-test('쉬는 시간 대화 설정: 없으면 처음 값(1시간, 하루 10번), 범위 밖은 가장자리로', () => {
+test('직원 간의 대화 설정: 없으면 처음 값(1시간, 하루 10번), 범위 밖은 가장자리로', () => {
   expect(breakSettings(null)).toEqual(BREAK_DEFAULT)
   expect(BREAK_DEFAULT.everyMin).toBe(60)
   expect(breakSettings({ on: false, everyMin: 5, perDay: 100 })).toEqual({ on: false, everyMin: 30, perDay: 48 })
@@ -75,7 +75,7 @@ test('쉬는 시간 대화 설정: 없으면 처음 값(1시간, 하루 10번), 
   expect(breakSettings({ everyMin: 'x', perDay: null })).toEqual(BREAK_DEFAULT)
 })
 
-test('쉬는 시간 대화: 탕비실에서 쉬는 직원 가운데 가장 오래 불리지 않은 사람을 부른다', () => {
+test('직원 간의 대화: 탕비실에서 쉬는 직원 가운데 가장 오래 불리지 않은 사람을 부른다', () => {
   const day = '2026-12-06'
   const st: BreakState = { day, count: 0, lastRun: 1, called: { jimin: 100 } }
   const o = { day, meeting: false, hold: false, rand: () => 0 }

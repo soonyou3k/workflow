@@ -82,7 +82,7 @@ const touchesMemos = (p: unknown) => {
   const t = p.replace(/^\/+|\/+$/g, '')
   return t === 'memos' || t.startsWith('memos/')
 }
-// 쉬는 시간 대화 설정(status/breaktalk). 부장만 상황판에서 바꾼다. 과장, 직원, 그 밖의 에이전트는 쓸 수 없다(부장 승인, 2026-12-06)
+// 직원 간의 대화 설정(status/breaktalk). 부장만 상황판에서 바꾼다. 과장, 직원, 그 밖의 에이전트는 쓸 수 없다(부장 승인, 2026-12-06)
 const touchesBreak = (p: unknown) => typeof p === 'string' && p.replace(/^\/+|\/+$/g, '') === 'status/breaktalk'
 // 상황판 저장 공간의 기억 노트 사본(notes/<아이디>)
 const syslogPath = (p: unknown): boolean => {
@@ -628,7 +628,7 @@ async function judgeOthers(
     return no('메모장은 부장 개인용입니다(상황판 저장 공간의 memos/ 차단).')
   }
   if (DB_TOOLS.test(tool) && !/_(get|list|query)$/.test(tool) && dbPaths(input).some(touchesBreak)) {
-    return no('쉬는 시간 대화 설정은 부장만 상황판에서 바꿉니다.')
+    return no('직원 간의 대화 설정은 부장만 상황판에서 바꿉니다.')
   }
 
   const system = ctx.role === 'system'

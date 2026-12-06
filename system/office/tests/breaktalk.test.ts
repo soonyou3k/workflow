@@ -1,4 +1,4 @@
-// 쉬는 시간 대화 시계 시험. 작성: 시스템구축팀 과장
+// 직원 간의 대화 시계 시험. 작성: 시스템구축팀 과장
 // 가짜 시계를 돌려, 세션이 시작되고 간격(1시간)이 지나면 탕비실에서 쉬는 직원 한 명을 부르는지 본다.
 import { expect, mock, test } from 'claude-code/testing'
 
@@ -7,7 +7,7 @@ import { BREAK_FILE } from '../hooks/talk'
 const ROOT = '/home/user/workflow'
 const START = Date.UTC(2026, 11, 6, 3, 0, 0)
 
-// logs: 장치가 남긴 알림(ui.log). 쉬는 시간 대화를 부르다 실패하면 여기에 남는다
+// logs: 장치가 남긴 알림(ui.log). 직원 간의 대화를 부르다 실패하면 여기에 남는다
 function world(on: any, files: Record<string, string>, spawned: { prompt: string; subagentType?: string }[], opts: { team?: object; logs?: string[] } = {}) {
   on('session.cwd', () => ({ value: ROOT }))
   on('session.start', () => ({ cwd: ROOT }))
@@ -28,7 +28,7 @@ function world(on: any, files: Record<string, string>, spawned: { prompt: string
   on('agent.spawn', (_: unknown, e: { prompt: string; subagentType?: string; subagent_type?: string }) => {
     spawned.push({ prompt: e.prompt, subagentType: e.subagentType ?? e.subagent_type })
     // 장치가 부른 에이전트는 시험 도구 안에서 Agent 도구 호출로 내려오고, 아이디는 도구 결과(result.agentId)에서 돌려받는다.
-    // 위쪽 agentId 만 주면 장치가 아이디를 받지 못해 '쉬는 시간 대화를 시작하지 못했습니다'를 남긴다
+    // 위쪽 agentId 만 주면 장치가 아이디를 받지 못해 '직원 간의 대화를 시작하지 못했습니다'를 남긴다
     const agentId = `a${spawned.length}`
     return { agentId, model: 'm', result: { agentId } }
   })
@@ -82,7 +82,7 @@ test('세션이 시작되고 1시간이 지나면 탕비실에서 쉬는 직원 
   expect(spawned.length).toBe(2)
   expect(spawned[1]!.subagentType).not.toBe(spawned[0]!.subagentType) // 가장 오래 불리지 않은 사람
   // 부르기에 성공했으므로 실패 기록이 남지 않고, 오늘 부른 횟수가 2로 남는다
-  expect(logs.filter(l => l.includes('쉬는 시간 대화를 시작하지 못했습니다'))).toEqual([])
+  expect(logs.filter(l => l.includes('직원 간의 대화를 시작하지 못했습니다'))).toEqual([])
   expect(JSON.parse(files[BREAK_FILE]!).count).toBe(2)
 })
 

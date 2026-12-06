@@ -747,7 +747,7 @@ async function feelRun($: EngineInterface, agentId: string | undefined, input: R
   return `느낌을 남겼습니다. ${plabel(other)}와(과)의 친밀도 ${before} → ${after}.`
 }
 
-// ── 쉬는 시간 대화(부장 승인, 2026-12-06) ──
+// ── 직원 간의 대화(부장 승인, 2026-12-06) ──
 // 기획팀 세션이 켜져 있는 동안 장치가 5분마다 때가 되었는지 보고, 정해진 간격(처음 1시간)이 지났으면
 // 탕비실에서 쉬는 직원 한 명을 불러 같은 방 동료에게 말을 걸게 한다. 그 차례의 답은 장치가 거둔다(과장에게 가지 않는다).
 // 부르지 못할 때(회의 중, 부장 질문으로 멈춤, 쉬는 직원이 둘보다 적음)는 다음 확인 때 다시 본다.
@@ -803,7 +803,7 @@ async function breakTick($: EngineInterface) {
     st.count += 1
     await save()
   } catch {
-    $.ui.log('쉬는 시간 대화를 시작하지 못했습니다. 다음 확인 때 다시 봅니다.')
+    $.ui.log('직원 간의 대화를 시작하지 못했습니다. 다음 확인 때 다시 봅니다.')
   } finally {
     breakBusy = false
   }
@@ -954,7 +954,7 @@ export const register: Register = on => {
       } catch {
         $.ui.log('지난 기록 나누기를 하지 못했습니다.')
       }
-      // 쉬는 시간 대화: 5분마다 때가 되었는지 본다
+      // 직원 간의 대화: 5분마다 때가 되었는지 본다
       $.clock.every(BREAK_CHECK_MS, () => {
         void breakTick($)
       })
